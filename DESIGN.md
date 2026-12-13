@@ -21,7 +21,7 @@ Existing prototype scenes and gameplay layers ([scenes/main.tscn](scenes/main.ts
 ### Phase 2 Task Breakdown
 - **Task 2.1 (Done):** `PartData`, `SlotDef`, `ConnectorDef`, `PartSoundProfile`, `FeelConfig`, `PartRegistry` autoload, typed build-loop `GameEvents`, initial 4 vertical-slice `.tres` parts + `default_feel_config.tres`, and `verify_phase2.tscn`.
 - **Task 2.2 (Done):** `ContainerModel` (unified PC + 42U rack data graph), `CableConnectionData`, `BuildSlot` (`Node3D`), `CompatibilityEngine` + `CompatibilityResult`, and `BuildSerializer` (Save/Load).
-- **Task 2.3 (Next):** `InteractionStateMachine`, `CommandHistory` (Undo/Redo), desktop `InputMap` actions, and Phase 2 exit-check suite.
+- **Task 2.3 (Done — Phase 2 exit checks verified):** `InteractionStateMachine`, `CommandHistory` + `BuildCommands` (50-step Undo/Redo + wired container move), `BuildInput` desktop bindings, and zero-code `.tres` + rack Save/Load exit checks.
 
 ### Recursive `Container → Slot → Part` Model
 Desktop PC cases, 1U/4U server chassis, and 42U server racks share **one unified recursive architecture**:

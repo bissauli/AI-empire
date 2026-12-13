@@ -198,6 +198,102 @@ func _run() -> void:
 	_assert(zc_reloaded != null and zc_reloaded.equals_data(rack_m), "Zero-code GPU build round-trips via JSON")
 	PartRegistry.unregister_part("zero_code_gpu")
 
+	# 14. Task 2.3: InteractionStateMachine transitions & nested Esc unwind
+	var ism := InteractionStateMachine.new()
+	_assert(ism.current_state == InteractionStateMachine.State.IDLE, "InteractionStateMachine starts in IDLE")
+	_assert(not ism.transition_to(InteractionStateMachine.State.ROUTING_CABLE), "Invalid direct IDLE -> ROUTING_CABLE blocked")
+	_assert(ism.transition_to(InteractionStateMachine.State.HOVERING), "IDLE -> HOVERING succeeds")
+	_assert(ism.transition_to(InteractionStateMachine.State.CARRYING), "HOVERING -> CARRYING succeeds")
+	_assert(ism.transition_to(InteractionStateMachine.State.ROUTING_CABLE), "CARRYING -> ROUTING_CABLE succeeds")
+	_assert(ism.step_back() == InteractionStateMachine.State.CARRYING, "step_back from ROUTING_CABLE returns cable to CARRYING")
+	_assert(ism.enter_inspect(rack_m) and ism.inspect_stack.size() == 1, "enter_inspect(rack) sets depth 1")
+	_assert(ism.enter_inspect(chassis_m) and ism.inspect_stack.size() == 2 and ism.get_active_inspect_container() == chassis_m, "Nested enter_inspect(chassis) sets depth 2")
+	_assert(ism.step_back() == InteractionStateMachine.State.INSPECTING and ism.get_active_inspect_container() == rack_m, "step_back unwinds nested chassis back to rack")
+	_assert(ism.step_back() == InteractionStateMachine.State.IDLE and not ism.is_inspecting(), "step_back from rack returns cleanly to IDLE")
+	ism.enter_inspect(rack_m)
+	ism.force_reset_to_idle()
+	_assert(ism.current_state == InteractionStateMachine.State.IDLE and not ism.is_inspecting(), "force_reset_to_idle clears stack & returns to IDLE")
+
+	# 15. Task 2.3: CommandHistory Undo/Redo & Wired Container Move (FS-4.6)
+	var rack_u := ContainerModel.create("rack_corbel_n4", "rack_undo_1")
+	var chassis_u := ContainerModel.create("server_node_4u_gpu", "srv_undo_1")
+	var gpu_u := ContainerModel.create("gpu_varro_apex40", "gpu_undo_1")
+	var history := CommandHistory.new()
+	history.configure(feel_cfg)
+
+	_assert(history.execute_command(BuildCommands.InstallPartCommand.new(rack_u, "u_1", chassis_u)).ok, "Cmd: Install 4U chassis in U1")
+	_assert(history.execute_command(BuildCommands.TogglePanelCommand.new(chassis_u, true)).ok, "Cmd: Open chassis access panel")
+	_assert(history.execute_command(BuildCommands.InstallPartCommand.new(chassis_u, "gpu_0", gpu_u)).ok, "Cmd: Install GPU in gpu_0")
+	var cab_u := CableConnectionData.create("cab_u1", "cable_power_std", rack_u.instance_id, "rack_pdu_out_0", chassis_u.instance_id, "psu_ac_in")
+	_assert(history.execute_command(BuildCommands.ConnectCableCommand.new(rack_u, cab_u)).ok, "Cmd: Connect power cable")
+	_assert(history.execute_command(BuildCommands.MoveContainerCommand.new(chassis_u, Vector3(3.0, 0.8, 0.0), Vector3(0.0, 90.0, 0.0), rack_u)).ok, "Cmd: Move wired chassis")
+	_assert(chassis_u.world_position.is_equal_approx(Vector3(3.0, 0.8, 0.0)), "Moved chassis has new world_position")
+	_assert(rack_u.cables.is_empty(), "Moving wired chassis unplugged attached external cable (FS-4.6)")
+	_assert(chassis_u.is_slot_occupied("gpu_0"), "Moving wired chassis preserved internal GPU")
+
+	_assert(history.undo(), "Undo MoveContainerCommand")
+	_assert(chassis_u.world_position.is_equal_approx(Vector3.ZERO) and rack_u.cables.size() == 1, "Undo move restored position AND reconnected cable")
+
+	_assert(history.execute_command(BuildCommands.RemovePartCommand.new(chassis_u, "gpu_0")).ok, "Cmd: Remove GPU from gpu_0")
+	_assert(not chassis_u.is_slot_occupied("gpu_0"), "GPU removed from gpu_0")
+
+	while history.can_undo():
+		_assert(history.undo(), "Undo step succeeded")
+	_assert(rack_u.installed_slots.is_empty() and rack_u.cables.is_empty(), "Full undo returns rack to empty state")
+
+	while history.can_redo():
+		_assert(history.redo(), "Redo step succeeded")
+	_assert(rack_u.is_slot_occupied("u_1") and rack_u.cables.size() == 1 and not chassis_u.is_slot_occupied("gpu_0"), "Full redo restores exact final state")
+
+	var trim_hist := CommandHistory.new()
+	trim_hist.max_depth = 3
+	var trim_chassis := ContainerModel.create("server_node_4u_gpu", "srv_trim")
+	for _i in range(5):
+		trim_hist.execute_command(BuildCommands.TogglePanelCommand.new(trim_chassis, not trim_chassis.panel_open))
+	_assert(trim_hist.get_undo_count() == 3, "CommandHistory trims undo stack to max_depth (3)")
+
+	# 16. Task 2.3: BuildInput desktop InputMap actions
+	BuildInput.ensure_default_actions()
+	var missing_actions: Array[String] = []
+	for act in BuildInput.ALL_ACTIONS:
+		if not InputMap.has_action(act):
+			missing_actions.append(String(act))
+	_assert(missing_actions.is_empty(), "BuildInput registered all %d desktop actions" % BuildInput.ALL_ACTIONS.size())
+
+	# 17. Phase 2 Exit Check: Real .tres file zero-code discovery + populated rack Save/Load
+	var temp_tres_path := "res://resources/parts/_temp_exit_check_gpu.tres"
+	var temp_tres_content := """[gd_resource type="Resource" script_class="PartData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/build/part_data.gd" id="1_part"]
+
+[resource]
+script = ExtResource("1_part")
+id = "exit_check_gpu"
+display_name = "Exit Check GPU"
+category = 7
+size_u = 2
+power_draw_w = 310.0
+compatibility_tags = Array[String](["gpu", "pcie_x16"])
+"""
+	var tf := FileAccess.open(temp_tres_path, FileAccess.WRITE)
+	_assert(tf != null, "Created temporary .tres file for zero-code exit check")
+	if tf != null:
+		tf.store_string(temp_tres_content)
+		tf.close()
+	PartRegistry.reload_from_directory()
+	_assert(PartRegistry.has_part("exit_check_gpu"), "PartRegistry discovered brand-new .tres file with zero code changes")
+
+	var ec_gpu := ContainerModel.create("exit_check_gpu", "ec_gpu_1")
+	_assert(history.execute_command(BuildCommands.InstallPartCommand.new(chassis_u, "gpu_0", ec_gpu)).ok, "Installed .tres-only GPU into chassis")
+	var ec_json := BuildSerializer.to_json(rack_u)
+	var ec_reloaded := BuildSerializer.from_json(ec_json)
+	_assert(ec_reloaded != null and ec_reloaded.equals_data(rack_u), "Populated rack with .tres-only GPU saves & reloads identically")
+	_assert(is_equal_approx(ec_reloaded.get_total_power_draw_w(), 410.0), "Reloaded rack total power draw == 410W (15+85+310)")
+
+	if FileAccess.file_exists(temp_tres_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_tres_path))
+	PartRegistry.reload_from_directory()
+
 	_lines.append("TOTAL FAILURES: %d" % _failures)
 	print("\n".join(_lines))
 	get_tree().quit(_failures)
