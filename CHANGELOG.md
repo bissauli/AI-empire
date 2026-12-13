@@ -4,6 +4,9 @@ All notable changes to the AI Empire build loop and architecture are documented 
 
 ## [Unreleased]
 
+### Phase 5B — Cables, Ports & Connections (`phase-5b-cables-ports`)
+- **Block A (Audit):** Audited existing cable/port data model, Verlet simulation, compatibility rules, serialization, Undo/Redo, WebGL 2 draw-call cost, and legacy `.glb` models; documented findings and prioritized roadmap in [DESIGN.md](DESIGN.md) (zero code changes yet).
+
 ### Phase 5 — Juice (`phase-5-juice`)
 - Added tunable Juice parameters to [FeelConfig](scripts/build/feel_config.gd) and [default_feel_config.tres](resources/config/default_feel_config.tres) (`vfx_enabled`, `vfx_intensity`, `camera_feedback_enabled`, `camera_kick_strength`, `pickup_lift_duration_s`, `place_settle_duration_s`, `led_pulse_speed`, `glow_intensity`).
 - Added WebGL 2-safe [VSVFXDirector](scripts/vertical_slice/vs_vfx_director.gd) using `CPUParticles3D` + expanding unshaded pulse rings (zero `Light3D` nodes) for `snap_confirm`, `cable_spark`, `place_dust`, `power_boot`, and `error_flash`.

@@ -33,6 +33,20 @@ Existing prototype scenes and gameplay layers ([scenes/main.tscn](scenes/main.ts
 ### Phase 5 Task Breakdown
 - **Phase 5 (Done — Ready for Playtest Approval; Audio deferred):** Added `VSVFXDirector` (WebGL 2-safe `CPUParticles3D` + ring pulses), pickup/place/lid/cable/boot animations, subtle camera kick, GL Compatibility ACES + Glow post-processing, live `F3` Juice sliders, and `verify_phase5.tscn` (`TOTAL FAILURES: 0`).
 
+### Phase 5B — Cables, Ports & Connections (Block A Audit)
+- **Current Cable & Port Implementation:**
+  - Data: `ConnectorDef` (5 coarse `Kind` enums, `Role`, `max_watts`, `socket_empty_name`), `CableConnectionData` (endpoints + `part_id`), single `part_cable_power_std.tres` (`2.6m`).
+  - Scene/Visuals: `VSCablePort` (`StaticBody3D` layer 4, 5 sub-meshes + 5 materials), `VSCableVisual` (`VerletCableSim` 18-node chain, 8-sided `SurfaceTool` tube, 2 plug `BoxMesh`es), coiled loose cable `VSPartActor` (`VSGreyboxMesh`).
+  - Interaction, Undo/Redo & Save/Load: Click-to-pick-up/place loose cables, 2-click port routing with distance check, `ConnectCableCommand` / `DisconnectCableCommand` / `MoveContainerCommand` (drops recoverable loose coiled cables on wired move), JSON round-trip in `BuildSerializer`.
+- **Key Realism Limiters:**
+  - `VerletCableSim.step()` computes `rest_len = clampf(dist * 1.12, dist, max_length)` instead of real `max_length`, hiding slack/service loops; only 1 cable `.tres` exists.
+  - `ConnectorDef` lacks port family/variant, gender, keying/orientation, clip/latch, max speed (Gbps), link/activity LED state, dust caps, and hot-swap flags.
+  - `CompatibilityEngine.can_connect_cable()` checks only `Kind`, `Role`, self-link, occupancy, and straight-line distance — no bend radius, tension unplug, network speed negotiation, amperage breakers, redundant PSU A/B, or cable-management airflow penalties.
+- **Performance Baseline (Cables & Ports):**
+  - Per `VSCableVisual`: ~3 draw calls, 2 unique materials, 272 tris, 16 raycasts/tick while awake (0 when sleeping after `0.5s`).
+  - Per `VSCablePort`: ~4–5 draw calls and 5 unique `StandardMaterial3D` instances. A populated 20-server rack (~80 ports, ~40 cables) creates ~480 draw calls -> needs shared materials, LOD segment reduction, and an active-simulation cap for WebGL 2 while keeping high desktop visual quality.
+- **Legacy `.glb` Inventory:** 0 standalone cable/connector `.glb`s; 13+ existing device `.glb`s (`prop_net_switch`, `prop_garage_router`, `prop_power_strip`, PSUs, rack, servers, mobos, GPUs, SSDs, fan) have visible port zones but 0 `PORT_*` Empties yet.
+
 ### Recursive `Container → Slot → Part` Model
 Desktop PC cases, 1U/4U server chassis, and 42U server racks share **one unified recursive architecture**:
 - **`PartData` (`Resource`, `.tres`):** Pure data definition — `id`, `display_name`, `category`, `size_u` / `slot_footprint`, `power_draw_w`, `power_capacity_w`, `heat_w`, `cooling_power`, `compatibility_tags`, `provided_slots` (for containers/motherboards/racks), `connectors` (power/network/internal ports), `scene_or_mesh`, `sound_profile`, `price`. **Adding a new part = adding a `.tres` (zero code).**
