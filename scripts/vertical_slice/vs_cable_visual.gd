@@ -65,6 +65,13 @@ func attach_ports(a: VSCablePort, b: VSCablePort, p_cable_id: String) -> void:
 	b.connected_port = a
 	b.connected_cable = self
 	update_endpoints(a.get_plug_global_position(), b.get_plug_global_position(), false, false)
+	for i in range(1, verlet.positions.size() - 1):
+		verlet.positions[i] += Vector3(0.0, -0.015, 0.0)
+	if _plug_mat != null and is_inside_tree():
+		_plug_mat.emission_energy_multiplier = 1.8
+		var tw := create_tween()
+		tw.tween_property(_plug_mat, "emission_energy_multiplier", 0.45, 0.22)
+	GameEvents.vfx_requested.emit(&"cable_spark", b.get_plug_global_position(), Vector3.UP)
 	a.refresh_led()
 	b.refresh_led()
 	_notify_owner(a.owner_actor)

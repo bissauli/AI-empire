@@ -22,10 +22,14 @@ var child_actors: Dictionary = {} # slot_id (String) -> VSPartActor
 
 var _access_panel_node: Node3D = null
 var _power_led_node: MeshInstance3D = null
+var _power_btn_node: Node3D = null
 var _fan_speed: float = 0.0
+var _led_pulse_time: float = 0.0
 var _snap_tween: Tween = null
 var _panel_tween: Tween = null
 var _shake_tween: Tween = null
+var _led_boot_tween: Tween = null
+var _place_tween: Tween = null
 var _body_cols: Array[CollisionShape3D] = []
 var _parsed_asset: PartAssetLoader.ParsedAsset = null
 
@@ -52,6 +56,7 @@ func setup(p_model: ContainerModel, p_feel: FeelConfig, p_loose: bool = true) ->
 
 	_access_panel_node = _parsed_asset.panel_node if _parsed_asset.panel_node != null else visual_root.find_child("AccessPanel", true, false) as Node3D
 	_power_led_node = _parsed_asset.power_led if _parsed_asset.power_led != null else visual_root.find_child("PowerLED", true, false) as MeshInstance3D
+	_power_btn_node = visual_root.find_child("PowerButtonMesh", true, false) as Node3D
 
 	_build_body_collider()
 	_build_slots()
@@ -68,6 +73,12 @@ func _process(delta: float) -> void:
 	_fan_speed = move_toward(_fan_speed, target_speed, delta * ramp_rate)
 	if _fan_speed > 0.01 and visual_root != null:
 		_spin_fans_recursive(visual_root, delta * _fan_speed)
+	if model != null and model.is_powered and _power_led_node != null and (_led_boot_tween == null or not _led_boot_tween.is_valid()):
+		var pulse_spd := feel.led_pulse_speed if feel != null else 2.6
+		_led_pulse_time += delta * pulse_spd
+		var lmat := _power_led_node.material_override as StandardMaterial3D
+		if lmat != null and lmat.emission_enabled:
+			lmat.emission_energy_multiplier = 2.15 + sin(_led_pulse_time) * 0.35
 
 
 func _spin_fans_recursive(node: Node, angle_step: float) -> void:
@@ -228,6 +239,7 @@ func attach_child_actor(slot_id: String, child_actor: VSPartActor, animate: bool
 
 	var target_pos := Vector3.ZERO
 	var slide_offset := Vector3(0.0, 0.0, 0.22) if part_data.is_rack() else Vector3(0.0, 0.14, 0.0)
+	var overshoot_pos := Vector3(0.0, 0.0, -0.008) if part_data.is_rack() else Vector3(0.0, -0.005, 0.0)
 	child_actor.rotation = Vector3.ZERO
 
 	if animate and is_inside_tree():
@@ -239,9 +251,10 @@ func attach_child_actor(slot_id: String, child_actor: VSPartActor, animate: bool
 		var trans := feel.get_snap_transition_type() if feel != null else Tween.TRANS_CUBIC
 		_snap_tween = create_tween()
 		_snap_tween.set_trans(trans).set_ease(Tween.EASE_OUT)
-		_snap_tween.tween_property(child_actor, "position", target_pos + Vector3(0.0, -0.004, 0.0), slide_dur)
+		_snap_tween.tween_property(child_actor, "position", overshoot_pos, slide_dur)
 		_snap_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		_snap_tween.tween_property(child_actor, "position", target_pos, settle_dur)
+		GameEvents.vfx_requested.emit(&"snap_confirm", child_actor.global_position, Vector3.UP)
 	else:
 		child_actor.position = target_pos
 
@@ -301,8 +314,13 @@ func sync_panel_visual(animate: bool = true) -> void:
 		_access_panel_node.visible = true
 		var dur := feel.panel_slide_duration_s if feel != null else 0.24
 		_panel_tween = create_tween()
-		_panel_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		_panel_tween.tween_property(_access_panel_node, "position", Vector3(0.0, closed_y, target_z), dur)
+		if is_open:
+			_panel_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			_panel_tween.tween_property(_access_panel_node, "position:y", closed_y + 0.008, 0.045)
+			_panel_tween.tween_property(_access_panel_node, "position", Vector3(0.0, closed_y + 0.008, target_z), dur)
+		else:
+			_panel_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			_panel_tween.tween_property(_access_panel_node, "position", Vector3(0.0, closed_y, target_z), dur)
 		if is_open:
 			_panel_tween.tween_callback(func() -> void:
 				if is_instance_valid(_access_panel_node) and model != null and model.panel_open:
@@ -326,8 +344,56 @@ func sync_power_visual() -> void:
 		mat.emission = Color(0.22, 1.0, 0.42)
 		mat.emission_energy_multiplier = 2.2
 	else:
+		if _led_boot_tween != null and _led_boot_tween.is_valid():
+			_led_boot_tween.kill()
 		mat.albedo_color = Color(0.18, 0.18, 0.22)
 		mat.emission_enabled = false
+
+
+func play_power_boot_sequence() -> void:
+	if not is_inside_tree():
+		return
+	if _power_btn_node != null:
+		var rest_z := _power_btn_node.position.z
+		var btn_tw := create_tween()
+		btn_tw.tween_property(_power_btn_node, "position:z", rest_z - 0.004, 0.045)
+		btn_tw.tween_property(_power_btn_node, "position:z", rest_z, 0.075)
+	if _power_led_node != null:
+		var mat := _power_led_node.material_override as StandardMaterial3D
+		if mat == null:
+			mat = StandardMaterial3D.new()
+			_power_led_node.material_override = mat
+		if _led_boot_tween != null and _led_boot_tween.is_valid():
+			_led_boot_tween.kill()
+		mat.emission_enabled = true
+		mat.albedo_color = Color(1.0, 0.72, 0.18)
+		mat.emission = Color(1.0, 0.72, 0.18)
+		mat.emission_energy_multiplier = 2.4
+		_led_boot_tween = create_tween()
+		_led_boot_tween.tween_interval(0.08)
+		_led_boot_tween.tween_callback(func() -> void:
+			mat.emission_energy_multiplier = 0.2
+		)
+		_led_boot_tween.tween_interval(0.06)
+		_led_boot_tween.tween_callback(func() -> void:
+			mat.albedo_color = Color(0.22, 1.0, 0.42)
+			mat.emission = Color(0.22, 1.0, 0.42)
+			mat.emission_energy_multiplier = 2.8
+		)
+		GameEvents.vfx_requested.emit(&"power_boot", _power_led_node.global_position, Vector3.UP)
+
+
+func play_place_settle() -> void:
+	if visual_root == null or not is_inside_tree():
+		return
+	if _place_tween != null and _place_tween.is_valid():
+		_place_tween.kill()
+	var dur := feel.place_settle_duration_s if feel != null else 0.11
+	visual_root.position = Vector3(0.0, 0.028, 0.0)
+	_place_tween = create_tween()
+	_place_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_place_tween.tween_property(visual_root, "position", Vector3(0.0, -0.003, 0.0), dur * 0.65)
+	_place_tween.tween_property(visual_root, "position", Vector3.ZERO, dur * 0.35)
 
 
 func play_error_shake() -> void:

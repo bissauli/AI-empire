@@ -8,6 +8,7 @@ var rack_actor: VSPartActor = null
 var _panel: PanelContainer = null
 var _stats_lbl: Label = null
 var _sliders: Dictionary = {}
+var _toggles: Dictionary = {}
 var _curve_opt: OptionButton = null
 
 var _on_save: Callable = Callable()
@@ -129,6 +130,15 @@ func _build_ui() -> void:
 	_add_slider(vbox, "room_mouse_sensitivity", "Room Mouse Sens", 0.0005, 0.006, 0.0001, "%.4f")
 	_add_slider(vbox, "inspect_orbit_sensitivity", "Orbit Sens", 0.001, 0.015, 0.0005, "%.4f")
 
+	vbox.add_child(HSeparator.new())
+	_add_toggle(vbox, "vfx_enabled", "VFX Particles & Pulses")
+	_add_slider(vbox, "vfx_intensity", "VFX Intensity", 0.0, 2.0, 0.05, "%.2f")
+	_add_toggle(vbox, "camera_feedback_enabled", "Camera Kick Feedback")
+	_add_slider(vbox, "camera_kick_strength", "Camera Kick Strength", 0.0, 0.04, 0.002, "%.3fm")
+	_add_slider(vbox, "pickup_lift_duration_s", "Pickup Lift Time", 0.03, 0.25, 0.01, "%.2fs")
+	_add_slider(vbox, "place_settle_duration_s", "Place Settle Time", 0.04, 0.25, 0.01, "%.2fs")
+	_add_slider(vbox, "glow_intensity", "LED Glow Intensity", 0.0, 1.2, 0.05, "%.2f")
+
 	var curve_row := HBoxContainer.new()
 	vbox.add_child(curve_row)
 	var clbl := Label.new()
@@ -217,6 +227,18 @@ func _add_slider(parent: VBoxContainer, prop: String, label_text: String, min_v:
 	_sliders[prop] = {"slider": s, "label": val_lbl, "fmt": fmt}
 
 
+func _add_toggle(parent: VBoxContainer, prop: String, label_text: String) -> void:
+	var cb := CheckButton.new()
+	cb.text = label_text
+	cb.add_theme_font_size_override("font_size", 12)
+	cb.toggled.connect(func(on: bool) -> void:
+		if feel != null:
+			feel.set(prop, on)
+	)
+	parent.add_child(cb)
+	_toggles[prop] = cb
+
+
 func _sync_from_feel() -> void:
 	if feel == null:
 		return
@@ -226,6 +248,11 @@ func _sync_from_feel() -> void:
 		var val := float(feel.get(prop))
 		(entry["slider"] as HSlider).set_value_no_signal(val)
 		(entry["label"] as Label).text = str(entry["fmt"]) % val
+	for prop_v in _toggles.keys():
+		var prop := str(prop_v)
+		var cb := _toggles[prop] as CheckButton
+		if cb != null:
+			cb.set_pressed_no_signal(bool(feel.get(prop)))
 	if _curve_opt != null:
 		for i in range(_curve_opt.item_count):
 			if _curve_opt.get_item_id(i) == int(feel.snap_ease_curve):
@@ -238,6 +265,9 @@ func _reset_feel_defaults() -> void:
 		return
 	var def := FeelConfig.new()
 	for prop_v in _sliders.keys():
+		var prop := str(prop_v)
+		feel.set(prop, def.get(prop))
+	for prop_v in _toggles.keys():
 		var prop := str(prop_v)
 		feel.set(prop, def.get(prop))
 	feel.snap_ease_curve = def.snap_ease_curve

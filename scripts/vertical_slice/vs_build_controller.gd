@@ -52,6 +52,8 @@ var _dropped_cable_actors: Dictionary = {} # cable_id (String) -> VSPartActor
 var _next_cable_uid: int = 1
 var _checklist_flags: Array[bool] = [false, false, false, false, false]
 var debug_overlay_open: bool = false
+var _cam_kick_offset: Vector3 = Vector3.ZERO
+var _sway_time: float = 0.0
 
 
 ## Undoable command for placing a loose actor onto a world surface.
@@ -340,6 +342,16 @@ func _physics_process(delta: float) -> void:
 	else:
 		_update_room_movement(delta)
 		_update_room_targeting()
+	_cam_kick_offset = _cam_kick_offset.lerp(Vector3.ZERO, clampf(delta * 18.0, 0.0, 1.0))
+	if room_camera != null:
+		room_camera.position = _cam_kick_offset
+	if hold_point != null:
+		if carried_actor != null and carried_actor.visible and not ism.is_inspecting():
+			_sway_time += delta * (6.0 if velocity.length() > 0.3 else 1.8)
+			var amp := 0.008 if velocity.length() > 0.3 else 0.0025
+			hold_point.position = Vector3(0.32 + cos(_sway_time * 0.5) * amp * 0.5, -0.24 + sin(_sway_time) * amp, -0.82)
+		else:
+			hold_point.position = Vector3(0.32, -0.24, -0.82)
 	if hud != null:
 		var need_capture := not ism.is_inspecting() and not debug_overlay_open and Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED and DisplayServer.get_name() != "headless"
 		hud.set_capture_hint_visible(need_capture)
@@ -1045,9 +1057,16 @@ func _pick_up_loose_actor(actor: VSPartActor) -> void:
 	actor.set_hovered(false)
 	actor.set_colliders_enabled(false)
 	actor.reparent(hold_point)
-	actor.position = Vector3.ZERO
 	actor.rotation = Vector3.ZERO
 	actor.visible = not actor.part_data.is_container
+	if is_inside_tree() and actor.visible:
+		actor.position = Vector3(0.0, -0.10, 0.08)
+		var lift_dur := feel.pickup_lift_duration_s if feel != null else 0.10
+		var tw := create_tween()
+		tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(actor, "position", Vector3.ZERO, lift_dur)
+	else:
+		actor.position = Vector3.ZERO
 	ism.transition_to(InteractionStateMachine.State.CARRYING, {"actor": actor})
 	_update_held_hud()
 	_refresh_inspect_bench_strip()
@@ -1067,6 +1086,8 @@ func _place_actor_on_surface_immediate(actor: VSPartActor, world_pos: Vector3, r
 	actor.set_colliders_enabled(true)
 	actor.model.world_position = world_pos
 	actor.model.world_rotation_deg = rot_deg
+	actor.play_place_settle()
+	GameEvents.vfx_requested.emit(&"place_dust", world_pos, Vector3.UP)
 
 
 func install_actor_into_slot(host_actor: VSPartActor, slot_id: String, child_actor: VSPartActor) -> CompatibilityResult:
@@ -1089,6 +1110,7 @@ func install_actor_into_slot(host_actor: VSPartActor, slot_id: String, child_act
 		_update_held_hud()
 		var snd := child_actor.part_data.sound_profile.snap_event if child_actor.part_data.sound_profile != null else &"part_snap_medium"
 		GameEvents.sfx_requested.emit(snd, host_actor.global_position, true, 1.0)
+		trigger_camera_kick(1.0, -1.0)
 	return res
 
 
@@ -1175,10 +1197,12 @@ func _toggle_actor_power(actor: VSPartActor) -> void:
 	if errors.is_empty():
 		actor.model.set_powered(true)
 		actor.sync_power_visual()
+		actor.play_power_boot_sequence()
 		_sync_inspect_hud_controls()
 		GameEvents.container_power_changed.emit(actor.model.instance_id, true)
 		GameEvents.notification_pushed.emit("%s powered ON!" % actor.part_data.display_name, "success")
 		GameEvents.sfx_requested.emit(&"power_on", actor.global_position, true, 1.0)
+		trigger_camera_kick(0.5, 1.0)
 		_checklist_flags[3] = true
 		_sync_checklist()
 	else:
@@ -1252,6 +1276,7 @@ func connect_ports_with_cable(port_a: VSCablePort, port_b: VSCablePort, cable_ac
 		ism.transition_to(InteractionStateMachine.State.INSPECTING if ism.is_inspecting() else InteractionStateMachine.State.IDLE)
 		_update_held_hud()
 		GameEvents.sfx_requested.emit(&"cable_plug_in", port_b.global_position, true, 1.0)
+		trigger_camera_kick(0.6, -1.0)
 		if root_model.cables.size() >= 2:
 			_checklist_flags[2] = true
 			_sync_checklist()
@@ -1437,6 +1462,16 @@ func _clear_placement_ghost() -> void:
 	_placement_ghost_id = ""
 
 
+func trigger_camera_kick(strength_scale: float = 1.0, vertical_dir: float = -1.0) -> void:
+	if feel == null or not feel.camera_feedback_enabled:
+		return
+	var k := feel.camera_kick_strength * strength_scale
+	_cam_kick_offset = Vector3(0.0, vertical_dir * k, k * 0.4)
+
+
 func _emit_error(reason: String) -> void:
 	GameEvents.notification_pushed.emit(reason, "warning")
 	GameEvents.sfx_requested.emit(&"error_reject", global_position, false, 1.0)
+	trigger_camera_kick(0.7, 0.0)
+	var fx_pos := _hovered_actor.global_position if _hovered_actor != null else (global_position + Vector3(0.0, 1.2, -0.8))
+	GameEvents.vfx_requested.emit(&"error_flash", fx_pos, Vector3.UP)

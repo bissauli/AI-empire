@@ -38,6 +38,16 @@ enum EaseCurve {
 @export var world_min_y: float = -1.0
 @export_range(0.02, 0.20, 0.01) var hover_sfx_cooldown_s: float = 0.06
 
+@export_group("Juice & Feedback")
+@export var vfx_enabled: bool = true
+@export_range(0.0, 2.0, 0.05) var vfx_intensity: float = 1.0
+@export var camera_feedback_enabled: bool = true
+@export_range(0.0, 0.04, 0.002) var camera_kick_strength: float = 0.012
+@export_range(0.03, 0.25, 0.01) var pickup_lift_duration_s: float = 0.10
+@export_range(0.04, 0.25, 0.01) var place_settle_duration_s: float = 0.11
+@export_range(0.5, 6.0, 0.1) var led_pulse_speed: float = 2.6
+@export_range(0.0, 1.2, 0.05) var glow_intensity: float = 0.35
+
 
 func get_snap_transition_type() -> Tween.TransitionType:
 	match snap_ease_curve:

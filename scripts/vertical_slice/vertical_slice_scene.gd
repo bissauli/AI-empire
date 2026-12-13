@@ -8,6 +8,8 @@ var build_root: ContainerModel = null
 var controller: VSBuildController = null
 var hud: VSHUD = null
 var debug_overlay: VSDebugOverlay = null
+var vfx_director: VSVFXDirector = null
+var world_env: WorldEnvironment = null
 
 var wall_ports: Array[VSCablePort] = []
 var rack_actor: VSPartActor = null
@@ -26,6 +28,10 @@ func _ready() -> void:
 	_build_environment()
 	_build_room_geometry()
 	_build_wall_power_pillar()
+
+	vfx_director = VSVFXDirector.new()
+	vfx_director.feel = feel
+	add_child(vfx_director)
 
 	hud = VSHUD.new()
 	add_child(hud)
@@ -163,6 +169,9 @@ func _spawn_actor_from_model(m: ContainerModel, is_loose: bool) -> VSPartActor:
 
 
 func _process(_delta: float) -> void:
+	if world_env != null and world_env.environment != null and feel != null:
+		world_env.environment.glow_enabled = feel.glow_intensity > 0.01
+		world_env.environment.glow_intensity = feel.glow_intensity
 	# FS-4.2: Out-of-bounds recovery watchdog
 	for act_v in get_tree().get_nodes_in_group("vs_part_actors"):
 		var act := act_v as VSPartActor
@@ -186,10 +195,19 @@ func _build_environment() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.75
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.05
+	env.glow_enabled = feel == null or feel.glow_intensity > 0.01
+	env.glow_intensity = feel.glow_intensity if feel != null else 0.35
+	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 1.05
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.04
+	env.adjustment_saturation = 1.06
 
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
+	world_env = we
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50.0, 32.0, 0.0)

@@ -4,6 +4,13 @@ All notable changes to the AI Empire build loop and architecture are documented 
 
 ## [Unreleased]
 
+### Phase 5 — Juice (`phase-5-juice`)
+- Added tunable Juice parameters to [FeelConfig](scripts/build/feel_config.gd) and [default_feel_config.tres](resources/config/default_feel_config.tres) (`vfx_enabled`, `vfx_intensity`, `camera_feedback_enabled`, `camera_kick_strength`, `pickup_lift_duration_s`, `place_settle_duration_s`, `led_pulse_speed`, `glow_intensity`).
+- Added WebGL 2-safe [VSVFXDirector](scripts/vertical_slice/vs_vfx_director.gd) using `CPUParticles3D` + expanding unshaded pulse rings (zero `Light3D` nodes) for `snap_confirm`, `cable_spark`, `place_dust`, `power_boot`, and `error_flash`.
+- Enhanced [VSPartActor](scripts/vertical_slice/vs_part_actor.gd), [VSCableVisual](scripts/vertical_slice/vs_cable_visual.gd), and [VSBuildController](scripts/vertical_slice/vs_build_controller.gd) with pickup lift, subtle carry sway, surface drop settle, lid unlatch lift, cable plug settle whip, power button press + 3-beat LED boot sequence, and camera micro-kick.
+- Enabled GL Compatibility ACES tonemapping, subtle HDR glow, and contrast/saturation tuning in [VerticalSliceScene](scripts/vertical_slice/vertical_slice_scene.gd), plus live `F3` Juice sliders and toggles in [VSDebugOverlay](scripts/vertical_slice/vs_debug_overlay.gd). Audio stays deferred per user direction.
+- Added headless verification suite [verify_phase5.tscn](scenes/verify_phase5.tscn) / [verify_phase5.gd](scripts/tests/verify_phase5.gd) (`TOTAL FAILURES: 0`).
+
 ### Phase 4 — Blender → Godot Asset Pipeline (`phase-4-asset-pipeline`)
 - Added [ASSET_PIPELINE.md](ASSET_PIPELINE.md) documenting units (`1m`), origin rules, `part_<category>_<name>_<variant>.glb` naming, Blender Empty prefixes (`SOCK_*`, `PORT_*`, `SCREW_*`, `PANEL_*`, `LED_*`, `FAN_*`, `COL_*`, `_LOD0..2`), glTF 2.0 export settings, WebGL 2 material/mesh budgets, and the import checklist.
 - Added `use_glb_visual` toggle to [PartData](scripts/build/part_data.gd) so `.tres` parts can opt into `.glb`/scene visuals while preserving grey-box fallback.
