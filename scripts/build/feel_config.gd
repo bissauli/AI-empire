@@ -48,6 +48,13 @@ enum EaseCurve {
 @export_range(0.5, 6.0, 0.1) var led_pulse_speed: float = 2.6
 @export_range(0.0, 1.2, 0.05) var glow_intensity: float = 0.35
 
+@export_group("Cables & Ports (Phase 5B)")
+@export var cable_assisted_mode: bool = true
+@export_range(0.05, 0.50, 0.01) var cable_overstretch_unplug_margin_m: float = 0.15
+@export_range(1, 20, 1) var cable_max_active_sims: int = 6
+@export var cable_web_quality_mode: bool = false
+@export var cable_bend_warning_enabled: bool = true
+
 
 func get_snap_transition_type() -> Tween.TransitionType:
 	match snap_ease_curve:

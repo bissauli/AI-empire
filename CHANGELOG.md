@@ -5,6 +5,7 @@ All notable changes to the AI Empire build loop and architecture are documented 
 ## [Unreleased]
 
 ### Phase 5B — Cables, Ports & Connections (`phase-5b-cables-ports`)
+- **Block E + F (Physical Cables, Interaction & Dispenser):** Added `CablePhysicsSim` (`1u = 1m` true length, bend-radius detection, sleep), `CableMaterialCache` (shared materials), `CLPortNode`, `CLCableActor`, `CLCableVisual` (distance LOD + active-sim cap), `CLCableDispenser` (buys & dispenses coiled cables), `CableLabController`, and [cable_lab.tscn](scenes/cable_lab.tscn) with over-stretch auto-unplug, `F` close-up port inspect, `Tab` Quick Catalog, and live `F3` cable settings. Added `verify_phase5b_physics.tscn` (all 7 suites pass with `TOTAL FAILURES: 0`).
 - **Block B + C (Starter Data Model & Catalog):** Added `PortData`, `ConnectorData`, `CableData`, and `ConnectionGraph` (`scripts/build/cables/`) with gender/keying/variant validation, power propagation, network speed negotiation, fiber polarity checks, `BuildCommands` Undo/Redo, and `BuildSerializer` JSON round-trip. Added 21 `PortData`, 18 `ConnectorData`, and 16 starter `CableData` `.tres` resources under `resources/cables_v2/` with `PartRegistry` auto-discovery and `verify_phase5b_graph.tscn` (`TOTAL FAILURES: 0`).
 - **Block A (Audit):** Audited existing cable/port data model, Verlet simulation, compatibility rules, serialization, Undo/Redo, WebGL 2 draw-call cost, and legacy `.glb` models; documented findings and prioritized roadmap in [DESIGN.md](DESIGN.md) (zero code changes yet).
 
