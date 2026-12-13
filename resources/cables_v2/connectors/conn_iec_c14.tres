@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="ConnectorData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/build/cables/connector_data.gd" id="1_conn"]
+
+[resource]
+script = ExtResource("1_conn")
+id = "conn_iec_c14"
+display_name = "IEC C14 Male Plug"
+family = 0
+variant = "iec_c14"
+gender = 1
+accepted_port_variants = Array[String](["iec_c13"])
+plug_size_m = Vector3(0.028, 0.020, 0.044)
+keying_notch = "top"
+has_latch_clip = false
+insertion_force = 0.5
+has_dust_cap = false
+accent_color = Color(0.95, 0.62, 0.12, 1)

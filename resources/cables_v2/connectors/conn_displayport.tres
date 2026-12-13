@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="ConnectorData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/build/cables/connector_data.gd" id="1_conn"]
+
+[resource]
+script = ExtResource("1_conn")
+id = "conn_displayport"
+display_name = "DisplayPort Male Plug"
+family = 7
+variant = "displayport"
+gender = 1
+accepted_port_variants = Array[String](["displayport"])
+plug_size_m = Vector3(0.018, 0.008, 0.032)
+keying_notch = "chamfer_left"
+has_latch_clip = true
+insertion_force = 0.4
+has_dust_cap = false
+accent_color = Color(0.55, 0.65, 0.98, 1)

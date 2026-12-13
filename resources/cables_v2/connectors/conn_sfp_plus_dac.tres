@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="ConnectorData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/build/cables/connector_data.gd" id="1_conn"]
+
+[resource]
+script = ExtResource("1_conn")
+id = "conn_sfp_plus_dac"
+display_name = "SFP+ DAC Transceiver Plug"
+family = 4
+variant = "sfp_plus"
+gender = 1
+accepted_port_variants = Array[String](["sfp_plus"])
+plug_size_m = Vector3(0.014, 0.010, 0.042)
+keying_notch = "bottom"
+has_latch_clip = true
+insertion_force = 0.45
+has_dust_cap = true
+accent_color = Color(0.35, 0.72, 1.0, 1)

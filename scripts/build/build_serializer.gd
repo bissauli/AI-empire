@@ -103,3 +103,40 @@ static func _array_to_vec3(val: Variant) -> Vector3:
 		var a := val as Array
 		return Vector3(float(a[0]), float(a[1]), float(a[2]))
 	return Vector3.ZERO
+
+
+static func serialize_connection_graph(graph: ConnectionGraph) -> Dictionary:
+	if graph == null:
+		return {"schema_version": SCHEMA_VERSION, "edges": []}
+	var d := graph.to_dict()
+	d["schema_version"] = SCHEMA_VERSION
+	return d
+
+
+static func deserialize_connection_graph(data: Dictionary, target_graph: ConnectionGraph) -> void:
+	if target_graph == null:
+		return
+	target_graph.from_dict(data)
+
+
+static func save_graph_to_file(graph: ConnectionGraph, path: String) -> Error:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return FileAccess.get_open_error()
+	f.store_string(JSON.stringify(serialize_connection_graph(graph), "\t"))
+	f.close()
+	return OK
+
+
+static func load_graph_from_file(path: String, target_graph: ConnectionGraph) -> bool:
+	if target_graph == null or not FileAccess.file_exists(path):
+		return false
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return false
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (parsed is Dictionary):
+		return false
+	deserialize_connection_graph(parsed as Dictionary, target_graph)
+	return true

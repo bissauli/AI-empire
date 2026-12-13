@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="ConnectorData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/build/cables/connector_data.gd" id="1_conn"]
+
+[resource]
+script = ExtResource("1_conn")
+id = "conn_sata_data"
+display_name = "SATA Data 7-Pin Plug"
+family = 5
+variant = "sata_data"
+gender = 0
+accepted_port_variants = Array[String](["sata_data"])
+plug_size_m = Vector3(0.014, 0.006, 0.020)
+keying_notch = "L_notch"
+has_latch_clip = true
+insertion_force = 0.3
+has_dust_cap = false
+accent_color = Color(0.92, 0.25, 0.25, 1)

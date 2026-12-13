@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="ConnectorData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/build/cables/connector_data.gd" id="1_conn"]
+
+[resource]
+script = ExtResource("1_conn")
+id = "conn_sata_power"
+display_name = "SATA 15-Pin Power Plug"
+family = 1
+variant = "sata_pwr"
+gender = 0
+accepted_port_variants = Array[String](["sata_pwr"])
+plug_size_m = Vector3(0.024, 0.008, 0.018)
+keying_notch = "L_notch"
+has_latch_clip = false
+insertion_force = 0.35
+has_dust_cap = false
+accent_color = Color(0.95, 0.62, 0.12, 1)

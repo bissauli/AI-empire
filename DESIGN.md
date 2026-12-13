@@ -46,6 +46,7 @@ Existing prototype scenes and gameplay layers ([scenes/main.tscn](scenes/main.ts
   - Per `VSCableVisual`: ~3 draw calls, 2 unique materials, 272 tris, 16 raycasts/tick while awake (0 when sleeping after `0.5s`).
   - Per `VSCablePort`: ~4–5 draw calls and 5 unique `StandardMaterial3D` instances. A populated 20-server rack (~80 ports, ~40 cables) creates ~480 draw calls -> needs shared materials, LOD segment reduction, and an active-simulation cap for WebGL 2 while keeping high desktop visual quality.
 - **Legacy `.glb` Inventory:** 0 standalone cable/connector `.glb`s; 13+ existing device `.glb`s (`prop_net_switch`, `prop_garage_router`, `prop_power_strip`, PSUs, rack, servers, mobos, GPUs, SSDs, fan) have visible port zones but 0 `PORT_*` Empties yet.
+- **Block B + C (Done — Starter Catalog & Graph Verified):** Added `PortData`, `ConnectorData`, `CableData`, `ConnectionGraph` (power propagation, speed negotiation, fiber polarity checks, Undo/Redo commands, JSON serialization), `PartRegistry` auto-discovery under `resources/cables_v2/`, and 21 ports / 18 connectors / 16 starter cables (`verify_phase5b_graph.tscn`, `TOTAL FAILURES: 0`).
 
 ### Recursive `Container → Slot → Part` Model
 Desktop PC cases, 1U/4U server chassis, and 42U server racks share **one unified recursive architecture**:

@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="PortData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/build/cables/port_data.gd" id="1_port"]
+
+[resource]
+script = ExtResource("1_port")
+id = "port_fpanel_pwr_sw"
+display_name = "Front Panel Header"
+family = 6
+variant = "fpanel_pwr_sw"
+gender = 1
+role = 0
+keying_notch = "pin_missing"
+has_latch_clip = false
+has_dust_cap = false
+hot_swappable = false
+max_speed_gbps = 0.0
+max_power_w = 0.0
+max_amps = 0.0
+voltage_v = 5.0
+accepts_fiber_polarity = ""
+is_root_source = false
+required_for_boot = false
+has_link_led = false
+has_activity_led = false
+accent_color = Color(0.75, 0.78, 0.85, 1)

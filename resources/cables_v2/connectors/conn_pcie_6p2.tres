@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="ConnectorData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/build/cables/connector_data.gd" id="1_conn"]
+
+[resource]
+script = ExtResource("1_conn")
+id = "conn_pcie_6p2"
+display_name = "PCIe 6+2 Pin Plug"
+family = 1
+variant = "pcie_8"
+gender = 1
+accepted_port_variants = Array[String](["pcie_8", "pcie_6"])
+plug_size_m = Vector3(0.022, 0.014, 0.022)
+keying_notch = "top"
+has_latch_clip = true
+insertion_force = 0.6
+has_dust_cap = false
+accent_color = Color(0.95, 0.80, 0.20, 1)

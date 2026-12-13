@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="ConnectorData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/build/cables/connector_data.gd" id="1_conn"]
+
+[resource]
+script = ExtResource("1_conn")
+id = "conn_wall_nema_5_15p"
+display_name = "NEMA 5-15P Wall Plug"
+family = 0
+variant = "wall_nema_5_15p"
+gender = 1
+accepted_port_variants = Array[String](["wall_nema_5_15"])
+plug_size_m = Vector3(0.032, 0.028, 0.042)
+keying_notch = "top"
+has_latch_clip = false
+insertion_force = 0.45
+has_dust_cap = false
+accent_color = Color(0.95, 0.62, 0.12, 1)

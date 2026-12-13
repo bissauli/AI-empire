@@ -210,3 +210,99 @@ class MoveContainerCommand extends BuildCommand:
 		if GameEvents != null:
 			GameEvents.part_placed.emit(container.part_id, container.instance_id, _prev_position)
 		return true
+
+
+class ConnectGraphCableCommand extends BuildCommand:
+	var graph: ConnectionGraph
+	var edge: ConnectionGraph.CableEdge
+	var cable_data: CableData
+	var distance_m: float
+
+	func _init(
+		p_graph: ConnectionGraph,
+		p_edge: ConnectionGraph.CableEdge,
+		p_cable_data: CableData,
+		p_distance_m: float
+	) -> void:
+		graph = p_graph
+		edge = p_edge
+		cable_data = p_cable_data
+		distance_m = p_distance_m
+		label = "Connect %s" % (cable_data.display_name if cable_data != null else "Cable")
+
+	func execute() -> CompatibilityResult:
+		if graph == null or edge == null:
+			return CompatibilityResult.fail("Missing connection graph or cable edge.")
+		var res := graph.connect_cable(edge, cable_data, distance_m)
+		if res.ok and GameEvents != null:
+			GameEvents.cable_connected.emit(edge.cable_id, edge.from_port_id, edge.to_port_id)
+		return res
+
+	func undo() -> bool:
+		if graph == null or edge == null:
+			return false
+		var removed := graph.disconnect_cable(edge.cable_id)
+		if removed != null:
+			if GameEvents != null:
+				GameEvents.cable_disconnected.emit(removed.cable_id, removed.from_port_id, removed.to_port_id)
+			return true
+		return false
+
+
+class DisconnectGraphCableCommand extends BuildCommand:
+	var graph: ConnectionGraph
+	var cable_id: String
+	var _removed: ConnectionGraph.CableEdge = null
+
+	func _init(p_graph: ConnectionGraph, p_cable_id: String) -> void:
+		graph = p_graph
+		cable_id = p_cable_id
+		label = "Unplug Cable"
+
+	func execute() -> CompatibilityResult:
+		if graph == null:
+			return CompatibilityResult.fail("Missing connection graph.")
+		_removed = graph.disconnect_cable(cable_id)
+		if _removed == null:
+			return CompatibilityResult.fail("Cable '%s' not found." % cable_id)
+		if GameEvents != null:
+			GameEvents.cable_disconnected.emit(_removed.cable_id, _removed.from_port_id, _removed.to_port_id)
+		return CompatibilityResult.success()
+
+	func undo() -> bool:
+		if graph == null or _removed == null:
+			return false
+		if graph.add_edge_unchecked(_removed):
+			if GameEvents != null:
+				GameEvents.cable_connected.emit(_removed.cable_id, _removed.from_port_id, _removed.to_port_id)
+			return true
+		return false
+
+
+class UnplugContainerGraphCablesCommand extends BuildCommand:
+	var graph: ConnectionGraph
+	var container_id: String
+	var _removed_edges: Array[ConnectionGraph.CableEdge] = []
+
+	func _init(p_graph: ConnectionGraph, p_container_id: String) -> void:
+		graph = p_graph
+		container_id = p_container_id
+		label = "Unplug Container Cables"
+
+	func execute() -> CompatibilityResult:
+		if graph == null:
+			return CompatibilityResult.fail("Missing connection graph.")
+		_removed_edges = graph.disconnect_all_for_container(container_id)
+		if GameEvents != null:
+			for e in _removed_edges:
+				GameEvents.cable_disconnected.emit(e.cable_id, e.from_port_id, e.to_port_id)
+		return CompatibilityResult.success()
+
+	func undo() -> bool:
+		if graph == null:
+			return false
+		for e in _removed_edges:
+			if graph.add_edge_unchecked(e) and GameEvents != null:
+				GameEvents.cable_connected.emit(e.cable_id, e.from_port_id, e.to_port_id)
+		_removed_edges.clear()
+		return true

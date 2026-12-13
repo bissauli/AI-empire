@@ -69,6 +69,7 @@ enum Category {
 @export_group("Cable Properties")
 @export var cable_kind: ConnectorDef.Kind = ConnectorDef.Kind.POWER
 @export var cable_max_length_m: float = 2.6
+@export var cable_data: CableData = null
 
 @export_group("Visuals & Audio")
 @export var visual_scene: PackedScene = null

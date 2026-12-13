@@ -129,3 +129,14 @@ All values below are **starting defaults** exposed in a tunable `FeelConfig` Res
 - [ ] **Timing Targets Met:** Input response `< 100 ms`, snap + settle `< 200 ms`, zero input drop during animations.
 - [ ] **Safety Verified:** `Esc` recovers from every state; no part falls out of bounds or clips permanently; 50-step Undo/Redo works cleanly across installs, moves, removals, and cables.
 - [ ] **Fresh Playtester Check (Phase 3 Exit):** 3–5 unguided testers complete a full rack + chassis + GPU + power + remove + undo loop without verbal instructions.
+
+---
+
+## 9. Phase 5B — Cables, Ports & Connections Rules (`FS-9.x`)
+
+- **FS-9.1 — Assisted Alignment Default:** Assisted mode is enabled by default so compatible plugs auto-orient to the target port keying on hover and seat cleanly on `LMB` (optional manual alignment mode remains toggleable).
+- **FS-9.2 — Real Physical Length & Over-Stretch Unplug:** `1 Godot unit = 1 meter`. Every cable simulates its true `length_m` (showing real slack when shorter than max length). Pulling/walking past `length_m` visually tenses the cable and safely unplugs the carried/stretched end back into hand (never breaking state; fully undoable).
+- **FS-9.3 — Simple Dust Caps:** Empty fiber/SFP+ ports display a protective dust cap that pops off automatically with a single click when plugging in a compatible connector.
+- **FS-9.4 — Realistic Plugs & Headers:** Internal PC power/data cables (ATX 24-pin, EPS 8-pin, PCIe 6+2, 12V-2x6, SATA) and Front Panel headers use distinct keyed plugs and realistic insertion feedback.
+- **FS-9.5 — Cable Dispenser:** Looking at the Cable Dispenser and clicking selects the desired cable family & length, deducts its price, and spawns the coiled cable ready to pick up.
+- **FS-9.6 — English UI & Compatibility Reasons:** All port tooltips, speed/link states, and rejection reasons are displayed in clear English (e.g., `"This connector is RJ45 Modular Plug, but port 'LC Duplex Fiber' requires Optical Fiber."`).
