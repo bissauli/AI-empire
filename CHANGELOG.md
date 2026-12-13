@@ -4,6 +4,12 @@ All notable changes to the AI Empire build loop and architecture are documented 
 
 ## [Unreleased]
 
+### Web Migration — GL Compatibility (`main`)
+- Migrated project from Forward+ (`ai-empire`) to **GL Compatibility / WebGL 2** (`ai-empire-web`) for lightweight browser execution.
+- Removed Forward+-only settings (`d3d12`, `multi_bounce_occlusion`) in `project.godot` and enabled ETC2/ASTC VRAM compression.
+- Added [export_presets.cfg](export_presets.cfg) with a single-threaded WebGL 2 preset (`build/web/index.html`) that runs without COOP/COEP headers.
+- Added browser pointer-lock hint (`"Click anywhere to look around & build"`) in [VSHUD](scripts/vertical_slice/vs_hud.gd) and [VSBuildController](scripts/vertical_slice/vs_build_controller.gd) for smooth HTML5 startup.
+
 ### Phase 3 — Vertical Slice (`phase-3-vertical-slice`)
 - **Task 3.1:** Added the playable grey-box vertical slice room ([vertical_slice.tscn](scenes/vertical_slice.tscn)) with 1× 42U rack, 1× 4U server chassis, 1× GPU, 2× power cables, and energized wall power pillar.
 - Implemented [VSBuildController](scripts/vertical_slice/vs_build_controller.gd), [VSPartActor](scripts/vertical_slice/vs_part_actor.gd), [VSHUD](scripts/vertical_slice/vs_hud.gd), [VSGreyboxMesh](scripts/vertical_slice/vs_greybox_mesh.gd), [VSCablePort](scripts/vertical_slice/vs_cable_port.gd), and [VSCableVisual](scripts/vertical_slice/vs_cable_visual.gd) supporting click-to-pick-up/place anywhere (including cables), nested Inspect Mode (`F`), magnetic slot snapping, wired-move warning + realistic unplug (`X`), and full `Ctrl+Z` / `Ctrl+Y` Undo/Redo.

@@ -21,6 +21,7 @@ var _checklist_panel: PanelContainer = null
 var _checklist_body: VBoxContainer = null
 var _step_labels: Array[Label] = []
 var _toast_box: VBoxContainer = null
+var _capture_hint: PanelContainer = null
 
 var _is_inspecting: bool = false
 var _cursor_text: String = ""
@@ -198,6 +199,11 @@ func toggle_checklist() -> void:
 	_checklist_visible = not _checklist_visible
 	if _checklist_body != null:
 		_checklist_body.visible = _checklist_visible
+
+
+func set_capture_hint_visible(show: bool) -> void:
+	if _capture_hint != null:
+		_capture_hint.visible = show
 
 
 func _build_ui() -> void:
@@ -450,6 +456,23 @@ func _build_ui() -> void:
 	hint_lbl.add_theme_font_size_override("font_size", 11)
 	hint_lbl.add_theme_color_override("font_color", Color(0.65, 0.78, 0.90))
 	hint_pill.add_child(hint_lbl)
+
+	# 9. Browser / uncaptured mouse pointer-lock hint
+	_capture_hint = _make_panel(Color(0.05, 0.08, 0.13, 0.88))
+	_capture_hint.set_anchors_preset(Control.PRESET_CENTER)
+	_capture_hint.position = Vector2(-150, -92)
+	_capture_hint.custom_minimum_size = Vector2(300, 0)
+	_capture_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_capture_hint.visible = false
+	root.add_child(_capture_hint)
+
+	var cap_lbl := Label.new()
+	cap_lbl.text = "Click anywhere to look around & build"
+	cap_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cap_lbl.add_theme_font_size_override("font_size", 13)
+	cap_lbl.add_theme_color_override("font_color", Color(0.32, 0.94, 1.0))
+	cap_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_capture_hint.add_child(cap_lbl)
 
 
 func _make_panel(bg: Color) -> PanelContainer:

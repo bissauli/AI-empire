@@ -94,7 +94,8 @@ func _ready() -> void:
 		feel = FeelConfig.new()
 	history.configure(feel)
 	_build_camera_rig()
-	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	if not OS.has_feature("web"):
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 
 func setup(p_world: Node3D, p_root_model: ContainerModel, p_hud: VSHUD, p_feel: FeelConfig = null) -> void:
@@ -339,6 +340,9 @@ func _physics_process(delta: float) -> void:
 	else:
 		_update_room_movement(delta)
 		_update_room_targeting()
+	if hud != null:
+		var need_capture := not ism.is_inspecting() and not debug_overlay_open and Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED and DisplayServer.get_name() != "headless"
+		hud.set_capture_hint_visible(need_capture)
 	_update_routing_preview()
 
 

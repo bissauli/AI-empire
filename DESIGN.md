@@ -1,9 +1,9 @@
 # DESIGN.md — Build Loop Architecture & Engineering Spec
 
-> **Engine:** Godot 4.8 (Forward+, D3D12, Jolt Physics)  
+> **Engine:** Godot 4.8 (GL Compatibility / WebGL 2, Jolt Physics)  
 > **Asset Pipeline:** Blender → glTF 2.0 (`.glb`)  
-> **Target Hardware:** Ryzen 5 5600X · RX 5500 XT (8 GB VRAM) · 16 GB RAM  
-> **Performance Budget:** **≥ 60 FPS @ 1920×1080** in the heaviest fully populated rack scene.
+> **Target Hardware:** Desktop Browser (WebGL 2) & Ryzen 5 5600X · RX 5500 XT (8 GB VRAM) · 16 GB RAM  
+> **Performance Budget:** **≥ 60 FPS @ 1920×1080** in the heaviest fully populated rack scene (single-threaded WebGL 2 compatible, shared PBR materials, no SDFGI/SSR/SSAO/volumetric fog).
 
 ---
 
@@ -55,7 +55,7 @@ Desktop PC cases, 1U/4U server chassis, and 42U server racks share **one unified
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
 | Phase 0 | `dev_palace.tscn` | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | Initial prototype |
 | Phase 3 | Vertical Slice | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | Grey-box loop |
-| Phase 6 | Populated Rack | ≥ 60 | ≤ 10 | ≤ 14 | _Target_ | _Target_ | ≤ 2048 | Forward+ budget |
+| Phase 6 | Populated Rack | ≥ 60 | ≤ 10 | ≤ 14 | _Target_ | _Target_ | ≤ 2048 | GL Compatibility / WebGL 2 budget |
 
 ---
 
@@ -69,6 +69,6 @@ Desktop PC cases, 1U/4U server chassis, and 42U server racks share **one unified
 | **3** | `phase-3-vertical-slice` | One perfect grey-box build loop | 3–5 fresh testers complete build without instructions |
 | **4** | `phase-4-asset-pipeline` | Blender → Godot pipeline & import script | New Blender part drops into working slot with zero manual fixes |
 | **5** | `phase-5-juice` | Audio → Animation → VFX → Lighting | Tunable, satisfying feedback on every action |
-| **6** | `phase-6-perf` | Forward+ optimization & profiling | ≥ 60 FPS @ 1080p in heaviest populated rack scene |
+| **6** | `phase-6-perf` | GL Compatibility / WebGL 2 optimization & profiling | ≥ 60 FPS @ 1080p in heaviest populated rack scene |
 | **7** | `phase-7-ui-ux` | Tooltips, diagnostics, fast inventory, onboarding | Zero silent errors; fast part browsing |
 | **8** | `phase-8-qa` | Test scenes, automated checks, `BUGS.md` | Full `FEEL_SPEC.md` pass; zero trap/corruption bugs |
