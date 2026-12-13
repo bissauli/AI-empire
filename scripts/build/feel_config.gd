@@ -1,0 +1,30 @@
+class_name FeelConfig
+extends Resource
+
+@export_group("Snapping & Magnetics")
+@export_range(0.05, 0.60, 0.01) var snap_pull_radius_small_m: float = 0.18
+@export_range(0.05, 0.80, 0.01) var snap_pull_radius_rack_m: float = 0.28
+@export_range(0.04, 0.40, 0.01) var snap_pull_radius_port_m: float = 0.14
+@export_range(12.0, 120.0, 1.0) var inspect_snap_screen_px: float = 48.0
+
+@export_group("Animation Durations (seconds)")
+@export_range(0.05, 0.25, 0.005) var snap_slide_duration_s: float = 0.14
+@export_range(0.01, 0.10, 0.005) var snap_settle_duration_s: float = 0.04
+@export_range(0.03, 0.20, 0.005) var rotate_ease_duration_s: float = 0.09
+@export_range(0.10, 0.50, 0.01) var camera_blend_duration_s: float = 0.25
+@export_range(0.10, 0.50, 0.01) var panel_slide_duration_s: float = 0.24
+@export_range(0.05, 0.30, 0.01) var error_shake_duration_s: float = 0.15
+@export_range(0.001, 0.010, 0.0005) var error_shake_amplitude_m: float = 0.004
+
+@export_group("Camera & Controls")
+@export_range(60.0, 95.0, 1.0) var room_fov_deg: float = 74.0
+@export_range(40.0, 75.0, 1.0) var inspect_fov_deg: float = 56.0
+@export_range(0.0005, 0.010, 0.0001) var room_mouse_sensitivity: float = 0.0022
+@export_range(0.001, 0.020, 0.0005) var inspect_orbit_sensitivity: float = 0.006
+@export_range(15.0, 90.0, 15.0) var rotate_step_deg: float = 90.0
+@export_range(5.0, 45.0, 5.0) var rotate_fine_step_deg: float = 15.0
+
+@export_group("Safety & Undo")
+@export_range(10, 200, 5) var undo_stack_depth: int = 50
+@export var world_min_y: float = -1.0
+@export_range(0.02, 0.20, 0.01) var hover_sfx_cooldown_s: float = 0.06

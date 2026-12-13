@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="FeelConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/build/feel_config.gd" id="1_feel"]
+
+[resource]
+script = ExtResource("1_feel")
+snap_pull_radius_small_m = 0.18
+snap_pull_radius_rack_m = 0.28
+snap_pull_radius_port_m = 0.14
+inspect_snap_screen_px = 48.0
+snap_slide_duration_s = 0.14
+snap_settle_duration_s = 0.04
+rotate_ease_duration_s = 0.09
+camera_blend_duration_s = 0.25
+panel_slide_duration_s = 0.24
+error_shake_duration_s = 0.15
+error_shake_amplitude_m = 0.004
+room_fov_deg = 74.0
+inspect_fov_deg = 56.0
+room_mouse_sensitivity = 0.0022
+inspect_orbit_sensitivity = 0.006
+rotate_step_deg = 90.0
+rotate_fine_step_deg = 15.0
+undo_stack_depth = 50
+world_min_y = -1.0
+hover_sfx_cooldown_s = 0.06

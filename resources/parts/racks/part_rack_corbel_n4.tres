@@ -1,0 +1,76 @@
+[gd_resource type="Resource" script_class="PartData" load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/build/part_data.gd" id="1_part"]
+[ext_resource type="Script" path="res://scripts/build/connector_def.gd" id="2_conn"]
+[ext_resource type="Script" path="res://scripts/build/part_sound_profile.gd" id="3_sfx"]
+
+[sub_resource type="Resource" id="SubResource_pdu_in"]
+script = ExtResource("2_conn")
+connector_id = "rack_ac_in"
+display_name = "Rack PDU AC Input"
+kind = 0
+role = 0
+is_root_source = false
+is_internal = false
+required_for_boot = true
+max_watts = 6000.0
+local_position = Vector3(0.26, 0.18, -0.44)
+local_rotation_deg = Vector3(0, 180, 0)
+socket_empty_name = "PORT_PWR_IN"
+
+[sub_resource type="Resource" id="SubResource_pdu_out_0"]
+script = ExtResource("2_conn")
+connector_id = "rack_pdu_out_0"
+display_name = "Rack PDU Outlet 1"
+kind = 0
+role = 1
+is_root_source = false
+is_internal = false
+required_for_boot = false
+max_watts = 2400.0
+local_position = Vector3(0.26, 0.60, -0.40)
+local_rotation_deg = Vector3(0, 180, 0)
+socket_empty_name = "PORT_PWR_OUT_0"
+
+[sub_resource type="Resource" id="SubResource_sfx"]
+script = ExtResource("3_sfx")
+weight_class = 2
+pickup_event = &"pickup_heavy"
+place_event = &"place_surface"
+snap_event = &"part_snap_heavy"
+remove_event = &"part_remove"
+fan_loop_event = &"fan_loop"
+pitch_scale = 0.85
+
+[resource]
+script = ExtResource("1_part")
+id = "rack_corbel_n4"
+display_name = "Corbel N4 42U Rack"
+category = 0
+description = "Standard 19-inch 42U server rack with integrated vertical PDU."
+tier = 3
+price = 1200
+size_u = 42
+rack_unit_capacity = 42
+rack_u_height_m = 0.04445
+rack_u1_offset = Vector3(0, 0.08, 0)
+rack_accepted_tags = Array[String](["rack_mountable"])
+bounds_size = Vector3(0.64, 1.98, 0.90)
+bounds_offset = Vector3(0, 0.99, 0)
+placeable_on_surface = true
+is_container = true
+has_access_panel = false
+power_draw_w = 15.0
+power_capacity_w = 6000.0
+heat_w = 10.0
+cooling_power = 40.0
+compute_tf = 0.0
+ram_gb = 0
+compatibility_tags = Array[String](["floor_rack"])
+connectors = Array[ExtResource("2_conn")]([SubResource("SubResource_pdu_in"), SubResource("SubResource_pdu_out_0")])
+cable_kind = 0
+cable_max_length_m = 2.6
+visual_scene_path = "res://assets/models/rack_corbel_n4.glb"
+base_color = Color(0.14, 0.16, 0.2, 1)
+accent_color = Color(0.2, 0.82, 0.65, 1)
+sound_profile = SubResource("SubResource_sfx")

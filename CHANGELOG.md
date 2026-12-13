@@ -4,6 +4,12 @@ All notable changes to the AI Empire build loop and architecture are documented 
 
 ## [Unreleased]
 
+### Phase 2 — Core Architecture (`phase-2-architecture`)
+- **Task 2.1:** Added typed Resource schemas ([part_data.gd](scripts/build/part_data.gd), [slot_def.gd](scripts/build/slot_def.gd), [connector_def.gd](scripts/build/connector_def.gd), [part_sound_profile.gd](scripts/build/part_sound_profile.gd), [feel_config.gd](scripts/build/feel_config.gd)) and [PartRegistry](scripts/build/part_registry.gd) autoload for zero-code `.tres` discovery.
+- Extended [GameEvents](scripts/core/game_events.gd) with typed build-loop, slot, cable, power, undo/redo, SFX, and VFX signals.
+- Added [default_feel_config.tres](resources/config/default_feel_config.tres) and initial vertical-slice `.tres` parts (`rack_corbel_n4`, `server_node_4u_gpu`, `gpu_varro_apex40`, `cable_power_std`).
+- Added headless verification suite ([verify_phase2.tscn](scenes/verify_phase2.tscn) / [verify_phase2.gd](scripts/tests/verify_phase2.gd)).
+
 ### Phase 1 — Feel Spec & Interaction Grammar (`phase-1-feel-spec`)
 - Added `FEEL_SPEC.md` defining numbered, testable rules (`FS-1.x` through `FS-7.x`) for desktop Mouse+Keyboard controls, click-to-pickup/click-anywhere-to-place (including cables), close-up Inspect/Build mode, unified recursive PC/rack grammar, state feedback matrix, timing targets, safety/undo rules, camera behavior, audio hooks, and accessibility.
 - Added `DESIGN.md` documenting target Phase 2 architecture, hardware/Forward+ performance budget, frozen legacy policy, and phase branch roadmap.

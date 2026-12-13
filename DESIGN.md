@@ -18,6 +18,11 @@ Existing prototype scenes and gameplay layers ([scenes/main.tscn](scenes/main.ts
 
 ## 2. Target Core Architecture (Phase 2 Blueprint)
 
+### Phase 2 Task Breakdown
+- **Task 2.1 (Done):** `PartData`, `SlotDef`, `ConnectorDef`, `PartSoundProfile`, `FeelConfig`, `PartRegistry` autoload, typed build-loop `GameEvents`, initial 4 vertical-slice `.tres` parts + `default_feel_config.tres`, and `verify_phase2.tscn`.
+- **Task 2.2 (Next):** `ContainerModel` (unified PC + 42U rack data graph), `BuildSlot` (`Node3D`), `CompatibilityEngine`, and `BuildSerializer` (Save/Load).
+- **Task 2.3:** `InteractionStateMachine`, `CommandHistory` (Undo/Redo), desktop `InputMap` actions, and Phase 2 exit-check suite.
+
 ### Recursive `Container → Slot → Part` Model
 Desktop PC cases, 1U/4U server chassis, and 42U server racks share **one unified recursive architecture**:
 - **`PartData` (`Resource`, `.tres`):** Pure data definition — `id`, `display_name`, `category`, `size_u` / `slot_footprint`, `power_draw_w`, `power_capacity_w`, `heat_w`, `cooling_power`, `compatibility_tags`, `provided_slots` (for containers/motherboards/racks), `connectors` (power/network/internal ports), `scene_or_mesh`, `sound_profile`, `price`. **Adding a new part = adding a `.tres` (zero code).**

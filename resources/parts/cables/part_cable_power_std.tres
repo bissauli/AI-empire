@@ -1,0 +1,35 @@
+[gd_resource type="Resource" script_class="PartData" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/build/part_data.gd" id="1_part"]
+[ext_resource type="Script" path="res://scripts/build/part_sound_profile.gd" id="2_sfx"]
+
+[sub_resource type="Resource" id="SubResource_sfx"]
+script = ExtResource("2_sfx")
+weight_class = 0
+pickup_event = &"pickup_small"
+place_event = &"place_surface"
+snap_event = &"cable_plug_in"
+remove_event = &"cable_unplug"
+pitch_scale = 1.0
+
+[resource]
+script = ExtResource("1_part")
+id = "cable_power_std"
+display_name = "AC Power Cord (2.6m)"
+category = 10
+description = "Standard IEC C13 AC power cord. Can be placed on any surface or routed between power ports."
+tier = 1
+price = 15
+size_u = 0
+rack_unit_capacity = 0
+bounds_size = Vector3(0.20, 0.06, 0.20)
+bounds_offset = Vector3(0, 0.03, 0)
+placeable_on_surface = true
+is_container = false
+has_access_panel = false
+compatibility_tags = Array[String](["cable", "cable_power"])
+cable_kind = 0
+cable_max_length_m = 2.6
+base_color = Color(0.10, 0.10, 0.13, 1)
+accent_color = Color(0.95, 0.65, 0.15, 1)
+sound_profile = SubResource("SubResource_sfx")
