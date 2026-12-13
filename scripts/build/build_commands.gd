@@ -341,3 +341,61 @@ class UnplugContainerGraphCablesCommand extends BuildCommand:
 				GameEvents.cable_connected.emit(e.cable_id, e.from_port_id, e.to_port_id)
 		_removed_edges.clear()
 		return true
+
+
+class PlaceLooseActorCommand extends BuildCommand:
+	var actor: VSPartActor
+	var world_node: Node3D
+	var held: HeldItemController
+	var target_pos: Vector3
+	var target_rot_deg: Vector3
+	var _prev_pos: Vector3 = Vector3.ZERO
+	var _prev_rot_deg: Vector3 = Vector3.ZERO
+
+	func _init(p_held: HeldItemController, p_world: Node3D, p_actor: VSPartActor, p_pos: Vector3, p_rot: Vector3) -> void:
+		held = p_held; world_node = p_world; actor = p_actor; target_pos = p_pos; target_rot_deg = p_rot
+		var pd := actor.part_data if actor != null else null
+		label = "Place %s" % (pd.display_name if pd != null else "Part")
+
+	func execute() -> CompatibilityResult:
+		if held == null or actor == null:
+			return CompatibilityResult.fail("Missing actor to place.")
+		_prev_pos = actor.model.world_position
+		_prev_rot_deg = actor.model.world_rotation_deg
+		held.place_actor_immediate(actor, world_node, target_pos, target_rot_deg)
+		return CompatibilityResult.success()
+
+	func undo() -> bool:
+		if held == null or actor == null:
+			return false
+		held.place_actor_immediate(actor, world_node, _prev_pos, _prev_rot_deg)
+		return true
+
+
+class PlaceLooseCableCommand extends BuildCommand:
+	var cable_actor: CLCableActor
+	var world_node: Node3D
+	var held: HeldItemController
+	var target_pos: Vector3
+	var target_rot_deg: Vector3
+	var _prev_pos: Vector3 = Vector3.ZERO
+	var _prev_rot_deg: Vector3 = Vector3.ZERO
+
+	func _init(p_held: HeldItemController, p_world: Node3D, p_cable: CLCableActor, p_pos: Vector3, p_rot: Vector3) -> void:
+		held = p_held; world_node = p_world; cable_actor = p_cable; target_pos = p_pos; target_rot_deg = p_rot
+		var cd := cable_actor.cable_data if cable_actor != null else null
+		label = "Place %s" % (cd.display_name if cd != null else "Cable")
+
+	func execute() -> CompatibilityResult:
+		if held == null or cable_actor == null:
+			return CompatibilityResult.fail("Missing cable to place.")
+		_prev_pos = cable_actor.global_position
+		_prev_rot_deg = cable_actor.rotation_degrees
+		held.place_cable_immediate(cable_actor, world_node, target_pos, target_rot_deg)
+		return CompatibilityResult.success()
+
+	func undo() -> bool:
+		if held == null or cable_actor == null:
+			return false
+		held.place_cable_immediate(cable_actor, world_node, _prev_pos, _prev_rot_deg)
+		return true
