@@ -16,6 +16,7 @@ var rack_actor: VSPartActor = null
 var server_actor: VSPartActor = null
 var gpu_actor: VSPartActor = null
 var cable_actors: Array[VSPartActor] = []
+var showcase_actors: Array[VSPartActor] = []
 
 var _recovery_pos: Vector3 = Vector3(1.1, 0.85, -1.5)
 
@@ -122,6 +123,8 @@ func load_rack() -> bool:
 		for i in range(2 - reloaded.cables.size()):
 			cable_actors.append(_spawn_actor("cable_power_std", "vs_cable_%d" % (i + 1), Vector3(1.85, 0.80, -1.68 + float(i) * 0.36), Vector3.ZERO))
 
+	_spawn_showcase_hardware(reloaded)
+
 	controller._sync_cables_from_model()
 	if debug_overlay != null:
 		debug_overlay.set_rack_actor(rack_actor)
@@ -152,6 +155,7 @@ func _clear_spawned_actors() -> void:
 	server_actor = null
 	gpu_actor = null
 	cable_actors.clear()
+	showcase_actors.clear()
 
 
 func _spawn_actor_from_model(m: ContainerModel, is_loose: bool) -> VSPartActor:
@@ -237,21 +241,39 @@ func _build_room_geometry() -> void:
 	_add_static_box("LeftWall", Vector3(-6.5, 2.0, 0.0), Vector3(0.2, 4.0, 12.0), wall_mat)
 	_add_static_box("RightWall", Vector3(6.5, 2.0, 0.0), Vector3(0.2, 4.0, 12.0), wall_mat)
 
-	# Workbench
+	# Workbench (keep exact collider box for raycasts/placement; swap visual to unified prop_lab_workbench)
 	var top_mat := VSGreyboxMesh.make_standard_mat(Color(0.48, 0.35, 0.23), 0.05, 0.68)
 	var leg_mat := VSGreyboxMesh.make_standard_mat(Color(0.16, 0.18, 0.22), 0.5, 0.55)
-	_add_static_box("WorkbenchTop", Vector3(1.25, 0.77, -1.5), Vector3(2.0, 0.06, 0.90), top_mat)
+	var wb_body := _add_static_box("WorkbenchTop", Vector3(1.25, 0.77, -1.5), Vector3(2.0, 0.06, 0.90), top_mat)
+	var wb_legs: Array[Node3D] = []
 	for lx in [0.32, 2.18]:
 		for lz in [-1.88, -1.12]:
-			_add_static_box("BenchLeg", Vector3(lx, 0.37, lz), Vector3(0.07, 0.74, 0.07), leg_mat)
+			wb_legs.append(_add_static_box("BenchLeg", Vector3(lx, 0.37, lz), Vector3(0.07, 0.74, 0.07), leg_mat))
+	var wb_prop := LabPropDresser.spawn_prop(self, "prop_lab_workbench.glb", "LabWorkbenchVisual", Vector3(1.25, 0.0, -1.5), Vector3.ZERO, false)
+	if wb_prop != null:
+		_hide_mesh_children(wb_body)
+		for leg in wb_legs:
+			_hide_mesh_children(leg)
+
+	# Side showcase bench for new buildable hardware
+	_add_static_box("ShowcaseBenchTop", Vector3(3.75, 0.77, -1.5), Vector3(1.7, 0.06, 0.90), top_mat)
+	var sc_prop := LabPropDresser.spawn_prop(self, "prop_lab_workbench.glb", "LabShowcaseBenchVisual", Vector3(3.75, 0.0, -1.5), Vector3.ZERO, false, Vector3(0.85, 1.0, 0.95))
+	if sc_prop != null:
+		_hide_mesh_children(get_node("ShowcaseBenchTop"))
+
+	LabPropDresser.dress_shared_lab_environment(self)
 
 	_add_label("WORKBENCH (PARTS)", Vector3(1.25, 1.55, -1.9), Color(0.18, 0.42, 0.78), 32)
 	_add_label("42U SERVER RACK", Vector3(-0.85, 2.28, -1.5), Color(0.18, 0.62, 0.45), 32)
+	_add_label("WORKSTATION & UPGRADES", Vector3(3.75, 1.55, -1.9), Color(0.85, 0.42, 0.75), 30)
 
 
 func _build_wall_power_pillar() -> void:
 	var pillar_mat := VSGreyboxMesh.make_standard_mat(Color(0.22, 0.24, 0.28), 0.35, 0.55)
-	_add_static_box("PowerPillar", Vector3(-1.85, 0.65, -1.5), Vector3(0.24, 1.30, 0.24), pillar_mat)
+	var pillar_body := _add_static_box("PowerPillar", Vector3(-1.85, 0.65, -1.5), Vector3(0.24, 1.30, 0.24), pillar_mat)
+	var panel_prop := LabPropDresser.spawn_prop(self, "prop_lab_power_panel.glb", "LabPowerPanelVisual", Vector3(-1.85, 0.58, -1.5), Vector3(0.0, 90.0, 0.0), false)
+	if panel_prop != null:
+		_hide_mesh_children(pillar_body)
 	_add_label("WALL POWER 240V", Vector3(-1.85, 1.48, -1.5), Color(0.95, 0.62, 0.15), 26)
 
 	for i in range(2):
@@ -278,6 +300,29 @@ func _spawn_vertical_slice_hardware() -> void:
 	cable_actors.clear()
 	cable_actors.append(_spawn_actor("cable_power_std", "vs_cable_1", Vector3(1.85, 0.80, -1.68), Vector3.ZERO))
 	cable_actors.append(_spawn_actor("cable_power_std", "vs_cable_2", Vector3(1.85, 0.80, -1.32), Vector3.ZERO))
+	_spawn_showcase_hardware(null)
+
+
+func _spawn_showcase_hardware(reloaded: ContainerModel) -> void:
+	showcase_actors.clear()
+	var items := [
+		["chassis_stanza_glass", "vs_ws_glass_1", Vector3(3.25, 0.80, -1.50)],
+		["gpu_varro_titanx", "vs_gpu_titanx_1", Vector3(3.72, 0.83, -1.50)],
+		["cooler_glacier_aio360", "vs_cooler_aio_1", Vector3(4.12, 0.87, -1.55)],
+		["fan_breeze_halo120", "vs_fan_halo_1", Vector3(4.12, 0.82, -1.25)],
+	]
+	for entry in items:
+		var pid := str(entry[0])
+		var iid := str(entry[1])
+		var pos := entry[2] as Vector3
+		if PartRegistry.get_part(pid) == null:
+			continue
+		if reloaded != null and reloaded.find_instance(iid) != null:
+			var existing := controller._actor_registry.get(iid) as VSPartActor
+			if existing != null:
+				showcase_actors.append(existing)
+		else:
+			showcase_actors.append(_spawn_actor(pid, iid, pos, Vector3.ZERO))
 
 
 func _spawn_actor(part_id: String, inst_id: String, pos: Vector3, rot_deg: Vector3) -> VSPartActor:
@@ -291,7 +336,7 @@ func _spawn_actor(part_id: String, inst_id: String, pos: Vector3, rot_deg: Vecto
 	return act
 
 
-func _add_static_box(n_name: String, pos: Vector3, sz: Vector3, mat: Material, with_col: bool = true) -> void:
+func _add_static_box(n_name: String, pos: Vector3, sz: Vector3, mat: Material, with_col: bool = true) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = n_name
 	body.position = pos
@@ -308,6 +353,15 @@ func _add_static_box(n_name: String, pos: Vector3, sz: Vector3, mat: Material, w
 	mi.material_override = mat
 	body.add_child(mi)
 	add_child(body)
+	return body
+
+
+func _hide_mesh_children(node: Node) -> void:
+	if node == null:
+		return
+	for c in node.get_children():
+		if c is MeshInstance3D:
+			(c as MeshInstance3D).visible = false
 
 
 func _add_label(text: String, pos: Vector3, col: Color, font_size: int) -> void:

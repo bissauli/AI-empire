@@ -21,6 +21,8 @@ var ports: Dictionary = {}        # connector_id (String) -> VSCablePort
 var child_actors: Dictionary = {} # slot_id (String) -> VSPartActor
 
 var _access_panel_node: Node3D = null
+var _panel_rest_pos: Vector3 = Vector3.ZERO
+var _has_panel_rest_pos: bool = false
 var _power_led_node: MeshInstance3D = null
 var _power_btn_node: Node3D = null
 var _fan_speed: float = 0.0
@@ -55,6 +57,9 @@ func setup(p_model: ContainerModel, p_feel: FeelConfig, p_loose: bool = true) ->
 	add_child(visual_root)
 
 	_access_panel_node = _parsed_asset.panel_node if _parsed_asset.panel_node != null else visual_root.find_child("AccessPanel", true, false) as Node3D
+	if _access_panel_node != null:
+		_panel_rest_pos = _access_panel_node.position
+		_has_panel_rest_pos = true
 	_power_led_node = _parsed_asset.power_led if _parsed_asset.power_led != null else visual_root.find_child("PowerLED", true, false) as MeshInstance3D
 	_power_btn_node = visual_root.find_child("PowerButtonMesh", true, false) as Node3D
 
@@ -200,9 +205,14 @@ func _build_panel_and_power_pickers() -> void:
 		panel_picker.set_meta("vs_panel_actor", self)
 		var col := CollisionShape3D.new()
 		var box := BoxShape3D.new()
-		box.size = Vector3(part_data.bounds_size.x - 0.02, 0.032, part_data.bounds_size.z - 0.04)
+		if _access_panel_node.name.to_upper().contains("SIDE"):
+			box.size = Vector3(0.032, part_data.bounds_size.y - 0.04, part_data.bounds_size.z - 0.04)
+			var side_sign := -1.0 if _panel_rest_pos.x < 0.0 else 1.0
+			col.position = Vector3(side_sign * (part_data.bounds_size.x * 0.5), part_data.bounds_size.y * 0.5, 0.0)
+		else:
+			box.size = Vector3(part_data.bounds_size.x - 0.02, 0.032, part_data.bounds_size.z - 0.04)
+			col.position = Vector3(0.0, part_data.bounds_size.y - 0.006, 0.0)
 		col.shape = box
-		col.position = Vector3(0.0, part_data.bounds_size.y - 0.006, 0.0)
 		panel_picker.add_child(col)
 		add_child(panel_picker)
 
@@ -306,8 +316,11 @@ func sync_panel_visual(animate: bool = true) -> void:
 			if c is CollisionShape3D:
 				(c as CollisionShape3D).disabled = is_open
 
-	var closed_y := part_data.bounds_size.y - 0.006
-	var target_z := -0.45 if is_open else 0.0
+	var rest_pos := _panel_rest_pos if _has_panel_rest_pos else Vector3(0.0, part_data.bounds_size.y - 0.006, 0.0)
+	var is_side := _access_panel_node.name.to_upper().contains("SIDE")
+	var side_sign := -1.0 if rest_pos.x <= 0.0 else 1.0
+	var lift_pos := rest_pos + (Vector3(side_sign * 0.025, 0.0, 0.0) if is_side else Vector3(0.0, 0.008, 0.0))
+	var open_pos := lift_pos + Vector3(0.0, 0.0, -0.45)
 	if animate and is_inside_tree():
 		if _panel_tween != null and _panel_tween.is_valid():
 			_panel_tween.kill()
@@ -316,18 +329,18 @@ func sync_panel_visual(animate: bool = true) -> void:
 		_panel_tween = create_tween()
 		if is_open:
 			_panel_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-			_panel_tween.tween_property(_access_panel_node, "position:y", closed_y + 0.008, 0.045)
-			_panel_tween.tween_property(_access_panel_node, "position", Vector3(0.0, closed_y + 0.008, target_z), dur)
+			_panel_tween.tween_property(_access_panel_node, "position", lift_pos, 0.045)
+			_panel_tween.tween_property(_access_panel_node, "position", open_pos, dur)
 		else:
 			_panel_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-			_panel_tween.tween_property(_access_panel_node, "position", Vector3(0.0, closed_y, target_z), dur)
+			_panel_tween.tween_property(_access_panel_node, "position", rest_pos, dur)
 		if is_open:
 			_panel_tween.tween_callback(func() -> void:
 				if is_instance_valid(_access_panel_node) and model != null and model.panel_open:
 					_access_panel_node.visible = false
 			)
 	else:
-		_access_panel_node.position = Vector3(0.0, closed_y, target_z)
+		_access_panel_node.position = open_pos if is_open else rest_pos
 		_access_panel_node.visible = not is_open
 
 

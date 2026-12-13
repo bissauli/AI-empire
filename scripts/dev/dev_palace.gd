@@ -26,6 +26,9 @@ func _ready() -> void:
 	_build_station_2_cable_lab()
 	_build_station_3_enterprise_showcase()
 	_build_station_4_ai_terminal()
+	_build_station_5_server_rack_bay()
+	_build_station_6_props_gallery()
+	_build_station_7_audio_board()
 	_wire_systems()
 	_build_dev_banner()
 
@@ -44,15 +47,18 @@ func _build_studio_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.55, 0.72, 0.90)
-	sky_mat.sky_horizon_color = Color(0.84, 0.89, 0.94)
-	sky_mat.ground_bottom_color = Color(0.32, 0.34, 0.38)
-	sky_mat.ground_horizon_color = Color(0.72, 0.75, 0.80)
+	sky_mat.sky_top_color = Color(0.14, 0.19, 0.27)
+	sky_mat.sky_horizon_color = Color(0.28, 0.34, 0.42)
+	sky_mat.ground_bottom_color = Color(0.08, 0.09, 0.11)
+	sky_mat.ground_horizon_color = Color(0.20, 0.23, 0.28)
 	sky.sky_material = sky_mat
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.85
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.62, 0.68, 0.76)
+	env.ambient_light_energy = 0.35
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 0.85
+	env.glow_enabled = false
 
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -60,36 +66,38 @@ func _build_studio_environment() -> void:
 
 	var sun1 := DirectionalLight3D.new()
 	sun1.rotation_degrees = Vector3(-52.0, 32.0, 0.0)
-	sun1.light_energy = 1.35
+	sun1.light_energy = 0.78
+	sun1.light_color = Color(1.0, 0.97, 0.93)
 	sun1.shadow_enabled = true
 	add_child(sun1)
 
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-35.0, -145.0, 0.0)
-	fill.light_energy = 0.55
-	fill.light_color = Color(0.88, 0.94, 1.0)
+	fill.light_energy = 0.24
+	fill.light_color = Color(0.78, 0.86, 1.0)
 	add_child(fill)
 
 func _build_studio_floor_and_walls() -> void:
 	var floor_mat := StandardMaterial3D.new()
-	floor_mat.albedo_color = Color(0.76, 0.78, 0.82)
-	floor_mat.roughness = 0.75
-	_add_static_box("StudioFloor", Vector3(0.0, -0.1, 0.0), Vector3(26.0, 0.2, 22.0), floor_mat)
+	floor_mat.albedo_color = Color(0.24, 0.26, 0.30)
+	floor_mat.roughness = 0.88
+	_add_static_box("StudioFloor", Vector3(0.0, -0.1, 1.5), Vector3(36.0, 0.2, 30.0), floor_mat)
 
 	var grid_mat := StandardMaterial3D.new()
-	grid_mat.albedo_color = Color(0.58, 0.62, 0.68)
-	grid_mat.roughness = 0.8
-	for gx in range(-10, 11, 2):
-		_add_static_box("GridX_%d" % gx, Vector3(float(gx), 0.002, 0.0), Vector3(0.03, 0.004, 20.0), grid_mat, false)
-	for gz in range(-8, 9, 2):
-		_add_static_box("GridZ_%d" % gz, Vector3(0.0, 0.002, float(gz)), Vector3(24.0, 0.004, 0.03), grid_mat, false)
+	grid_mat.albedo_color = Color(0.32, 0.36, 0.42)
+	grid_mat.roughness = 0.85
+	for gx in range(-16, 17, 2):
+		_add_static_box("GridX_%d" % gx, Vector3(float(gx), 0.002, 1.5), Vector3(0.03, 0.004, 28.0), grid_mat, false)
+	for gz in range(-12, 15, 2):
+		_add_static_box("GridZ_%d" % gz, Vector3(0.0, 0.002, float(gz)), Vector3(34.0, 0.004, 0.03), grid_mat, false)
 
 	var wall_mat := StandardMaterial3D.new()
-	wall_mat.albedo_color = Color(0.84, 0.86, 0.89)
-	wall_mat.roughness = 0.85
-	_add_static_box("NorthWall", Vector3(0.0, 2.5, -10.5), Vector3(26.0, 5.0, 0.3), wall_mat)
-	_add_static_box("WestWall", Vector3(-12.5, 2.5, 0.0), Vector3(0.3, 5.0, 22.0), wall_mat)
-	_add_static_box("EastWall", Vector3(12.5, 2.5, 0.0), Vector3(0.3, 5.0, 22.0), wall_mat)
+	wall_mat.albedo_color = Color(0.32, 0.35, 0.40)
+	wall_mat.roughness = 0.90
+	_add_static_box("NorthWall", Vector3(0.0, 2.5, -13.5), Vector3(36.0, 5.0, 0.3), wall_mat)
+	_add_static_box("SouthWall", Vector3(0.0, 2.5, 16.5), Vector3(36.0, 5.0, 0.3), wall_mat)
+	_add_static_box("WestWall", Vector3(-18.0, 2.5, 1.5), Vector3(0.3, 5.0, 30.0), wall_mat)
+	_add_static_box("EastWall", Vector3(18.0, 2.5, 1.5), Vector3(0.3, 5.0, 30.0), wall_mat)
 
 func _build_station_1_pc_lab() -> void:
 	var bench_z := -3.2
@@ -146,8 +154,8 @@ func _build_station_1_pc_lab() -> void:
 
 func _build_parts_gallery() -> void:
 	var table_mat := StandardMaterial3D.new()
-	table_mat.albedo_color = Color(0.92, 0.93, 0.95)
-	table_mat.roughness = 0.45
+	table_mat.albedo_color = Color(0.26, 0.29, 0.34)
+	table_mat.roughness = 0.78
 
 	# Left Parts Table (Motherboards, CPUs, Coolers, RAM, SSDs)
 	_add_static_box("PartsTableLeft", Vector3(-3.3, 0.38, -2.5), Vector3(1.5, 0.76, 3.6), table_mat)
@@ -208,7 +216,8 @@ func _create_replenishing_pad(part_id: String, pos: Vector3, rot_deg: Vector3) -
 func _build_station_2_cable_lab() -> void:
 	_add_zone_label("STATION 2: CABLE PHYSICS LAB (PHASE 2)", Vector3(-7.5, 2.2, -1.0), Color(0.20, 0.55, 0.88), 36)
 	var ped_mat := StandardMaterial3D.new()
-	ped_mat.albedo_color = Color(0.86, 0.88, 0.91)
+	ped_mat.albedo_color = Color(0.28, 0.31, 0.36)
+	ped_mat.roughness = 0.80
 	_add_static_box("CableBench", Vector3(-7.5, 0.40, -1.0), Vector3(2.2, 0.80, 1.0), ped_mat)
 
 	var strip := InfraProps.PowerStripProp.new()
@@ -233,7 +242,8 @@ func _build_station_3_enterprise_showcase() -> void:
 		["server_node_1u", Vector3(8.4, 0.85, 1.8), "1U Compute Blade"]
 	]
 	var plinth_mat := StandardMaterial3D.new()
-	plinth_mat.albedo_color = Color(0.88, 0.90, 0.92)
+	plinth_mat.albedo_color = Color(0.28, 0.31, 0.36)
+	plinth_mat.roughness = 0.80
 	for m in models:
 		var path := "res://assets/models/%s.glb" % str(m[0])
 		if ResourceLoader.exists(path):
@@ -245,12 +255,13 @@ func _build_station_3_enterprise_showcase() -> void:
 					add_child(inst)
 					if float(m[1].y) > 0.1:
 						_add_static_box("Plinth_%s" % str(m[0]), Vector3(m[1].x, 0.40, m[1].z), Vector3(0.9, 0.80, 0.9), plinth_mat)
-					_add_zone_label(str(m[2]), Vector3(m[1].x, 2.35 if float(m[1].y) < 0.1 else 1.35, m[1].z), Color(0.15, 0.22, 0.30), 26)
+					_add_zone_label(str(m[2]), Vector3(m[1].x, 2.35 if float(m[1].y) < 0.1 else 1.35, m[1].z), Color(0.84, 0.90, 0.96), 26)
 
 func _build_station_4_ai_terminal() -> void:
 	_add_zone_label("STATION 4: AI TRAINING TERMINAL (PHASE 4)", Vector3(-3.2, 2.0, 3.6), Color(0.55, 0.30, 0.85), 34)
 	var desk_mat := StandardMaterial3D.new()
-	desk_mat.albedo_color = Color(0.86, 0.88, 0.92)
+	desk_mat.albedo_color = Color(0.28, 0.31, 0.36)
+	desk_mat.roughness = 0.80
 	_add_static_box("AIDesk", Vector3(-3.2, 0.39, 3.6), Vector3(1.4, 0.78, 0.8), desk_mat)
 
 	desk_monitor = GarageInteractables.DeskMonitor.new()
@@ -258,6 +269,107 @@ func _build_station_4_ai_terminal() -> void:
 	desk_monitor.position = Vector3(-3.2, 0.78, 3.6)
 	desk_monitor.rotation_degrees = Vector3(0.0, 180.0, 0.0)
 	add_child(desk_monitor)
+
+func _build_station_5_server_rack_bay() -> void:
+	_add_zone_label("STATION 5: IMPORTED SERVER RACKS & MODULES (STAGING — FUTURE BUILDABLES)", Vector3(10.0, 3.1, 8.8), Color(0.12, 0.58, 0.45), 36)
+	var tile_path := "res://assets/props/server_racks/datacenter_floor_tile.glb"
+	for tx in [7.0, 9.0, 11.0, 13.0]:
+		for tz in [7.0, 9.0, 11.0]:
+			_spawn_showcase_glb(tile_path, Vector3(tx, 0.0, tz), Vector3.ZERO, "", 0.0)
+
+	var rack_items := [
+		["rack_open_door_42u", Vector3(7.0, 0.06, 7.2), "42U Open-Door Rack"],
+		["rack_enclosed_42u", Vector3(9.1, 0.06, 7.2), "42U Enclosed Rack"],
+		["rack_open_frame_42u", Vector3(11.2, 0.06, 7.2), "42U Open-Frame Rack"],
+		["rack_half_cabinet", Vector3(13.3, 0.06, 7.2), "Half-Height Rack"],
+	]
+	for item in rack_items:
+		_spawn_showcase_glb("res://assets/props/server_racks/%s.glb" % str(item[0]), item[1], Vector3(0.0, 180.0, 0.0), str(item[2]), 2.25)
+
+	var plinth_mat := StandardMaterial3D.new()
+	plinth_mat.albedo_color = Color(0.28, 0.31, 0.36)
+	plinth_mat.roughness = 0.80
+	var stack_items := [
+		["server_stack_4u_pack", Vector3(6.5, 0.46, 11.0), "4U Server Stack"],
+		["server_stack_2u_pack", Vector3(8.3, 0.46, 11.0), "2U Server Stack"],
+		["server_stack_1u_pack", Vector3(10.1, 0.46, 11.0), "1U Server Stack"],
+		["server_kvm_console", Vector3(11.9, 0.46, 11.0), "Rack KVM Console"],
+		["server_blade_enclosure", Vector3(13.7, 0.46, 11.0), "Blade Enclosure"],
+	]
+	for item in stack_items:
+		var pos: Vector3 = item[1]
+		_add_static_box("RackPlinth_%s" % str(item[0]), Vector3(pos.x, 0.26, pos.z), Vector3(1.1, 0.40, 1.1), plinth_mat)
+		_spawn_showcase_glb("res://assets/props/server_racks/%s.glb" % str(item[0]), pos, Vector3(0.0, 180.0, 0.0), str(item[2]), 1.15)
+
+func _build_station_6_props_gallery() -> void:
+	_add_zone_label("STATION 6: GARAGE & SERVER-ROOM PROPS GALLERY (STAGING)", Vector3(-5.0, 3.6, -10.0), Color(0.20, 0.50, 0.85), 36)
+	var wall_mat := StandardMaterial3D.new()
+	wall_mat.albedo_color = Color(0.30, 0.33, 0.38)
+	wall_mat.roughness = 0.88
+	_add_static_box("PropsDisplayWall", Vector3(-7.5, 1.6, -11.6), Vector3(10.0, 3.2, 0.20), wall_mat)
+
+	var wall_props := [
+		["prop_electric_box", Vector3(-11.2, 1.15, -11.42), Vector3.ZERO, "Breaker Box", 0.90],
+		["prop_electric_box_switcher", Vector3(-9.8, 1.35, -11.45), Vector3.ZERO, "Breaker Switch", 0.45],
+		["prop_light_switch", Vector3(-8.6, 1.30, -11.48), Vector3.ZERO, "Light Switch", 0.30],
+		["prop_keycard_lock", Vector3(-7.4, 1.30, -11.46), Vector3.ZERO, "Keycard Lock", 0.32],
+		["prop_keypad_lock", Vector3(-6.2, 1.30, -11.46), Vector3.ZERO, "Keypad Lock", 0.34],
+		["prop_cage_light", Vector3(-4.8, 2.35, -11.40), Vector3.ZERO, "Cage Light", 0.35],
+		["prop_cctv_camera", Vector3(-3.4, 2.55, -11.35), Vector3.ZERO, "CCTV Camera", 0.40],
+		["prop_fluorescent_lamp", Vector3(-7.5, 2.95, -11.25), Vector3.ZERO, "Fluorescent Lamp", 0.30],
+		["prop_air_ducts", Vector3(0.5, 2.85, -11.20), Vector3.ZERO, "HVAC Air Ducts", 0.55],
+	]
+	for p in wall_props:
+		_spawn_showcase_glb("res://assets/props/%s.glb" % str(p[0]), p[1], p[2], str(p[3]), float(p[4]))
+
+	var floor_props := [
+		["prop_metal_door", Vector3(-12.0, 0.0, -8.8), Vector3.ZERO, "Metal Door", 2.30],
+		["prop_storage_shelf", Vector3(-9.8, 0.0, -8.8), Vector3.ZERO, "Storage Shelf", 2.15],
+		["prop_pallet", Vector3(-7.0, 0.0, -8.8), Vector3.ZERO, "Pallet", 0.50],
+		["prop_crate_01", Vector3(-4.6, 0.0, -8.8), Vector3.ZERO, "Crate 01", 0.85],
+		["prop_crate_02", Vector3(-2.8, 0.0, -8.8), Vector3.ZERO, "Crate 02", 0.60],
+	]
+	for p in floor_props:
+		_spawn_showcase_glb("res://assets/props/%s.glb" % str(p[0]), p[1], p[2], str(p[3]), float(p[4]))
+
+	var table_mat := StandardMaterial3D.new()
+	table_mat.albedo_color = Color(0.28, 0.31, 0.36)
+	table_mat.roughness = 0.80
+	_add_static_box("SmallPropsTable", Vector3(2.5, 0.39, -9.2), Vector3(2.2, 0.78, 0.9), table_mat)
+	_spawn_showcase_glb("res://assets/props/prop_cctv_monitor.glb", Vector3(2.0, 0.78, -9.2), Vector3.ZERO, "CCTV Monitor", 0.55)
+	_spawn_showcase_glb("res://assets/props/prop_security_card.glb", Vector3(3.0, 0.78, -9.2), Vector3.ZERO, "Security Card", 0.25)
+
+func _build_station_7_audio_board() -> void:
+	_add_zone_label("STATION 7: AUDIO SOUND BOARD (78 SFX — PRESS [E] TO AUDITION)", Vector3(-8.0, 2.2, 8.5), Color(0.85, 0.45, 0.12), 36)
+	var boards := [
+		["Build & Snap", "res://assets/audio/build", Vector3(-12.0, 0.0, 8.5), Color(0.22, 0.72, 1.0)],
+		["Power & Fans", "res://assets/audio/power", Vector3(-10.0, 0.0, 8.5), Color(0.95, 0.62, 0.15)],
+		["UI & Beeps", "res://assets/audio/ui", Vector3(-8.0, 0.0, 8.5), Color(0.30, 0.88, 0.55)],
+		["Footsteps", "res://assets/audio/footsteps", Vector3(-6.0, 0.0, 8.5), Color(0.75, 0.55, 0.95)],
+		["Doors & Locks", "res://assets/audio/doors", Vector3(-4.0, 0.0, 8.5), Color(0.95, 0.38, 0.32)],
+	]
+	for b in boards:
+		var ped := _DevAudioPedestal.new()
+		ped.category_name = str(b[0])
+		ped.audio_folder = str(b[1])
+		ped.accent_color = b[3]
+		ped.position = b[2]
+		add_child(ped)
+
+func _spawn_showcase_glb(path: String, pos: Vector3, rot_deg: Vector3, label_text: String, label_y_offset: float) -> void:
+	if not ResourceLoader.exists(path):
+		return
+	var sc := ResourceLoader.load(path) as PackedScene
+	if sc == null:
+		return
+	var inst := sc.instantiate() as Node3D
+	if inst == null:
+		return
+	inst.position = pos
+	inst.rotation_degrees = rot_deg
+	add_child(inst)
+	if label_text != "":
+		_add_zone_label(label_text, pos + Vector3(0.0, label_y_offset, 0.0), Color(0.84, 0.90, 0.96), 24)
 
 func _wire_systems() -> void:
 	power_thermal_sim = PowerThermalSim.new()
@@ -327,7 +439,7 @@ func _build_dev_banner() -> void:
 	cl.add_child(panel)
 
 	var lbl := Label.new()
-	lbl.text = "DEV PALACE — PHASE 1: PC BUILDING LAB  |  [F1] Reset PCs  |  [F9] Garage"
+	lbl.text = "DEV PALACE — STATIONS 1-7: LAB · CABLES · RACKS · PROPS · AUDIO BOARD  |  [F1] Reset PCs  |  [F9] Garage"
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.add_theme_color_override("font_color", Color(0.35, 0.94, 1.0))
 	lbl.add_theme_font_size_override("font_size", 12)
@@ -423,3 +535,128 @@ class _DevResetPedestal extends StaticBody3D:
 	func interact(_player: Node = null) -> void:
 		if palace != null:
 			palace.reset_station_1()
+
+
+class _DevAudioPedestal extends StaticBody3D:
+	var category_name: String = "Audio"
+	var audio_folder: String = ""
+	var accent_color: Color = Color(0.25, 0.75, 1.0)
+
+	var _clips: Array[String] = []
+	var _clip_index: int = 0
+	var _player3d: AudioStreamPlayer3D = null
+	var _status_lbl: Label3D = null
+	var _btn_mat: StandardMaterial3D = null
+
+	func _ready() -> void:
+		collision_layer = 3
+		collision_mask = 1
+		_scan_clips()
+
+		var col := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(0.55, 0.95, 0.55)
+		col.shape = box
+		col.position = Vector3(0.0, 0.475, 0.0)
+		add_child(col)
+
+		var ped := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = Vector3(0.46, 0.90, 0.46)
+		ped.mesh = pm
+		ped.position = Vector3(0.0, 0.45, 0.0)
+		var pmat := StandardMaterial3D.new()
+		pmat.albedo_color = Color(0.16, 0.19, 0.24)
+		pmat.metallic = 0.4
+		pmat.roughness = 0.5
+		ped.material_override = pmat
+		add_child(ped)
+
+		var btn := MeshInstance3D.new()
+		var bm := CylinderMesh.new()
+		bm.top_radius = 0.10
+		bm.bottom_radius = 0.12
+		bm.height = 0.05
+		btn.mesh = bm
+		btn.position = Vector3(0.0, 0.925, 0.0)
+		_btn_mat = StandardMaterial3D.new()
+		_btn_mat.albedo_color = accent_color
+		_btn_mat.emission_enabled = true
+		_btn_mat.emission = accent_color
+		_btn_mat.emission_energy_multiplier = 1.2
+		btn.material_override = _btn_mat
+		add_child(btn)
+
+		var title_lbl := Label3D.new()
+		title_lbl.text = "%s (%d)" % [category_name, _clips.size()]
+		title_lbl.position = Vector3(0.0, 1.28, 0.0)
+		title_lbl.font_size = 28
+		title_lbl.pixel_size = 0.0025
+		title_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		title_lbl.modulate = accent_color
+		title_lbl.outline_size = 6
+		add_child(title_lbl)
+
+		_status_lbl = Label3D.new()
+		_status_lbl.text = _clips[0].get_file() if not _clips.is_empty() else "(empty)"
+		_status_lbl.position = Vector3(0.0, 1.12, 0.0)
+		_status_lbl.font_size = 20
+		_status_lbl.pixel_size = 0.0025
+		_status_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_status_lbl.modulate = Color(0.90, 0.94, 0.98)
+		_status_lbl.outline_size = 4
+		add_child(_status_lbl)
+
+		_player3d = AudioStreamPlayer3D.new()
+		_player3d.max_distance = 12.0
+		add_child(_player3d)
+
+	func _scan_clips() -> void:
+		_clips.clear()
+		if audio_folder == "":
+			return
+		var da := DirAccess.open(audio_folder)
+		if da == null:
+			return
+		var seen := {}
+		da.list_dir_begin()
+		var fname := da.get_next()
+		while fname != "":
+			if not da.current_is_dir():
+				var clean := fname
+				if clean.to_lower().ends_with(".remap"):
+					clean = clean.substr(0, clean.length() - 6)
+				if clean.to_lower().ends_with(".ogg") and not seen.has(clean):
+					seen[clean] = true
+					_clips.append("%s/%s" % [audio_folder, clean])
+			fname = da.get_next()
+		da.list_dir_end()
+		_clips.sort()
+
+	func get_interaction_prompt(_player: Node = null) -> String:
+		if _clips.is_empty():
+			return "%s (no clips)" % category_name
+		var clip_name := _clips[_clip_index].get_file()
+		return "[E] Play %s (%d/%d: %s)" % [category_name, _clip_index + 1, _clips.size(), clip_name]
+
+	func interact(_player: Node = null) -> void:
+		if _clips.is_empty() or _player3d == null:
+			return
+		var path := _clips[_clip_index]
+		var stream := ResourceLoader.load(path) as AudioStream
+		if stream == null:
+			stream = AudioStreamOggVorbis.load_from_file(path)
+		if stream != null:
+			_player3d.stream = stream
+			_player3d.play()
+		var clip_name := path.get_file()
+		if _status_lbl != null:
+			_status_lbl.text = "%d/%d: %s" % [_clip_index + 1, _clips.size(), clip_name]
+		if _btn_mat != null:
+			_btn_mat.emission_energy_multiplier = 2.6
+			get_tree().create_timer(0.18).timeout.connect(func():
+				if is_instance_valid(_btn_mat):
+					_btn_mat.emission_energy_multiplier = 1.2
+			)
+		GameEvents.notification_pushed.emit("SFX [%s]: %s" % [category_name, clip_name], "info")
+		_clip_index = (_clip_index + 1) % _clips.size()

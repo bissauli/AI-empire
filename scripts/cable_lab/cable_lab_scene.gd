@@ -116,20 +116,31 @@ func _build_room_shell() -> void:
 	var wall_mat := CableMaterialCache.get_mat(Color(0.82, 0.84, 0.88), 0.0, 0.88)
 	_add_static_box(self, "BackWall", Vector3(0.0, 2.0, -3.5), Vector3(14.0, 4.0, 0.2), wall_mat)
 
-	# Workbench
+	# Workbench (keep exact collider box; swap visual to unified prop_lab_workbench)
 	var top_mat := CableMaterialCache.get_mat(Color(0.48, 0.35, 0.23), 0.05, 0.68)
 	var leg_mat := CableMaterialCache.get_mat(Color(0.16, 0.18, 0.22), 0.5, 0.55)
-	_add_static_box(self, "WorkbenchTop", Vector3(1.25, 0.77, -1.5), Vector3(2.2, 0.06, 0.95), top_mat)
+	var wb_body := _add_static_box(self, "WorkbenchTop", Vector3(1.25, 0.77, -1.5), Vector3(2.2, 0.06, 0.95), top_mat)
+	var wb_legs: Array[Node3D] = []
 	for lx in [0.25, 2.25]:
 		for lz in [-1.90, -1.10]:
-			_add_static_box(self, "BenchLeg", Vector3(lx, 0.37, lz), Vector3(0.07, 0.74, 0.07), leg_mat)
+			wb_legs.append(_add_static_box(self, "BenchLeg", Vector3(lx, 0.37, lz), Vector3(0.07, 0.74, 0.07), leg_mat))
+	var wb_prop := LabPropDresser.spawn_prop(self, "prop_lab_workbench.glb", "LabWorkbenchVisual", Vector3(1.25, 0.0, -1.5), Vector3.ZERO, false, Vector3(1.10, 1.0, 1.05))
+	if wb_prop != null:
+		_hide_mesh_children(wb_body)
+		for leg in wb_legs:
+			_hide_mesh_children(leg)
+
+	LabPropDresser.dress_shared_lab_environment(self)
 
 
 func _build_stations() -> void:
 	# 1. Wall Power Pillar
 	var wall_station := _make_station("WallPowerPillar", Vector3(-1.95, 0.0, -1.5))
 	var pmat := CableMaterialCache.get_mat(Color(0.22, 0.24, 0.28), 0.35, 0.55)
-	_add_static_box(wall_station, "PillarBody", Vector3(0.0, 0.65, 0.0), Vector3(0.26, 1.30, 0.26), pmat, wall_station)
+	var pbody := _add_static_box(wall_station, "PillarBody", Vector3(0.0, 0.65, 0.0), Vector3(0.26, 1.30, 0.26), pmat, wall_station)
+	var ppanel := LabPropDresser.spawn_prop(wall_station, "prop_lab_power_panel.glb", "LabPowerPanelVisual", Vector3(0.0, 0.58, 0.0), Vector3(0.0, 90.0, 0.0), false)
+	if ppanel != null:
+		_hide_mesh_children(pbody)
 	_add_label(wall_station, "WALL 120V/240V", Vector3(0.0, 1.46, 0.0), Color(0.95, 0.62, 0.15))
 	_add_port(wall_station, "wall", "out_1", "port_wall_nema_5_15", Vector3(0.14, 0.85, 0.0), Vector3(0.0, 90.0, 0.0))
 	_add_port(wall_station, "wall", "out_2", "port_wall_nema_5_15", Vector3(0.14, 1.05, 0.0), Vector3(0.0, 90.0, 0.0))
@@ -147,6 +158,7 @@ func _build_stations() -> void:
 	_add_port(rack_station, "rack_pdu", "pdu_c19_1", "port_iec_c19_outlet", Vector3(-0.22, 0.88, 0.42), Vector3.ZERO)
 
 	# ToR Switch (upper rack)
+	LabPropDresser.spawn_prop(rack_station, "prop_lab_network_switch.glb", "ToRSwitchVisual", Vector3(0.0, 1.44, 0.16), Vector3.ZERO, false)
 	_add_port(rack_station, "tor_switch", "eth_1g", "port_rj45_1g", Vector3(-0.08, 1.48, 0.42), Vector3.ZERO)
 	_add_port(rack_station, "tor_switch", "eth_10g", "port_rj45_10g", Vector3(0.04, 1.48, 0.42), Vector3.ZERO)
 	_add_port(rack_station, "tor_switch", "fiber_0", "port_lc_duplex_om4", Vector3(0.16, 1.48, 0.42), Vector3.ZERO)
@@ -163,6 +175,7 @@ func _build_stations() -> void:
 	var pc_station := _make_station("DesktopPCBench", Vector3(0.60, 0.80, -1.5))
 	var pc_mat := CableMaterialCache.get_mat(Color(0.18, 0.22, 0.28), 0.35, 0.50)
 	_add_static_box(pc_station, "OpenBenchTray", Vector3(0.0, 0.14, 0.0), Vector3(0.46, 0.28, 0.40), pc_mat, pc_station)
+	LabPropDresser.spawn_prop(pc_station, "prop_lab_monitor_station.glb", "MonitorStationVisual", Vector3(0.0, 0.28, -0.05), Vector3.ZERO, false, Vector3(0.45, 0.45, 0.45))
 	_add_label(pc_station, "DESKTOP PC & MONITOR", Vector3(0.0, 0.56, 0.0), Color(0.32, 0.86, 1.0))
 
 	_add_port(pc_station, "pc_psu", "atx_out", "port_psu_atx_out", Vector3(-0.14, 0.08, 0.21), Vector3.ZERO)
@@ -221,7 +234,7 @@ func _add_port(parent_station: Node3D, container_id: String, port_id: String, po
 	return pnode
 
 
-func _add_static_box(parent: Node3D, b_name: String, pos: Vector3, sz: Vector3, mat: Material, station_meta: Node3D = null) -> void:
+func _add_static_box(parent: Node3D, b_name: String, pos: Vector3, sz: Vector3, mat: Material, station_meta: Node3D = null) -> StaticBody3D:
 	var sb := StaticBody3D.new()
 	sb.name = b_name
 	sb.position = pos
@@ -240,6 +253,15 @@ func _add_static_box(parent: Node3D, b_name: String, pos: Vector3, sz: Vector3, 
 	mi.material_override = mat
 	sb.add_child(mi)
 	parent.add_child(sb)
+	return sb
+
+
+func _hide_mesh_children(node: Node) -> void:
+	if node == null:
+		return
+	for c in node.get_children():
+		if c is MeshInstance3D:
+			(c as MeshInstance3D).visible = false
 
 
 func _add_label(parent: Node3D, text: String, pos: Vector3, col: Color) -> void:

@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="PartData" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/build/part_data.gd" id="1_part"]
+[ext_resource type="Script" path="res://scripts/build/part_sound_profile.gd" id="2_sfx"]
+
+[sub_resource type="Resource" id="SubResource_sfx"]
+script = ExtResource("2_sfx")
+weight_class = 1
+pickup_event = &"pickup_medium"
+place_event = &"place_surface"
+snap_event = &"part_snap_medium"
+remove_event = &"part_remove"
+fan_loop_event = &"fan_loop"
+pitch_scale = 0.98
+
+[resource]
+script = ExtResource("1_part")
+id = "gpu_varro_titanx"
+display_name = "Varro Titan X (80 TF)"
+category = 7
+description = "Triple-slot flagship AI tensor accelerator. Extreme compute density and thermal output."
+tier = 5
+price = 4800
+size_u = 2
+rack_unit_capacity = 0
+bounds_size = Vector3(0.12, 0.06, 0.30)
+bounds_offset = Vector3(0, 0, 0)
+placeable_on_surface = true
+is_container = false
+has_access_panel = false
+power_draw_w = 575.0
+power_capacity_w = 0.0
+heat_w = 600.0
+cooling_power = 0.0
+compute_tf = 80.0
+ram_gb = 0
+compatibility_tags = Array[String](["gpu", "pcie_x16"])
+visual_scene_path = "res://assets/models/parts/part_gpu_varro_titanx_v1.glb"
+use_glb_visual = true
+base_color = Color(0.12, 0.14, 0.17, 1)
+accent_color = Color(0.95, 0.25, 0.55, 1)
+sound_profile = SubResource("SubResource_sfx")
