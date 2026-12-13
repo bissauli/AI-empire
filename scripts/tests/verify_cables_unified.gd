@@ -53,7 +53,39 @@ func _run() -> void:
 	var srv_in := srv.ports.get("psu_ac_in") as CLPortNode
 	_assert(rack_in != null and rack_out != null and srv_in != null, "Rack & Server expose CLPortNodes")
 
+	ctrl.enter_inspect_actor(rack)
+	vs.hud.set_tray_filter("", "cable", false)
+	_assert(vs.hud.get_visible_bench_part_ids().size() == 2, "Inspect exposes both loose coils")
+	ctrl._on_hud_select_bench_part(vs.cable_actors[0])
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_assert(rack_in._beacon_mode in ["available", "targeted"], "Inspect highlights compatible rack inlet")
+	ctrl._start_cable_routing(vs.wall_ports[0])
+	var start := vs.wall_ports[0].get_plug_global_position()
+	var end := rack_in.get_plug_global_position()
+	var key := InputEventAction.new()
+	key.pressed = true
+	key.action = &"route_rack"
+	ctrl._unhandled_input(key)
+	_assert(not ctrl.cables.route_points(start, end).is_empty(), "Rack routing creates guides")
+	ctrl._unhandled_input(key)
+	ctrl.cables.cursor_point = start.lerp(end, 0.5) + Vector3.UP * 0.02
+	key.action = &"route_pin"
+	ctrl._unhandled_input(key)
+	key.action = &"route_clear"
+	ctrl._unhandled_input(key)
+	_assert(ctrl.cables.guides.is_empty(), "Remove last guide")
+	key.action = &"route_pin"
+	ctrl._unhandled_input(key)
+	var needed := ctrl.cables.required_length(end)
+	_assert(needed > start.distance_to(end), "Guide changes required length")
+	_assert(CableRoutingController.Planner.recommend(vs.wall_ports[0], rack_in, needed) != null, "Compatible catalog fit")
+	_assert(CableRoutingController.Planner.recommend(vs.wall_ports[0], rack_in, 999.0) == null, "No impossible recommendation")
+	ctrl.cables.update_preview_and_tension(ctrl.carried_cable, rack_in, ctrl.hold_point, vs.hud, ctrl.ism)
+	_assert(ctrl.routing_start_port != null and ctrl.cables.routing_preview.route_points.size() == 1, "Inspect preview ignores room hand distance")
 	_assert(ctrl.connect_ports_with_cable(vs.wall_ports[0], rack_in, vs.cable_actors[0]).ok, "Connected Wall -> Rack via ConnectionGraph")
+	_assert(vs.connection_graph.edges[0].waypoints.size() == 1, "Stored guide on graph edge")
+	ctrl._handle_cancel()
 	_assert(ctrl.connect_ports_with_cable(rack_out, srv_in, vs.cable_actors[1]).ok, "Connected Rack PDU -> Server via ConnectionGraph")
 	_assert(vs.connection_graph.edges.size() == 2, "ConnectionGraph holds 2 active CableEdges")
 	_assert(ctrl._cable_visuals.size() == 2, "2 CLCableVisuals spawned")
@@ -115,10 +147,15 @@ func _run() -> void:
 		for i in range(pre_save_edges.size()):
 			var a := pre_save_edges[i]
 			var b := vs.connection_graph.edges[i]
-			if a.cable_id != b.cable_id or a.cable_data_id != b.cable_data_id or a.from_key() != b.from_key() or a.to_key() != b.to_key() or a.flipped != b.flipped or not is_equal_approx(a.actual_length_m, b.actual_length_m):
+			# Free cable curvature is recomputed every physics tick.
+			var snapshot := ConnectionGraph.CableEdge.from_dict(b.to_dict())
+			snapshot.min_bend_violated = a.min_bend_violated
+			if not a.equals_data(snapshot):
 				all_match = false
 				_lines.append("DIFF[%d]: pre=%s post=%s" % [i, JSON.stringify(a.to_dict()), JSON.stringify(b.to_dict())])
-	_assert(all_match, "Reloaded ConnectionGraph edges equal pre-save edges identically")
+	var restored := vs.controller._cable_visuals.get(pre_save_edges[0].cable_id) as CLCableVisual
+	_assert(restored != null and restored.route_points.size() == 1, "Guide restored after undo and reload")
+	_assert(all_match, "Reloaded edges preserve endpoints, cable data and all route guides")
 	_assert(vs.controller._cable_visuals.size() == 2 and vs.server_actor.is_container_energized(), "Reloaded scene spawned 2 CLCableVisuals & energized server")
 
 	if FileAccess.file_exists(VerticalSliceScene.SAVE_PATH):

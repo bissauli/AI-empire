@@ -8,6 +8,7 @@ var root_model: ContainerModel = null
 var connection_graph: ConnectionGraph = null
 var world_node: Node3D = null
 var hud: VSHUD = null
+var _cable_origin := Transform3D.IDENTITY
 var debug_overlay_open: bool = false
 
 var ism: InteractionStateMachine = InteractionStateMachine.new()
@@ -93,7 +94,7 @@ func setup(p_world: Node3D, p_root_model: ContainerModel, p_hud: VSHUD, p_feel: 
 			func() -> void: undo_last(),
 			func() -> void: redo_last(),
 			func() -> void: _handle_cancel(),
-			func(act: VSPartActor) -> void: _on_hud_select_bench_part(act)
+			func(act: Node3D) -> void: _on_hud_select_bench_part(act)
 		)
 		hud.bind_inspect_actions(
 			func() -> void: _toggle_active_inspect_panel(),
@@ -146,6 +147,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if debug_overlay_open:
 		return
 	if ism.is_inspecting():
+		if cables.edit_route(event, _inspect_rack()):
+			_update_held_hud()
+			get_viewport().set_input_as_handled()
+			return
 		if inspect_ctrl.handle_input(event, feel, true, true):
 			get_viewport().set_input_as_handled()
 	else:
@@ -175,6 +180,8 @@ func _physics_process(delta: float) -> void:
 		return
 	if ism.is_inspecting():
 		_update_inspect_mode(delta)
+		var data := held.carried_cable.cable_data if held.carried_cable != null else null
+		targeting.update_port_beacons(get_tree(), connection_graph, data, cables.routing_start_port, _hovered_port, true, cables.required_length)
 	else:
 		_update_room_targeting()
 	rig.update_feedback(delta, held.is_holding_visible(), ism.is_inspecting(), velocity.length())
@@ -254,6 +261,7 @@ func _room_primary_action() -> void:
 
 func _room_remove_or_pickup_container() -> void:
 	if held.is_carrying_anything() or cables.routing_start_port != null: return
+	if held.carried_cable != null: return
 	if _hovered_port != null and _hovered_port.is_occupied(): _unplug_port_into_hand(_hovered_port); return
 	if held.hovered_actor != null and held.hovered_actor.part_data.is_container:
 		ghost.yaw_deg = held.start_moving_actor(held.hovered_actor, ism); _update_held_hud()
@@ -302,6 +310,15 @@ func _update_inspect_mode(delta: float) -> void:
 		return
 	actor.set_slot_beacons_for_part(null, "")
 	_hovered_port = targeting.sample_inspect_port(rig.inspect_camera, mp, space)
+	if cables.routing_start_port != null:
+		var camera := rig.inspect_camera
+		var origin := camera.project_ray_origin(mp)
+		var ray := camera.project_ray_normal(mp)
+		var surface := space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, origin + ray * 4.5, 3))
+		var depth := origin.distance_to(cables.routing_start_port.get_plug_global_position())
+		cables.cursor_point = surface.get("position", origin + ray * depth)
+		if not surface.is_empty():
+			cables.cursor_point += (surface.normal as Vector3) * held.carried_cable.cable_data.radius_m
 	var col := targeting.sample_inspect_body(rig.inspect_camera, mp, space, 8 | 2) if _hovered_port == null else null
 	HudPresenter.update_vs_inspect_tooltip(hud, actor, null, held.carried_cable, null, null, _hovered_port, cables.routing_start_port, col)
 
@@ -316,11 +333,17 @@ func _inspect_primary_action() -> void:
 			return
 		_emit_error(Loc.t("NOTIF_AIM_VALID_SLOT", [actor.part_data.display_name])); return
 	if held.carried_cable != null and _hovered_port != null:
-		if cables.routing_start_port == null: _start_cable_routing(_hovered_port)
+		if cables.routing_start_port == null:
+			var data := held.carried_cable.cable_data
+			if _hovered_port.is_occupied() or not (data.connector_a.mates_with_port(_hovered_port.port_data).ok or data.connector_b.mates_with_port(_hovered_port.port_data).ok):
+				_emit_error(Loc.t("ROUTE_BAD_START"))
+				return
+			_start_cable_routing(_hovered_port)
 		else:
 			var res := connect_ports_with_cable(cables.routing_start_port, _hovered_port, held.carried_cable)
 			if not res.ok: _emit_error(res.reason)
 		return
+	if held.carried_cable != null: return
 	if _hovered_port != null and _hovered_port.is_occupied(): _unplug_port_into_hand(_hovered_port); return
 	var col := targeting.sample_inspect_body(rig.inspect_camera, get_viewport().get_mouse_position(), get_world_3d().direct_space_state, 8 | 2)
 	if col == null: return
@@ -356,6 +379,11 @@ func _handle_cancel() -> void:
 	if ism.is_inspecting() and held.carried_actor != null and ism.current_state == InteractionStateMachine.State.CARRYING:
 		held.place_actor_immediate(held.carried_actor, world_node, held.carried_actor.model.world_position, held.carried_actor.model.world_rotation_deg)
 		held.carried_actor = null; ghost.clear(); ism.step_back(); _refresh_inspect_bench_strip(); _update_held_hud(); return
+	if ism.is_inspecting() and held.carried_cable != null:
+		_return_inspect_cable()
+		_refresh_inspect_bench_strip()
+		_update_held_hud()
+		return
 	var prev_inspect := ism.is_inspecting()
 	var next_state := ism.step_back()
 	if prev_inspect and next_state != InteractionStateMachine.State.INSPECTING: _exit_inspect_to_room()
@@ -453,7 +481,10 @@ func _toggle_actor_power(actor: VSPartActor) -> void:
 
 
 func _pick_up_loose_cable(cable: CLCableActor) -> void:
-	ghost.yaw_deg = held.pick_up_cable(cable, rig.hold_point, feel, self, ism, true); _update_held_hud()
+	_cable_origin = cable.global_transform
+	ghost.yaw_deg = held.pick_up_cable(cable, rig.hold_point, feel, null if ism.is_inspecting() else self, ism, not ism.is_inspecting())
+	if ism.is_inspecting(): _refresh_inspect_bench_strip()
+	_update_held_hud()
 
 
 func _place_cable_on_surface_immediate(cable: CLCableActor, pos: Vector3, rot_deg: Vector3) -> void:
@@ -468,6 +499,7 @@ func connect_ports_with_cable(port_a: CLPortNode, port_b: CLPortNode, cable_acto
 	var res := cables.connect_ports(port_a, port_b, cable_actor, ism, "cable")
 	if res.ok:
 		if held.carried_cable == cable_actor: held.carried_cable = null
+		if ism.is_inspecting(): _refresh_inspect_bench_strip()
 		if hud != null: hud.set_cable_meter(false)
 		_update_held_hud(); GameEvents.sfx_requested.emit(&"cable_plug_in", port_b.global_position, true, 1.0)
 		trigger_camera_kick(0.6, -1.0)
@@ -477,16 +509,20 @@ func connect_ports_with_cable(port_a: CLPortNode, port_b: CLPortNode, cable_acto
 
 func _unplug_port_into_hand(port: CLPortNode) -> void:
 	var spawned := cables.unplug_port(port)
-	if spawned != null: _pick_up_loose_cable(spawned)
+	if spawned != null:
+		spawned.global_position = port.global_position
+		_pick_up_loose_cable(spawned)
 
 
 func undo_last() -> void:
+	if cables.routing_start_port != null: _handle_cancel()
 	if history.undo():
 		_sync_visuals_from_models(); _checklist_flags[4] = true; _sync_checklist()
 		GameEvents.sfx_requested.emit(&"undo_redo", global_position, false, 0.95); GameEvents.notification_pushed.emit("Undid action", "info")
 
 
 func redo_last() -> void:
+	if cables.routing_start_port != null: _handle_cancel()
 	if history.redo():
 		_sync_visuals_from_models()
 		GameEvents.sfx_requested.emit(&"undo_redo", global_position, false, 1.05); GameEvents.notification_pushed.emit("Redid action", "info")
@@ -509,11 +545,32 @@ func _refresh_all_actors_power() -> void:
 		if act_v is VSPartActor and is_instance_valid(act_v): (act_v as VSPartActor).refresh_downstream_power()
 
 
-func _on_hud_select_bench_part(act: VSPartActor) -> void:
-	if act == null or not act.is_loose or held.carried_actor == act: return
+func _inspect_rack() -> VSPartActor:
+	var actor := _get_active_inspect_actor()
+	while actor != null and not actor.part_data.is_rack():
+		actor = actor.parent_actor
+	return actor
+
+
+func _return_inspect_cable() -> void:
+	held.place_cable_immediate(held.carried_cable, world_node, _cable_origin.origin, _cable_origin.basis.get_euler() * (180.0 / PI))
+	held.carried_cable = null
+	ism.transition_to(InteractionStateMachine.State.INSPECTING)
+
+
+func _on_hud_select_bench_part(item: Node3D) -> void:
+	if not is_instance_valid(item) or item.is_queued_for_deletion() or not ism.is_inspecting(): return
+	if item == held.carried_actor or item == held.carried_cable: return
+	if cables.routing_start_port != null: _handle_cancel()
+	if held.carried_cable != null: _return_inspect_cable()
 	if held.carried_actor != null:
 		held.place_actor_immediate(held.carried_actor, world_node, held.carried_actor.model.world_position, held.carried_actor.model.world_rotation_deg)
 		held.carried_actor = null
+	if item is CLCableActor:
+		_pick_up_loose_cable(item)
+		return
+	var act := item as VSPartActor
+	if act == null or not act.is_loose: return
 	ghost.yaw_deg = held.pick_up_actor(act, rig.hold_point, feel, self, ism); _refresh_inspect_bench_strip(); _update_held_hud()
 
 
@@ -545,11 +602,22 @@ func is_idle_for_pause() -> bool:
 
 
 func _refresh_inspect_bench_strip() -> void:
-	if hud != null: hud.set_bench_parts(_get_bench_loose_actors(), held.carried_actor, _get_active_inspect_actor())
+	if hud == null: return
+	var coils: Array[CLCableActor] = []
+	for node in get_tree().get_nodes_in_group("cl_cable_actors"):
+		var coil := node as CLCableActor
+		if coil != null and coil.is_loose and coil != held.carried_cable and not coil.is_queued_for_deletion() and world_node.is_ancestor_of(coil):
+			coils.append(coil)
+	hud.set_bench_parts(_get_bench_loose_actors(), held.carried_actor, _get_active_inspect_actor(), coils, held.carried_cable)
 
 
 func _update_held_hud() -> void:
 	HudPresenter.update_vs_held_text(hud, held.moving_actor, held.carried_actor, held.carried_cable, cables.routing_start_port)
+	if hud != null and ism.is_inspecting() and cables.routing_start_port != null:
+		var hint := Loc.t("ROUTE_HINT", [BuildInput.get_action_key_label(&"route_pin"), BuildInput.get_action_key_label(&"route_clear")])
+		if _inspect_rack() != null:
+			hint += "  ·  " + Loc.t("ROUTE_RACK", [BuildInput.get_action_key_label(&"route_rack"), Loc.t("ROUTE_ON" if cables.channel != null else "ROUTE_OFF")])
+		hud.set_held_text(hint)
 
 
 func _sync_checklist() -> void:

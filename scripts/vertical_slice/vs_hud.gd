@@ -62,6 +62,8 @@ var _checklist_flags: Array[bool] = [false, false, false, false, false]
 var _panel_open: bool = false
 var _is_powered: bool = false
 
+var _cached_bench_cables: Array[CLCableActor] = []
+var _cached_held_cable: CLCableActor = null
 var _cached_bench_actors: Array[VSPartActor] = []
 var _cached_selected_actor: VSPartActor = null
 var _cached_inspect_target: VSPartActor = null
@@ -466,9 +468,15 @@ func set_held_text(text: String) -> void:
 func set_bench_parts(
 	actors: Array[VSPartActor],
 	selected_actor: VSPartActor,
-	inspect_target: VSPartActor = null
+	inspect_target: VSPartActor = null,
+	loose_cables: Array[CLCableActor] = [],
+	held_cable: CLCableActor = null
 ) -> void:
 	_cached_bench_actors = actors.duplicate()
+	_cached_bench_cables = loose_cables.duplicate()
+	_cached_held_cable = held_cable
+	if is_instance_valid(held_cable) and not _cached_bench_cables.has(held_cable):
+		_cached_bench_cables.push_front(held_cable)
 	_cached_selected_actor = selected_actor
 	_cached_inspect_target = inspect_target
 	_rebuild_tray_buttons()
@@ -539,7 +547,7 @@ func _rebuild_tray_buttons() -> void:
 	for c in _inspect_tray_box.get_children():
 		_inspect_tray_box.remove_child(c)
 		c.queue_free()
-	if _cached_bench_actors.is_empty():
+	if _cached_bench_actors.is_empty() and _cached_bench_cables.is_empty():
 		var empty_lbl := Label.new()
 		empty_lbl.text = Loc.t("TRAY_EMPTY")
 		empty_lbl.add_theme_color_override("font_color", Color(0.68, 0.74, 0.82))
@@ -560,25 +568,42 @@ func _rebuild_tray_buttons() -> void:
 		if _tray_compatible_only and not _is_compatible_with_target(pd):
 			continue
 
-		var btn := Button.new()
-		var is_sel := act == _cached_selected_actor
-		btn.text = ("%s%s" % ["▶ " if is_sel else "", pd.display_name])
-		btn.set_meta("part_id", pd.id)
-		if is_sel:
-			btn.add_theme_color_override("font_color", Color(0.30, 0.98, 0.55))
-		var target_act := act
-		btn.pressed.connect(func() -> void:
-			if _on_select_bench_part.is_valid():
-				_on_select_bench_part.call(target_act)
-		)
-		_inspect_tray_box.add_child(btn)
+		_add_tray_button(act, pd.id, pd.display_name, act == _cached_selected_actor)
 		shown_count += 1
+
+	if _tray_category in ["all", "cable"]:
+		for cable in _cached_bench_cables:
+			if not is_instance_valid(cable) or cable.is_queued_for_deletion() or cable.cable_data == null:
+				continue
+			if not cable.is_loose and cable != _cached_held_cable:
+				continue
+			var data := cable.cable_data
+			if not _tray_search.is_empty() and not (data.display_name + " " + data.id).to_lower().contains(_tray_search):
+				continue
+			if _tray_compatible_only and is_instance_valid(_cached_inspect_target):
+				if _cached_inspect_target.get_best_open_port_for_cable(data) == null:
+					continue
+			_add_tray_button(cable, data.id, data.display_name, cable == _cached_held_cable)
+			shown_count += 1
 
 	if shown_count == 0:
 		var none_lbl := Label.new()
 		none_lbl.text = Loc.t("TRAY_NO_MATCH")
 		none_lbl.add_theme_color_override("font_color", Color(0.70, 0.76, 0.84))
 		_inspect_tray_box.add_child(none_lbl)
+
+
+func _add_tray_button(item: Node3D, item_id: String, title: String, selected: bool) -> void:
+	var btn := Button.new()
+	btn.text = ("▶ " if selected else "") + title
+	btn.set_meta("part_id", item_id)
+	if selected:
+		btn.add_theme_color_override("font_color", Color(0.30, 0.98, 0.55))
+	btn.pressed.connect(func() -> void:
+		if is_instance_valid(item) and not item.is_queued_for_deletion() and _on_select_bench_part.is_valid():
+			_on_select_bench_part.call(item)
+	)
+	_inspect_tray_box.add_child(btn)
 
 
 func update_checklist(steps_done: Array[bool]) -> void:

@@ -98,3 +98,6 @@ Because this project targets **GL Compatibility (WebGL 2)** in the browser:
 - [ ] Low-poly `COL_*` collision mesh included
 - [ ] `<= 4` materials, `<= 12` sub-meshes, `0` real `Light3D` nodes
 - [ ] Reimported with `PartImportPostProcessor` and `PartAssetValidator` passed with `0` errors
+## Inspect rack channels
+
+Keep the rack rear at local -Z. The virtual rear channels follow PartData.bounds_offset and bounds_size, with rack_channel_clearance_m outside the rear and side faces. No additional GLB markers are required. Guides use world coordinates in meters.

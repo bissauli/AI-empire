@@ -99,7 +99,8 @@ func update_port_beacons(
 	cable_data: CableData,
 	routing_start: CLPortNode,
 	targeted: CLPortNode,
-	mark_incompatible: bool = false
+	mark_incompatible: bool = false,
+	route_distance: Callable = Callable()
 ) -> void:
 	if tree == null:
 		return
@@ -127,6 +128,8 @@ func update_port_beacons(
 				pn.set_beacon_mode("off")
 				continue
 			var dist := routing_start.get_plug_global_position().distance_to(pn.get_plug_global_position())
+			if route_distance.is_valid():
+				dist = route_distance.call(pn.get_plug_global_position())
 			var check: Dictionary = graph.validate_connection(
 				cable_data,
 				routing_start.container_id, routing_start.port_id,

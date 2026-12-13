@@ -142,6 +142,7 @@ func _build_ui() -> void:
 	vbox.add_child(HSeparator.new())
 	_add_toggle(vbox, "cable_assisted_mode", "Assisted Cable Alignment")
 	_add_slider(vbox, "cable_overstretch_unplug_margin_m", "Overstretch Unplug Margin", 0.05, 0.50, 0.01, "%.2fm")
+	_add_slider(vbox, "rack_channel_clearance_m", Loc.t("CHANNEL_CLEARANCE"), 0.01, 0.12, 0.01, "%.2fm")
 	_add_slider(vbox, "cable_max_active_sims", "Max Active Cable Sims", 1.0, 20.0, 1.0, "%.0f")
 	_add_toggle(vbox, "cable_web_quality_mode", "Web Cable Quality Mode")
 	_add_toggle(vbox, "cable_bend_warning_enabled", "Cable Bend Radius Warning")

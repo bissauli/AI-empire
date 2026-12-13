@@ -21,18 +21,18 @@ INSPECT_UNDO,Undo [%s]
 INSPECT_REDO,Redo [%s]
 INSPECT_BACK,Back [%s]
 INSPECT_ORBIT_HINT,RMB-Drag: Orbit  |  W/S: Height  |  Scroll: Zoom
-TRAY_TITLE,BENCH PARTS:
-TRAY_SEARCH_PLACEHOLDER,Search parts...
+TRAY_TITLE,WORKBENCH:
+TRAY_SEARCH_PLACEHOLDER,Search parts and cables...
 TRAY_CAT_ALL,All
 TRAY_CAT_CHASSIS,Chassis
 TRAY_CAT_GPU,GPU
 TRAY_CAT_COOLING,Cooling
 TRAY_CAT_CABLE,Cable
 TRAY_COMPATIBLE_ONLY,Compatible Only
-TRAY_EMPTY,No loose parts on workbench.
-TRAY_NO_MATCH,No parts match the current filter.
+TRAY_EMPTY,No loose parts or cables on workbench.
+TRAY_NO_MATCH,No items match the current filter.
 CABLE_METER_TITLE,CABLE: %s
-CABLE_METER_LEN_FMT,Used %.2fm  |  Left %.2fm  (Max %.2fm)
+CABLE_METER_LEN_FMT,Required %.2fm  |  Left %.2fm  (Max %.2fm)
 CABLE_STATUS_TOO_FAR,TOO FAR! (> max length)
 CABLE_STATUS_BEND,TIGHT BEND!
 CABLE_STATUS_READY,READY — [%s] Plug
@@ -160,3 +160,14 @@ ACT_toggle_diagnostics,System Diagnostics
 ACT_toggle_help,Toggle Checklist
 ACT_toggle_debug,Feel Debug Panel
 ACT_toggle_pause,Pause / Options Menu
+ACT_route_pin,Place cable guide
+ACT_route_clear,Remove last guide
+ACT_route_rack,Toggle rack channel
+CHANNEL_CLEARANCE,Rack channel clearance
+ROUTE_HINT,%s Guide  ·  %s Undo guide
+ROUTE_RACK,%s Rack channel [%s]
+ROUTE_ON,ON
+ROUTE_OFF,OFF
+ROUTE_PICK,Shortest fit · %s
+ROUTE_NONE,No compatible length in catalog
+ROUTE_BAD_START,Choose a free port that fits this cable.

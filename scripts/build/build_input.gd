@@ -18,6 +18,9 @@ const ALL_ACTIONS: Array[StringName] = [
 	&"view_preset_2",
 	&"view_preset_3",
 	&"view_preset_4",
+	&"route_pin",
+	&"route_clear",
+	&"route_rack",
 	&"toggle_tray",
 	&"toggle_debug",
 	&"move_forward",
@@ -45,6 +48,9 @@ const REBINDABLE_ACTIONS: Array[StringName] = [
 	&"view_preset_2",
 	&"view_preset_3",
 	&"view_preset_4",
+	&"route_pin",
+	&"route_clear",
+	&"route_rack",
 	&"toggle_tray",
 	&"toggle_diagnostics",
 	&"toggle_help",
@@ -80,6 +86,9 @@ static func _apply_default_events() -> void:
 	_ensure_key(&"view_preset_2", KEY_2)
 	_ensure_key(&"view_preset_3", KEY_3)
 	_ensure_key(&"view_preset_4", KEY_4)
+	_ensure_key(&"route_pin", KEY_V)
+	_ensure_key(&"route_clear", KEY_BACKSPACE)
+	_ensure_key(&"route_rack", KEY_G)
 	_ensure_key(&"toggle_tray", KEY_TAB)
 	_ensure_key(&"toggle_debug", KEY_F3)
 	_ensure_key(&"move_forward", KEY_W)

@@ -17,6 +17,11 @@ var port_registry: Dictionary = {}         # "container_id:port_id" -> CLPortNod
 var cable_visuals: Dictionary = {}         # cable_id -> CLCableVisual
 var dropped_cable_actors: Dictionary = {}  # cable_id -> CLCableActor
 
+const Planner = preload("res://scripts/interaction/cable_route_planner.gd")
+var guides := PackedVector3Array()
+var channel: VSPartActor = null
+var cursor_point := Vector3.ZERO
+
 var _next_cable_uid: int = 1
 
 
@@ -65,6 +70,8 @@ func start_routing(start_port: CLPortNode, cable_actor: CLCableActor, ism: Inter
 
 
 func cancel_routing(cable_actor: CLCableActor, hud: VSHUD) -> void:
+	guides.clear()
+	channel = null
 	routing_start_port = null
 	if routing_preview != null and is_instance_valid(routing_preview):
 		routing_preview.queue_free()
@@ -73,6 +80,37 @@ func cancel_routing(cable_actor: CLCableActor, hud: VSHUD) -> void:
 		cable_actor.visible = true
 	if hud != null:
 		hud.set_cable_meter(false)
+
+
+func route_points(start: Vector3, end: Vector3) -> PackedVector3Array:
+	if is_instance_valid(channel):
+		return Planner.rack_points(channel, start, end, feel.rack_channel_clearance_m)
+	return guides
+
+
+func required_length(end: Vector3) -> float:
+	var start := routing_start_port.get_plug_global_position()
+	return Planner.length_m(start, end, route_points(start, end))
+
+
+func edit_route(event: InputEvent, rack: VSPartActor) -> bool:
+	if routing_start_port == null:
+		return false
+	if event.is_action_pressed(&"route_pin"):
+		channel = null
+		var last := routing_start_port.get_plug_global_position() if guides.is_empty() else guides[-1]
+		if not last.is_equal_approx(cursor_point):
+			guides.append(cursor_point)
+	elif event.is_action_pressed(&"route_clear"):
+		if channel != null:
+			channel = null
+		elif not guides.is_empty():
+			guides.remove_at(guides.size() - 1)
+	elif event.is_action_pressed(&"route_rack") and rack != null:
+		channel = rack if channel == null else null
+	else:
+		return false
+	return true
 
 
 func update_preview_and_tension(
@@ -87,11 +125,14 @@ func update_preview_and_tension(
 	var start_pos := routing_start_port.get_plug_global_position()
 	var hold_dist := start_pos.distance_to(hold_point.global_position)
 	var end_pos := hovered_port.get_plug_global_position() if hovered_port != null else hold_point.global_position
-	var dist := start_pos.distance_to(end_pos)
+	if ism.is_inspecting() and hovered_port == null:
+		end_pos = cursor_point
+	routing_preview.route_points = route_points(start_pos, end_pos)
+	var dist := required_length(end_pos)
 	var max_len := cable_actor.cable_data.length_m
 	var margin := feel.cable_overstretch_unplug_margin_m if feel != null else 0.15
 
-	if hold_dist > max_len + margin or (hovered_port == null and dist > max_len + margin):
+	if not ism.is_inspecting() and hold_dist > max_len + margin:
 		cancel_routing(cable_actor, hud)
 		ism.transition_to(InteractionStateMachine.State.CARRYING)
 		overstretch_unplugged.emit(max_len)
@@ -101,7 +142,14 @@ func update_preview_and_tension(
 	if hud != null:
 		var tension := clampf(dist / maxf(max_len, 0.05), 0.0, 1.25)
 		var bend_bad := routing_preview.is_bend_violated()
-		hud.set_cable_meter(true, dist, max_len, hovered_port != null and dist <= max_len, cable_actor.cable_data.display_name, bend_bad, tension)
+		var name := cable_actor.cable_data.display_name
+		var locked := false
+		if hovered_port != null and hovered_port != routing_start_port:
+			var fit := Planner.recommend(routing_start_port, hovered_port, dist)
+			name += "\n" + (Loc.t("ROUTE_PICK", [fit.display_name]) if fit != null else Loc.t("ROUTE_NONE"))
+			var check := graph.validate_connection(cable_actor.cable_data, routing_start_port.container_id, routing_start_port.port_id, hovered_port.container_id, hovered_port.port_id, dist)
+			locked = (check.result as CompatibilityResult).ok
+		hud.set_cable_meter(true, dist, max_len, locked, name, bend_bad, tension)
 	return false
 
 
@@ -116,8 +164,14 @@ func connect_ports(
 		return CompatibilityResult.fail("Missing cable or port.")
 	if graph == null:
 		return CompatibilityResult.fail("Missing connection graph.")
-	var dist := port_a.get_plug_global_position().distance_to(port_b.get_plug_global_position())
+	var start := port_a.get_plug_global_position()
+	var end := port_b.get_plug_global_position()
+	var points := route_points(start, end)
+	var dist := Planner.length_m(start, end, points)
 	var cid := "%s_%d" % [id_prefix, _next_cable_uid]
+	while graph.get_edge_by_id(cid) != null:
+		_next_cable_uid += 1
+		cid = "%s_%d" % [id_prefix, _next_cable_uid]
 	_next_cable_uid += 1
 	var edge := ConnectionGraph.CableEdge.create(
 		cid,
@@ -127,6 +181,8 @@ func connect_ports(
 		false,
 		cable_actor.cable_data.length_m
 	)
+	for point in points:
+		edge.waypoints.append(point)
 	var cmd := BuildCommands.ConnectGraphCableCommand.new(graph, edge, cable_actor.cable_data, dist)
 	var res := history.execute_command(cmd)
 	if res.ok:
@@ -185,6 +241,7 @@ func sync_visuals_from_graph(carried_cable: CLCableActor = null) -> bool:
 				vis.configure(cdata, feel)
 				if world_node != null:
 					world_node.add_child(vis)
+				vis.route_points = PackedVector3Array(e.waypoints)
 				vis.attach_ports(pa, pb, e)
 				cable_visuals[e.cable_id] = vis
 
@@ -218,6 +275,8 @@ func sync_visuals_from_graph(carried_cable: CLCableActor = null) -> bool:
 
 
 func clear() -> void:
+	guides.clear()
+	channel = null
 	routing_start_port = null
 	if routing_preview != null and is_instance_valid(routing_preview):
 		routing_preview.queue_free()

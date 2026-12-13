@@ -9,6 +9,10 @@ var edge: ConnectionGraph.CableEdge = null
 var port_a: CLPortNode = null
 var port_b: CLPortNode = null
 var sim: CablePhysicsSim = CablePhysicsSim.new()
+# Intermediate world-space guides. The plugs remain bound to the moving ports.
+var route_points: PackedVector3Array = PackedVector3Array()
+var _guides: PackedVector3Array = PackedVector3Array()
+var _required_length_m: float = 0.0
 
 var _mesh_instance: MeshInstance3D = null
 var _plug_a: Node3D = null
@@ -49,6 +53,13 @@ func _unregister_active_sim() -> void:
 func _physics_process(delta: float) -> void:
 	if not _initialized:
 		return
+	if not _guides.is_empty():
+		if port_a != null and port_b != null:
+			var start := port_a.get_plug_global_position()
+			var end := port_b.get_plug_global_position()
+			if start != _guides[0] or end != _guides[-1]:
+				update_endpoints(start, end)
+		return
 	if port_a != null and port_b != null:
 		sim.set_endpoints(port_a.get_plug_global_position(), port_b.get_plug_global_position())
 
@@ -84,6 +95,16 @@ func update_endpoints(
 	sim.is_preview = is_preview
 	sim.cable_radius = maxf(cable_data.radius_m if cable_data != null else 0.005, 0.002)
 
+	if not route_points.is_empty():
+		_unregister_active_sim()
+		sim.physical_length_m = len_m
+		_update_guides(start_global, end_global)
+		_initialized = true
+		return
+	if not _guides.is_empty():
+		_guides.clear()
+		_is_bend_bad = false
+		first_init = true
 	if first_init:
 		sim.initialize(start_global, end_global, len_m, stiff)
 		_initialized = true
@@ -96,6 +117,42 @@ func update_endpoints(
 		_rebuild_mesh()
 
 
+# Guides constrain the jacket to a channel. Round corners within the available
+# space and measure the resulting curvature with the same test as free cables.
+func _update_guides(start: Vector3, end: Vector3) -> void:
+	var path := PackedVector3Array([start])
+	path.append_array(route_points)
+	path.append(end)
+	if _guides == path:
+		_is_overstretched = _is_overstretched or _required_length_m > sim.physical_length_m
+		_check_bend_warning()
+		return
+	_guides = path
+	_required_length_m = 0.0
+	var radius := maxf(sim.cable_radius, cable_data.min_bend_radius_m if cable_data != null else 0.0)
+	var samples := PackedVector3Array([start])
+	for i in range(1, path.size()):
+		var corner := path[i]
+		var incoming := corner - path[i - 1]
+		_required_length_m += incoming.length()
+		if i == path.size() - 1 or incoming.is_zero_approx():
+			continue
+		var outgoing := path[i + 1] - corner
+		var trim := minf(radius * 2.0, minf(incoming.length(), outgoing.length()) * 0.45)
+		if trim <= 0.0:
+			continue
+		var a := corner - incoming.normalized() * trim
+		var b := corner + outgoing.normalized() * trim
+		for step in range(7):
+			var t := float(step) / 6.0
+			samples.append(a.lerp(corner, t).lerp(corner.lerp(b, t), t))
+	samples.append(end)
+	sim.positions = samples
+	_is_overstretched = _is_overstretched or _required_length_m > sim.physical_length_m
+	_check_bend_warning()
+	_rebuild_mesh()
+
+
 func attach_ports(a: CLPortNode, b: CLPortNode, p_edge: ConnectionGraph.CableEdge) -> void:
 	edge = p_edge
 	port_a = a
@@ -104,10 +161,11 @@ func attach_ports(a: CLPortNode, b: CLPortNode, p_edge: ConnectionGraph.CableEdg
 	b.connected_visual = self
 	_rebuild_plug_meshes()
 	update_endpoints(a.get_plug_global_position(), b.get_plug_global_position(), false, false)
-	for i in range(1, sim.positions.size() - 1):
-		sim.positions[i] += Vector3(0.0, -0.012, 0.0)
-	_check_bend_warning()
-	_rebuild_mesh()
+	if route_points.is_empty():
+		for i in range(1, sim.positions.size() - 1):
+			sim.positions[i] += Vector3(0.0, -0.012, 0.0)
+		_check_bend_warning()
+		_rebuild_mesh()
 	a.sync_from_graph()
 	b.sync_from_graph()
 	GameEvents.vfx_requested.emit(&"cable_spark", b.get_plug_global_position(), Vector3.UP)
@@ -129,7 +187,7 @@ func detach_and_free() -> void:
 
 
 func _check_bend_warning() -> void:
-	if cable_data == null or _is_preview_mode:
+	if cable_data == null or (_is_preview_mode and _guides.is_empty()):
 		_is_bend_bad = false
 		return
 	var check_on := feel == null or feel.cable_bend_warning_enabled
@@ -174,6 +232,8 @@ func _apply_jacket_material() -> void:
 		_mesh_instance.material_override = CableMaterialCache.get_mat(Color(1.0, 0.42, 0.14), 0.1, 0.55, true, 0.85)
 	elif _is_preview_mode:
 		var ratio := sim.get_tension_ratio()
+		if not _guides.is_empty():
+			ratio = _required_length_m / maxf(sim.physical_length_m, 0.05)
 		var pcol := Color(0.22, 0.95, 0.55, 0.78) if ratio < 0.85 else Color(1.0, 0.78, 0.18, 0.82)
 		_mesh_instance.material_override = CableMaterialCache.get_mat(pcol, 0.05, 0.5, true, 0.95)
 	else:

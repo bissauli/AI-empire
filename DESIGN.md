@@ -98,3 +98,6 @@ Desktop PC cases, 1U/4U server chassis, and 42U server racks share **one unified
 | **6** | `phase-6-perf` | GL Compatibility / WebGL 2 optimization & profiling | ≥ 60 FPS @ 1080p in heaviest populated rack scene |
 | **7** | `phase-7-ui-ux` | Tooltips, diagnostics, fast inventory, onboarding | Zero silent errors; fast part browsing |
 | **8** | `phase-8-qa` | Test scenes, automated checks, `BUGS.md` | Full `FEEL_SPEC.md` pass; zero trap/corruption bugs |
+## Phase 6.2 · Inspect cable routing
+
+CableRoutingController keeps transient manual guides and an optional rack channel. CableRoutePlanner measures the world-space polyline and selects the shortest catalog entry accepted by ConnectionGraph. Preview, beacons and connection validation share this distance. Committed CableEdge.waypoints survive history and serialization. Guided visuals round the bends and constrain the spans. Free cables retain CablePhysicsSim.

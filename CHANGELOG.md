@@ -64,3 +64,6 @@ All notable changes to the AI Empire build loop and architecture are documented 
 
 ## [0.1.0] - Prototype Baseline
 - Initial Godot 4 prototype commit (`9c6b082`): Garage workbench, `PCRig`, `PCWorkbenchMode`, Verlet `PowerCable3D`, `DevPalace`, `PowerThermalSim`, `AIEmpireOS`, and real local ML models.
+## Phase 6.2 · Cables and Inspect
+
+Added Inspect port beacons, loose cable filtering and selection, required route length, shortest compatible catalog suggestions, manual guides and rear rack channels. Extended verify_cables_unified with Inspect, history and saved route checks.

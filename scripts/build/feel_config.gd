@@ -51,6 +51,7 @@ enum EaseCurve {
 @export_group("Cables & Ports (Phase 5B)")
 @export var cable_assisted_mode: bool = true
 @export_range(0.05, 0.50, 0.01) var cable_overstretch_unplug_margin_m: float = 0.15
+@export_range(0.01, 0.12, 0.01) var rack_channel_clearance_m: float = 0.04
 @export_range(1, 20, 1) var cable_max_active_sims: int = 6
 @export var cable_web_quality_mode: bool = false
 @export var cable_bend_warning_enabled: bool = true
