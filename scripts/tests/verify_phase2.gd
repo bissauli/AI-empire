@@ -98,6 +98,106 @@ func _run() -> void:
 	for sig in required_signals:
 		_assert(GameEvents.has_signal(sig), "GameEvents has signal '%s'" % String(sig))
 
+	# 9. Task 2.2: Rack U-bay placement & collision rules
+	var rack_m := ContainerModel.create("rack_corbel_n4", "rack_test_1")
+	rack_m.world_position = Vector3(2.0, 0.0, -1.5)
+	var chassis_m := ContainerModel.create("server_node_4u_gpu", "srv_4u_1")
+	var rack_inst_res := rack_m.install_in_rack_u(1, chassis_m)
+	_assert(rack_inst_res.ok, "Installed 4U chassis into rack at U1")
+	_assert(rack_m.get_used_u_count() == 4, "Rack used U count == 4 (got %d)" % rack_m.get_used_u_count())
+	_assert(rack_m.get_free_u_count() == 38, "Rack free U count == 38 (got %d)" % rack_m.get_free_u_count())
+	_assert(rack_m.is_u_free(4) == false and rack_m.is_u_free(5) == true, "Rack U4 occupied, U5 free")
+
+	var chassis_overlap := ContainerModel.create("server_node_4u_gpu", "srv_4u_overlap")
+	var overlap_res := rack_m.install_in_rack_u(3, chassis_overlap)
+	_assert(not overlap_res.ok and overlap_res.reason.contains("occupied"), "Overlapping U3 install rejected with plain-language reason")
+
+	var chassis_oob := ContainerModel.create("server_node_4u_gpu", "srv_4u_oob")
+	var oob_res := rack_m.install_in_rack_u(40, chassis_oob)
+	_assert(not oob_res.ok and oob_res.reason.contains("42U"), "Out-of-height U40 install rejected with 42U limit reason")
+
+	var loose_gpu := ContainerModel.create("gpu_varro_apex40", "gpu_loose_test")
+	var tag_res := rack_m.install_in_rack_u(10, loose_gpu)
+	_assert(not tag_res.ok and tag_res.reason.contains("not rack-mountable"), "Non-rackable GPU rejected from rack bay")
+
+	# 10. Task 2.2: BuildSlot node signals, access-panel check & stats rollup
+	var feel_cfg := feel_res as FeelConfig
+	var gpu_slot := BuildSlot.new()
+	gpu_slot.configure_from_def(chassis_m.get_slot_def("gpu_0"), chassis_m, feel_cfg)
+	add_child(gpu_slot)
+
+	var counts := {"attached": 0, "detached": 0, "rejected": 0}
+	gpu_slot.part_attached.connect(func(_s: BuildSlot, _p: ContainerModel) -> void: counts["attached"] += 1)
+	gpu_slot.part_detached.connect(func(_s: BuildSlot, _p: ContainerModel) -> void: counts["detached"] += 1)
+	gpu_slot.attach_rejected.connect(func(_s: BuildSlot, _pd: PartData, _r: String) -> void: counts["rejected"] += 1)
+
+	var gpu_inst := ContainerModel.create("gpu_varro_apex40", "gpu_inst_1")
+	var closed_res := gpu_slot.try_attach(gpu_inst)
+	_assert(not closed_res.ok and closed_res.reason.to_lower().contains("access panel"), "BuildSlot rejects install when access panel closed")
+	_assert(counts["rejected"] == 1, "BuildSlot emitted attach_rejected signal")
+
+	chassis_m.set_panel_open(true)
+	var open_res := gpu_slot.try_attach(gpu_inst)
+	_assert(open_res.ok and gpu_slot.is_occupied(), "BuildSlot attaches GPU when access panel open")
+	_assert(counts["attached"] == 1, "BuildSlot emitted part_attached signal")
+	_assert(is_equal_approx(rack_m.get_total_power_draw_w(), 550.0), "Recursive power draw == 550W (15+85+450)")
+	_assert(is_equal_approx(rack_m.get_total_compute_tf(), 41.5), "Recursive compute == 41.5 TF (1.5+40.0)")
+	_assert(rack_m.get_total_ram_gb() == 32, "Recursive RAM == 32 GB")
+
+	var boot_unpowered := CompatibilityEngine.diagnose_boot(chassis_m, false)
+	_assert(boot_unpowered.size() == 1 and boot_unpowered[0].contains("No power"), "diagnose_boot reports missing power when unpowered")
+	var boot_powered := CompatibilityEngine.diagnose_boot(chassis_m, true)
+	_assert(boot_powered.is_empty(), "diagnose_boot returns empty when powered & GPU installed")
+
+	# 11. Task 2.2: Cable compatibility & CableConnectionData
+	var port_pdu_out := rack.get_connector_def("rack_pdu_out_0")
+	var port_srv_in := chassis.get_connector_def("psu_ac_in")
+	var cab_ok := CompatibilityEngine.can_connect_cable(cable, port_pdu_out, false, rack_m.instance_id, port_srv_in, false, chassis_m.instance_id, 1.2)
+	_assert(cab_ok.ok, "Cable compatibility passes for rack PDU -> server PSU at 1.2m")
+	var cab_short := CompatibilityEngine.can_connect_cable(cable, port_pdu_out, false, rack_m.instance_id, port_srv_in, false, chassis_m.instance_id, 3.5)
+	_assert(not cab_short.ok and cab_short.reason.contains("too short"), "Cable compatibility rejects 3.5m > 2.6m")
+	var cab_self := CompatibilityEngine.can_connect_cable(cable, port_pdu_out, false, rack_m.instance_id, port_srv_in, false, rack_m.instance_id, 1.0)
+	_assert(not cab_self.ok and cab_self.reason.contains("itself"), "Cable compatibility rejects self-connection")
+
+	var conn := CableConnectionData.create("cab_1", "cable_power_std", rack_m.instance_id, "rack_pdu_out_0", chassis_m.instance_id, "psu_ac_in")
+	_assert(rack_m.add_cable(conn), "Added CableConnectionData to rack")
+	_assert(rack_m.is_connector_occupied(chassis_m.instance_id, "psu_ac_in"), "Connector marked occupied on rack model")
+
+	# 12. Task 2.2: BuildSerializer Save/Load round-trip
+	var save_path := "user://verify_phase2_rack.json"
+	var save_err := BuildSerializer.save_to_file(rack_m, save_path)
+	_assert(save_err == OK, "BuildSerializer.save_to_file succeeded")
+	var reloaded := BuildSerializer.load_from_file(save_path)
+	_assert(reloaded != null, "BuildSerializer.load_from_file returned ContainerModel")
+	if reloaded != null:
+		_assert(reloaded.equals_data(rack_m), "Reloaded rack equals original identically")
+		_assert(reloaded.get_used_u_count() == 4, "Reloaded rack preserves 4U occupancy")
+		_assert(is_equal_approx(reloaded.get_total_power_draw_w(), 550.0), "Reloaded rack preserves 550W power draw")
+		_assert(reloaded.cables.size() == 1, "Reloaded rack preserves 1 cable connection")
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+
+	# 13. Task 2.2: BuildSlot.try_detach & zero-code new-part round-trip
+	var detach_out := gpu_slot.try_detach()
+	var detach_res := detach_out.get("result") as CompatibilityResult
+	_assert(detach_res != null and detach_res.ok and not gpu_slot.is_occupied(), "BuildSlot.try_detach empties slot")
+	_assert(counts["detached"] == 1, "BuildSlot emitted part_detached signal")
+
+	var zc_gpu := PartData.new()
+	zc_gpu.id = "zero_code_gpu"
+	zc_gpu.display_name = "Zero-Code GPU"
+	zc_gpu.category = PartData.Category.GPU
+	zc_gpu.size_u = 2
+	zc_gpu.power_draw_w = 200.0
+	zc_gpu.compatibility_tags = ["gpu", "pcie_x16"]
+	PartRegistry.register_part(zc_gpu)
+	var zc_inst := ContainerModel.create("zero_code_gpu", "zc_gpu_1")
+	_assert(gpu_slot.try_attach(zc_inst).ok, "Zero-code GPU installs into BuildSlot")
+	var zc_json := BuildSerializer.to_json(rack_m)
+	var zc_reloaded := BuildSerializer.from_json(zc_json)
+	_assert(zc_reloaded != null and zc_reloaded.equals_data(rack_m), "Zero-code GPU build round-trips via JSON")
+	PartRegistry.unregister_part("zero_code_gpu")
+
 	_lines.append("TOTAL FAILURES: %d" % _failures)
 	print("\n".join(_lines))
 	get_tree().quit(_failures)

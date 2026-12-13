@@ -9,6 +9,7 @@ All notable changes to the AI Empire build loop and architecture are documented 
 - Extended [GameEvents](scripts/core/game_events.gd) with typed build-loop, slot, cable, power, undo/redo, SFX, and VFX signals.
 - Added [default_feel_config.tres](resources/config/default_feel_config.tres) and initial vertical-slice `.tres` parts (`rack_corbel_n4`, `server_node_4u_gpu`, `gpu_varro_apex40`, `cable_power_std`).
 - Added headless verification suite ([verify_phase2.tscn](scenes/verify_phase2.tscn) / [verify_phase2.gd](scripts/tests/verify_phase2.gd)).
+- **Task 2.2:** Added unified recursive data model ([container_model.gd](scripts/build/container_model.gd), [cable_connection_data.gd](scripts/build/cable_connection_data.gd)), reusable [BuildSlot](scripts/build/build_slot.gd) node, centralized [CompatibilityEngine](scripts/build/compatibility_engine.gd) + [CompatibilityResult](scripts/build/compatibility_result.gd), and JSON Save/Load via [BuildSerializer](scripts/build/build_serializer.gd). Expanded `verify_phase2.gd` to cover rack U-bays, slot signals, cable rules, and round-trip serialization.
 
 ### Phase 1 — Feel Spec & Interaction Grammar (`phase-1-feel-spec`)
 - Added `FEEL_SPEC.md` defining numbered, testable rules (`FS-1.x` through `FS-7.x`) for desktop Mouse+Keyboard controls, click-to-pickup/click-anywhere-to-place (including cables), close-up Inspect/Build mode, unified recursive PC/rack grammar, state feedback matrix, timing targets, safety/undo rules, camera behavior, audio hooks, and accessibility.
