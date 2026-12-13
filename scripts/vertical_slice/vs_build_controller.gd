@@ -8,6 +8,7 @@ const RAY_LENGTH := 4.0
 
 var feel: FeelConfig = null
 var root_model: ContainerModel = null
+var connection_graph: ConnectionGraph = null
 var world_node: Node3D = null
 var hud: VSHUD = null
 
@@ -21,12 +22,14 @@ var raycast: RayCast3D = null
 var hold_point: Marker3D = null
 
 var carried_actor: VSPartActor = null
+var carried_cable: CLCableActor = null
 var moving_actor: VSPartActor = null
-var routing_start_port: VSCablePort = null
-var routing_preview_cable: VSCableVisual = null
+var routing_start_port: CLPortNode = null
+var routing_preview_cable: CLCableVisual = null
 
 var _hovered_actor: VSPartActor = null
-var _hovered_port: VSCablePort = null
+var _hovered_cable: CLCableActor = null
+var _hovered_port: CLPortNode = null
 var _snapped_slot: BuildSlot = null
 var _snapped_slot_result: CompatibilityResult = null
 var _placement_ghost: Node3D = null
@@ -46,9 +49,9 @@ var _rmb_press_ms: int = 0
 var _cam_blend_tween: Tween = null
 
 var _actor_registry: Dictionary = {} # instance_id (String) -> VSPartActor
-var _cable_visuals: Dictionary = {}  # cable_id (String) -> VSCableVisual
-var _port_registry: Dictionary = {}  # "instance_id:connector_id" -> VSCablePort
-var _dropped_cable_actors: Dictionary = {} # cable_id (String) -> VSPartActor
+var _cable_visuals: Dictionary = {}  # cable_id (String) -> CLCableVisual
+var _port_registry: Dictionary = {}  # "container_id:port_id" -> CLPortNode
+var _dropped_cable_actors: Dictionary = {} # cable_id (String) -> CLCableActor
 var _next_cable_uid: int = 1
 var _checklist_flags: Array[bool] = [false, false, false, false, false]
 var debug_overlay_open: bool = false
@@ -88,6 +91,38 @@ class PlaceLooseActorCommand extends BuildCommand:
 		return true
 
 
+## Undoable command for placing a loose coiled cable onto a world surface.
+class PlaceLooseCableCommand extends BuildCommand:
+	var controller: VSBuildController
+	var cable_actor: CLCableActor
+	var target_pos: Vector3
+	var target_rot_deg: Vector3
+	var _prev_pos: Vector3 = Vector3.ZERO
+	var _prev_rot_deg: Vector3 = Vector3.ZERO
+
+	func _init(p_ctrl: VSBuildController, p_cable: CLCableActor, p_pos: Vector3, p_rot: Vector3) -> void:
+		controller = p_ctrl
+		cable_actor = p_cable
+		target_pos = p_pos
+		target_rot_deg = p_rot
+		var cname := cable_actor.cable_data.display_name if cable_actor != null and cable_actor.cable_data != null else "Cable"
+		label = "Place %s" % cname
+
+	func execute() -> CompatibilityResult:
+		if controller == null or cable_actor == null:
+			return CompatibilityResult.fail("Missing cable to place.")
+		_prev_pos = cable_actor.global_position
+		_prev_rot_deg = cable_actor.rotation_degrees
+		controller._place_cable_on_surface_immediate(cable_actor, target_pos, target_rot_deg)
+		return CompatibilityResult.success()
+
+	func undo() -> bool:
+		if controller == null or cable_actor == null:
+			return false
+		controller._place_cable_on_surface_immediate(cable_actor, _prev_pos, _prev_rot_deg)
+		return true
+
+
 func _ready() -> void:
 	BuildInput.ensure_default_actions()
 	if feel == null:
@@ -100,10 +135,11 @@ func _ready() -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 
-func setup(p_world: Node3D, p_root_model: ContainerModel, p_hud: VSHUD, p_feel: FeelConfig = null) -> void:
+func setup(p_world: Node3D, p_root_model: ContainerModel, p_hud: VSHUD, p_feel: FeelConfig = null, p_graph: ConnectionGraph = null) -> void:
 	world_node = p_world
 	root_model = p_root_model
 	hud = p_hud
+	connection_graph = p_graph if p_graph != null else ConnectionGraph.new()
 	if p_feel != null:
 		feel = p_feel
 		history.configure(feel)
@@ -133,15 +169,17 @@ func clear_transient_state() -> void:
 	_cancel_cable_routing()
 	_clear_placement_ghost()
 	carried_actor = null
+	carried_cable = null
 	moving_actor = null
 	_hovered_actor = null
+	_hovered_cable = null
 	_hovered_port = null
 	_snapped_slot = null
 	_snapped_slot_result = null
 	for cv_v in _cable_visuals.values():
-		var cv := cv_v as VSCableVisual
+		var cv := cv_v as CLCableVisual
 		if cv != null and is_instance_valid(cv):
-			cv.detach_ports()
+			cv.detach_and_free()
 	_cable_visuals.clear()
 	_dropped_cable_actors.clear()
 	_actor_registry.clear()
@@ -157,16 +195,20 @@ func clear_transient_state() -> void:
 func register_actor(actor: VSPartActor) -> void:
 	if actor == null or actor.model == null:
 		return
+	if connection_graph != null and actor.connection_graph != connection_graph:
+		actor.bind_connection_graph(connection_graph)
 	_actor_registry[actor.model.instance_id] = actor
 	for cid_v in actor.ports.keys():
-		var port := actor.ports[cid_v] as VSCablePort
+		var port := actor.ports[cid_v] as CLPortNode
 		if port != null:
-			_port_registry["%s:%s" % [actor.model.instance_id, str(cid_v)]] = port
+			_port_registry[ConnectionGraph.make_port_key(actor.model.instance_id, str(cid_v))] = port
 
 
-func register_root_port(container_id: String, connector_id: String, port: VSCablePort) -> void:
+func register_root_port(container_id: String, connector_id: String, port: CLPortNode) -> void:
 	if port != null:
-		_port_registry["%s:%s" % [container_id, connector_id]] = port
+		if connection_graph != null and port.graph != connection_graph:
+			port.bind_graph(connection_graph)
+		_port_registry[ConnectionGraph.make_port_key(container_id, connector_id)] = port
 
 
 func _build_camera_rig() -> void:
@@ -346,7 +388,8 @@ func _physics_process(delta: float) -> void:
 	if room_camera != null:
 		room_camera.position = _cam_kick_offset
 	if hold_point != null:
-		if carried_actor != null and carried_actor.visible and not ism.is_inspecting():
+		var holding_vis := (carried_actor != null and carried_actor.visible) or (carried_cable != null and carried_cable.visible)
+		if holding_vis and not ism.is_inspecting():
 			_sway_time += delta * (6.0 if velocity.length() > 0.3 else 1.8)
 			var amp := 0.008 if velocity.length() > 0.3 else 0.0025
 			hold_point.position = Vector3(0.32 + cos(_sway_time * 0.5) * amp * 0.5, -0.24 + sin(_sway_time) * amp, -0.82)
@@ -381,9 +424,12 @@ func _update_room_targeting() -> void:
 	var hit_norm: Vector3 = raycast.get_collision_normal() if raycast.is_colliding() else Vector3.UP
 
 	var next_actor: VSPartActor = null
-	var next_port: VSCablePort = null
-	if col is VSCablePort:
-		next_port = col as VSCablePort
+	var next_cable: CLCableActor = null
+	var next_port: CLPortNode = null
+	if col is CLPortNode:
+		next_port = col as CLPortNode
+	elif col != null and col.has_meta("cl_cable_actor"):
+		next_cable = col.get_meta("cl_cable_actor") as CLCableActor
 	elif col != null and col.has_meta("vs_actor"):
 		next_actor = col.get_meta("vs_actor") as VSPartActor
 	elif col != null and col.has_meta("vs_panel_actor"):
@@ -395,15 +441,24 @@ func _update_room_targeting() -> void:
 		if _hovered_actor != null and is_instance_valid(_hovered_actor):
 			_hovered_actor.set_hovered(false)
 		_hovered_actor = next_actor
-		if _hovered_actor != null and carried_actor == null and moving_actor == null:
+		if _hovered_actor != null and carried_actor == null and carried_cable == null and moving_actor == null:
 			_hovered_actor.set_hovered(true)
 			GameEvents.sfx_requested.emit(&"hover_tick", _hovered_actor.global_position, false, 1.0)
+	if _hovered_cable != next_cable:
+		if _hovered_cable != null and is_instance_valid(_hovered_cable):
+			_hovered_cable.set_hovered(false)
+		_hovered_cable = next_cable
+		if _hovered_cable != null and carried_actor == null and carried_cable == null and moving_actor == null:
+			_hovered_cable.set_hovered(true)
+			GameEvents.sfx_requested.emit(&"hover_tick", _hovered_cable.global_position, false, 1.0)
 	_hovered_port = next_port
 
-	# Update placement ghost for carried item or moving container
+	# Update placement ghost for carried item, carried cable, or moving container
 	var ghost_actor := moving_actor if moving_actor != null else carried_actor
 	if ghost_actor != null and routing_start_port == null and raycast.is_colliding() and hit_norm.y > 0.55 and next_port == null:
 		_update_surface_ghost(ghost_actor, hit_pos)
+	elif carried_cable != null and routing_start_port == null and raycast.is_colliding() and hit_norm.y > 0.55 and next_port == null:
+		_update_cable_surface_ghost(carried_cable, hit_pos)
 	else:
 		_clear_placement_ghost()
 
@@ -411,7 +466,7 @@ func _update_room_targeting() -> void:
 	_update_port_beacons(next_port, next_actor)
 
 	# Update HUD prompt & red disconnect warning
-	_update_room_hud_prompt(col, next_port, next_actor, hit_norm)
+	_update_room_hud_prompt(col, next_port, next_actor, next_cable, hit_norm)
 
 
 func _update_surface_ghost(actor: VSPartActor, hit_pos: Vector3) -> void:
@@ -466,46 +521,77 @@ func _check_surface_clearance(actor: VSPartActor, world_pos: Vector3) -> Compati
 	return CompatibilityResult.success()
 
 
-func _update_port_beacons(hovered_port: VSCablePort, hovered_actor: VSPartActor) -> void:
-	var holding_cable := carried_actor != null and carried_actor.part_data != null and carried_actor.part_data.is_cable()
+func _update_cable_surface_ghost(cable_actor: CLCableActor, hit_pos: Vector3) -> void:
+	if cable_actor == null or cable_actor.cable_data == null:
+		return
+	var gid := "cable_" + cable_actor.cable_data.id
+	if _placement_ghost == null or _placement_ghost_id != gid:
+		_clear_placement_ghost()
+		_placement_ghost_id = gid
+		var g_pd := PartData.new()
+		g_pd.id = gid
+		g_pd.category = PartData.Category.CABLE
+		g_pd.base_color = cable_actor.cable_data.jacket_color
+		g_pd.accent_color = cable_actor.cable_data.connector_a.accent_color if cable_actor.cable_data.connector_a != null else Color(0.95, 0.62, 0.12)
+		_placement_ghost = VSGreyboxMesh.build_part_visual(g_pd)
+		if world_node != null:
+			world_node.add_child(_placement_ghost)
+
+	_placement_ghost.global_position = hit_pos
+	_placement_ghost.rotation_degrees = Vector3(0.0, _placement_yaw_deg, 0.0)
+	_placement_ghost.visible = true
+	_placement_valid = true
+	_placement_reason = ""
+	VSGreyboxMesh.apply_ghost_material(_placement_ghost, Color(0.22, 0.96, 0.52), 0.45)
+
+
+func _update_port_beacons(hovered_port: CLPortNode, hovered_actor: VSPartActor) -> void:
+	var holding_cable := carried_cable != null and carried_cable.cable_data != null
 	if not holding_cable:
-		for n in get_tree().get_nodes_in_group("vs_cable_ports"):
-			if n is VSCablePort:
-				(n as VSCablePort).set_beacon_mode("off")
+		for n in get_tree().get_nodes_in_group("cl_port_nodes"):
+			if n is CLPortNode:
+				(n as CLPortNode).set_beacon_mode("off")
 		return
 
-	var cpart := carried_actor.part_data
+	var cdata := carried_cable.cable_data
 	var resolved := hovered_port
 	if resolved == null and hovered_actor != null:
-		var prefer := ConnectorDef.Role.SOURCE if (routing_start_port != null and routing_start_port.connector_def.role == ConnectorDef.Role.SINK) else -1
-		resolved = hovered_actor.get_best_open_port(cpart.cable_kind, prefer)
+		resolved = hovered_actor.get_best_open_port_for_cable(cdata, routing_start_port)
 
-	for n in get_tree().get_nodes_in_group("vs_cable_ports"):
-		var p := n as VSCablePort
-		if p == null or p.connector_def == null:
+	for n in get_tree().get_nodes_in_group("cl_port_nodes"):
+		var p := n as CLPortNode
+		if p == null or p.port_data == null:
 			continue
 		if routing_start_port == null:
-			if p.connector_def.kind == cpart.cable_kind and not p.is_occupied():
+			var mates_a := cdata.connector_a != null and cdata.connector_a.mates_with_port(p.port_data).ok
+			var mates_b := cdata.connector_b != null and cdata.connector_b.mates_with_port(p.port_data).ok
+			if (mates_a or mates_b) and not p.is_occupied():
 				p.set_beacon_mode("targeted" if p == resolved else "available")
 			else:
 				p.set_beacon_mode("off")
 		else:
+			if connection_graph == null:
+				p.set_beacon_mode("off")
+				continue
 			var dist := routing_start_port.get_plug_global_position().distance_to(p.get_plug_global_position())
-			var check := CompatibilityEngine.can_connect_cable(
-				cpart,
-				routing_start_port.connector_def, false, routing_start_port.owner_instance_id,
-				p.connector_def, p.is_occupied(), p.owner_instance_id,
+			var check := connection_graph.validate_connection(
+				cdata,
+				routing_start_port.container_id, routing_start_port.port_id,
+				p.container_id, p.port_id,
 				dist
 			)
-			if check.ok:
+			var res := check.get("result") as CompatibilityResult
+			if res != null and res.ok:
 				p.set_beacon_mode("targeted" if p == resolved else "available")
-			elif dist > cpart.cable_max_length_m and p.connector_def.kind == cpart.cable_kind and not p.is_occupied() and p.owner_instance_id != routing_start_port.owner_instance_id:
-				p.set_beacon_mode("too_far")
+			elif dist > cdata.length_m and not p.is_occupied() and p.container_id != routing_start_port.container_id:
+				var unlimited := cdata.can_bridge_ports(routing_start_port.port_data, p.port_data, 0.0)
+				var u_res := unlimited.get("result") as CompatibilityResult
+				p.set_beacon_mode("too_far" if (u_res != null and u_res.ok) else "off")
 			else:
 				p.set_beacon_mode("off")
 
 
-func _update_room_hud_prompt(col: Object, port: VSCablePort, actor: VSPartActor, hit_norm: Vector3) -> void:
+func _update_room_hud_prompt(col: Object, port: CLPortNode, actor: VSPartActor, cable: CLCableActor, hit_norm: Vector3) -> void:
 	if hud == null:
 		return
 	var prompt := ""
@@ -519,32 +605,38 @@ func _update_room_hud_prompt(col: Object, port: VSCablePort, actor: VSPartActor,
 		hud.set_room_prompt(prompt, "")
 		return
 
-	if routing_start_port != null:
+	if routing_start_port != null and carried_cable != null and carried_cable.cable_data != null:
 		var target := port
 		if target == null and actor != null:
-			var prefer := ConnectorDef.Role.SOURCE if routing_start_port.connector_def.role == ConnectorDef.Role.SINK else -1
-			target = actor.get_best_open_port(carried_actor.part_data.cable_kind, prefer)
-		if target != null:
+			target = actor.get_best_open_port_for_cable(carried_cable.cable_data, routing_start_port)
+		if target != null and connection_graph != null:
 			var d := routing_start_port.get_plug_global_position().distance_to(target.get_plug_global_position())
-			var check := CompatibilityEngine.can_connect_cable(
-				carried_actor.part_data,
-				routing_start_port.connector_def, false, routing_start_port.owner_instance_id,
-				target.connector_def, target.is_occupied(), target.owner_instance_id,
+			var check := connection_graph.validate_connection(
+				carried_cable.cable_data,
+				routing_start_port.container_id, routing_start_port.port_id,
+				target.container_id, target.port_id,
 				d
 			)
-			prompt = ("[LMB] Plug into %s (%.1fm / %.1fm)" % [target.connector_def.display_name, d, carried_actor.part_data.cable_max_length_m]) if check.ok else check.reason
+			var res := check.get("result") as CompatibilityResult
+			prompt = ("[LMB] Plug into %s (%.1fm / %.1fm)" % [target.port_data.display_name, d, carried_cable.cable_data.length_m]) if (res != null and res.ok) else res.reason
 		else:
-			prompt = "Aim at a glowing power port [LMB]  |  [RMB / Esc] Return cable to hand"
+			prompt = "Aim at a glowing port [LMB]  |  [RMB / Esc] Return cable to hand"
+		hud.set_room_prompt(prompt, "")
+		return
+
+	if carried_cable != null and carried_cable.cable_data != null:
+		if port != null:
+			if port.is_occupied():
+				prompt = "%s occupied  |  [X] Unplug" % port.port_data.display_name
+			else:
+				prompt = "[LMB] Start %s from %s" % [carried_cable.cable_data.display_name, port.port_data.display_name]
+		elif raycast.is_colliding() and hit_norm.y > 0.55 and _placement_ghost != null:
+			prompt = "[LMB] Place %s here  |  [R] Rotate" % carried_cable.cable_data.display_name
 		hud.set_room_prompt(prompt, "")
 		return
 
 	if carried_actor != null:
-		if port != null and carried_actor.part_data.is_cable():
-			if port.is_occupied():
-				prompt = "%s occupied  |  [X] Unplug" % port.connector_def.display_name
-			else:
-				prompt = "[LMB] Start %s from %s" % [carried_actor.part_data.display_name, port.connector_def.display_name]
-		elif raycast.is_colliding() and hit_norm.y > 0.55 and _placement_ghost != null:
+		if raycast.is_colliding() and hit_norm.y > 0.55 and _placement_ghost != null:
 			prompt = ("[LMB] Place %s here  |  [R] Rotate" % carried_actor.part_data.display_name) if _placement_valid else _placement_reason
 		hud.set_room_prompt(prompt, "")
 		return
@@ -564,9 +656,11 @@ func _update_room_hud_prompt(col: Object, port: VSCablePort, actor: VSPartActor,
 				warn = "Warning: Picking up now will disconnect plugged-in cables."
 	elif port != null:
 		if port.is_occupied():
-			prompt = "%s (Connected)  |  [X] Unplug Cable" % port.connector_def.display_name
+			prompt = "%s  |  [X] Unplug Cable" % port.get_tooltip_text()
 		else:
-			prompt = "%s (%s)" % [port.connector_def.display_name, "ENERGIZED" if port.is_energized() else "Unpowered"]
+			prompt = port.get_tooltip_text()
+	elif cable != null and cable.cable_data != null:
+		prompt = "[LMB] Pick up %s (%.1fm)" % [cable.cable_data.display_name, cable.cable_data.length_m]
 	elif actor != null:
 		if actor.part_data.is_rack():
 			prompt = "[F] Inspect / Build %s  |  [X] Move Rack" % actor.part_data.display_name
@@ -604,28 +698,38 @@ func _room_primary_action() -> void:
 		return
 
 	# 2. Cable routing finish
-	if routing_start_port != null and carried_actor != null:
+	if routing_start_port != null and carried_cable != null:
 		var target := _hovered_port
 		if target == null and _hovered_actor != null:
-			var prefer := ConnectorDef.Role.SOURCE if routing_start_port.connector_def.role == ConnectorDef.Role.SINK else -1
-			target = _hovered_actor.get_best_open_port(carried_actor.part_data.cable_kind, prefer)
+			target = _hovered_actor.get_best_open_port_for_cable(carried_cable.cable_data, routing_start_port)
 		if target != null:
-			var res := connect_ports_with_cable(routing_start_port, target, carried_actor)
+			var res := connect_ports_with_cable(routing_start_port, target, carried_cable)
 			if not res.ok:
 				_emit_error(res.reason)
 			return
 
-	# 3. Cable routing start (only if directly aiming at a port or container port!)
-	if carried_actor != null and carried_actor.part_data.is_cable():
+	# 3. Cable routing start (only if directly aiming at a port)
+	if carried_cable != null:
 		var start_p := _hovered_port
 		if start_p != null:
 			if start_p.is_occupied():
-				_emit_error("%s is already occupied." % start_p.connector_def.display_name)
+				_emit_error("%s is already occupied." % start_p.port_data.display_name)
 				return
 			_start_cable_routing(start_p)
 			return
+		if raycast.is_colliding() and hit_norm.y > 0.55 and _placement_valid:
+			var cmd_cab := PlaceLooseCableCommand.new(self, carried_cable, hit_pos, Vector3(0.0, _placement_yaw_deg, 0.0))
+			history.execute_command(cmd_cab)
+			carried_cable = null
+			_clear_placement_ghost()
+			ism.transition_to(InteractionStateMachine.State.IDLE)
+			_update_held_hud()
+			GameEvents.sfx_requested.emit(&"place_surface", hit_pos, true, 1.0)
+		else:
+			_emit_error("Aim at a port or a clear horizontal surface.")
+		return
 
-	# 4. Place ANY carried item (including cables!) on any valid horizontal surface
+	# 4. Place carried part on any valid horizontal surface
 	if carried_actor != null:
 		if raycast.is_colliding() and hit_norm.y > 0.55 and _placement_valid:
 			var placed_pos := hit_pos
@@ -664,14 +768,17 @@ func _room_primary_action() -> void:
 	if target_actor != null and target_actor.is_loose and not target_actor.part_data.is_rack():
 		if target_actor.has_connected_cables():
 			# Realistic cable unplug when picking up a wired loose server via LMB
-			var cmd := BuildCommands.MoveContainerCommand.new(target_actor.model, target_actor.global_position, target_actor.rotation_degrees, root_model)
+			var cmd := BuildCommands.MoveContainerCommand.new(target_actor.model, target_actor.global_position, target_actor.rotation_degrees, root_model, connection_graph)
 			history.execute_command(cmd)
-			_sync_cables_from_model()
+			_sync_cables_from_graph()
 		_pick_up_loose_actor(target_actor)
+		return
+	if _hovered_cable != null and _hovered_cable.is_loose:
+		_pick_up_loose_cable(_hovered_cable)
 
 
 func _room_remove_or_pickup_container() -> void:
-	if carried_actor != null or moving_actor != null or routing_start_port != null:
+	if carried_actor != null or carried_cable != null or moving_actor != null or routing_start_port != null:
 		return
 	if _hovered_port != null and _hovered_port.is_occupied():
 		_unplug_port_into_hand(_hovered_port)
@@ -801,7 +908,7 @@ func _update_inspect_hover_and_snap(actor: VSPartActor, delta: float = 0.016) ->
 	var space := get_world_3d().direct_space_state
 
 	# 1. If carrying a non-cable part: magnetic slot snapping
-	if carried_actor != null and not carried_actor.part_data.is_cable():
+	if carried_actor != null:
 		var q8 := PhysicsRayQueryParameters3D.create(origin, origin + dir * 4.5, 8)
 		var hit8 := space.intersect_ray(q8)
 		var best_slot: BuildSlot = null
@@ -844,15 +951,15 @@ func _update_inspect_hover_and_snap(actor: VSPartActor, delta: float = 0.016) ->
 	# 2. Check cable ports (layer 4)
 	var q4 := PhysicsRayQueryParameters3D.create(origin, origin + dir * 4.5, 4)
 	var hit4 := space.intersect_ray(q4)
-	if not hit4.is_empty() and hit4["collider"] is VSCablePort:
-		_hovered_port = hit4["collider"] as VSCablePort
+	if not hit4.is_empty() and hit4["collider"] is CLPortNode:
+		_hovered_port = hit4["collider"] as CLPortNode
 		if hud != null:
-			if carried_actor != null and carried_actor.part_data.is_cable():
-				hud.set_cursor_tooltip("[LMB] %s %s" % ["Plug into" if routing_start_port != null else "Start cable at", _hovered_port.connector_def.display_name], false)
+			if carried_cable != null:
+				hud.set_cursor_tooltip("[LMB] %s %s" % ["Plug into" if routing_start_port != null else "Start cable at", _hovered_port.port_data.display_name], false)
 			elif _hovered_port.is_occupied():
-				hud.set_cursor_tooltip("[LMB / X] Unplug %s" % _hovered_port.connector_def.display_name, false)
+				hud.set_cursor_tooltip("[LMB / X] Unplug %s" % _hovered_port.port_data.display_name, false)
 			else:
-				hud.set_cursor_tooltip(_hovered_port.connector_def.display_name, false)
+				hud.set_cursor_tooltip(_hovered_port.get_tooltip_text(), false)
 		return
 
 	# 3. Check panel / power button / mounted child / loose bench part (layers 8 | 2)
@@ -914,7 +1021,7 @@ func _inspect_primary_action() -> void:
 		return
 
 	# 1. Install carried part into snapped slot
-	if carried_actor != null and not carried_actor.part_data.is_cable():
+	if carried_actor != null:
 		if _snapped_slot != null:
 			var res := install_actor_into_slot(actor, _snapped_slot.slot_id, carried_actor)
 			if not res.ok:
@@ -925,11 +1032,11 @@ func _inspect_primary_action() -> void:
 		return
 
 	# 2. Cable routing in Inspect Mode
-	if carried_actor != null and carried_actor.part_data.is_cable() and _hovered_port != null:
+	if carried_cable != null and _hovered_port != null:
 		if routing_start_port == null:
 			_start_cable_routing(_hovered_port)
 		else:
-			var res := connect_ports_with_cable(routing_start_port, _hovered_port, carried_actor)
+			var res := connect_ports_with_cable(routing_start_port, _hovered_port, carried_cable)
 			if not res.ok:
 				_emit_error(res.reason)
 		return
@@ -961,7 +1068,7 @@ func _inspect_primary_action() -> void:
 
 
 func _inspect_remove_shortcut() -> void:
-	if carried_actor != null:
+	if carried_actor != null or carried_cable != null:
 		return
 	_inspect_primary_action()
 
@@ -1046,6 +1153,9 @@ func _handle_rotate() -> void:
 	if carried_actor != null and is_instance_valid(carried_actor):
 		var tw := create_tween()
 		tw.tween_property(carried_actor, "rotation_degrees:y", carried_actor.rotation_degrees.y + step, feel.rotate_ease_duration_s)
+	elif carried_cable != null and is_instance_valid(carried_cable):
+		var tw_c := create_tween()
+		tw_c.tween_property(carried_cable, "rotation_degrees:y", carried_cable.rotation_degrees.y + step, feel.rotate_ease_duration_s)
 	GameEvents.sfx_requested.emit(&"rotate_click", global_position, false, 1.0)
 
 
@@ -1072,6 +1182,43 @@ func _pick_up_loose_actor(actor: VSPartActor) -> void:
 	_refresh_inspect_bench_strip()
 	var snd := actor.part_data.sound_profile.pickup_event if actor.part_data.sound_profile != null else &"pickup_medium"
 	GameEvents.sfx_requested.emit(snd, global_position, false, 1.0)
+
+
+func _pick_up_loose_cable(cable: CLCableActor) -> void:
+	if cable == null or not cable.is_loose:
+		return
+	carried_cable = cable
+	_placement_yaw_deg = cable.rotation_degrees.y
+	cable.set_hovered(false)
+	cable.set_collider_enabled(false)
+	cable.reparent(hold_point)
+	cable.rotation = Vector3.ZERO
+	cable.visible = true
+	if is_inside_tree():
+		cable.position = Vector3(0.0, -0.08, 0.06)
+		var lift_dur := feel.pickup_lift_duration_s if feel != null else 0.10
+		var tw := create_tween()
+		tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(cable, "position", Vector3.ZERO, lift_dur)
+	else:
+		cable.position = Vector3.ZERO
+	ism.transition_to(InteractionStateMachine.State.CARRYING, {"cable": cable})
+	_update_held_hud()
+	GameEvents.sfx_requested.emit(&"pickup_small", global_position, false, 1.0)
+
+
+func _place_cable_on_surface_immediate(cable: CLCableActor, world_pos: Vector3, rot_deg: Vector3) -> void:
+	if cable == null:
+		return
+	if cable.get_parent() != world_node and world_node != null:
+		cable.reparent(world_node)
+	cable.global_position = world_pos
+	cable.rotation_degrees = rot_deg
+	cable.visible = true
+	cable.is_loose = true
+	cable.set_collider_enabled(true)
+	cable.play_settle_bounce()
+	GameEvents.vfx_requested.emit(&"place_dust", world_pos, Vector3.UP)
 
 
 func _place_actor_on_surface_immediate(actor: VSPartActor, world_pos: Vector3, rot_deg: Vector3) -> void:
@@ -1133,14 +1280,14 @@ func remove_slot_to_hand(host_actor: VSPartActor, slot_id: String) -> Compatibil
 
 
 func move_actor_to(actor: VSPartActor, world_pos: Vector3, rot_deg: Vector3) -> CompatibilityResult:
-	var cmd := BuildCommands.MoveContainerCommand.new(actor.model, world_pos, rot_deg, root_model)
+	var cmd := BuildCommands.MoveContainerCommand.new(actor.model, world_pos, rot_deg, root_model, connection_graph)
 	var res := history.execute_command(cmd)
 	if res.ok:
 		actor.global_position = world_pos
 		actor.rotation_degrees = rot_deg
 		actor.visible = true
 		actor.set_colliders_enabled(true)
-		_sync_cables_from_model()
+		_sync_cables_from_graph()
 		GameEvents.sfx_requested.emit(&"place_surface", world_pos, true, 0.9)
 	return res
 
@@ -1210,11 +1357,11 @@ func _toggle_actor_power(actor: VSPartActor) -> void:
 		_emit_error(errors[0])
 
 
-func _start_cable_routing(start_port: VSCablePort) -> void:
+func _start_cable_routing(start_port: CLPortNode) -> void:
 	routing_start_port = start_port
-	carried_actor.visible = false
-	routing_preview_cable = VSCableVisual.new()
-	routing_preview_cable.configure(carried_actor.part_data.id, carried_actor.part_data.cable_max_length_m)
+	carried_cable.visible = false
+	routing_preview_cable = CLCableVisual.new()
+	routing_preview_cable.configure(carried_cable.cable_data, feel)
 	if world_node != null:
 		world_node.add_child(routing_preview_cable)
 	ism.transition_to(InteractionStateMachine.State.ROUTING_CABLE, {"start_port": start_port})
@@ -1226,81 +1373,89 @@ func _cancel_cable_routing() -> void:
 	if routing_preview_cable != null:
 		routing_preview_cable.queue_free()
 		routing_preview_cable = null
-	if carried_actor != null:
-		carried_actor.visible = true
+	if carried_cable != null:
+		carried_cable.visible = true
 	if hud != null:
 		hud.set_cable_meter(false)
 
 
 func _update_routing_preview() -> void:
-	if routing_start_port == null or routing_preview_cable == null or carried_actor == null:
+	if routing_start_port == null or routing_preview_cable == null or carried_cable == null or carried_cable.cable_data == null:
 		return
 	var start_pos := routing_start_port.get_plug_global_position()
+	var hold_dist := start_pos.distance_to(hold_point.global_position)
 	var end_pos := _hovered_port.get_plug_global_position() if _hovered_port != null else hold_point.global_position
 	var dist := start_pos.distance_to(end_pos)
-	var max_len := carried_actor.part_data.cable_max_length_m
+	var max_len := carried_cable.cable_data.length_m
+	var margin := feel.cable_overstretch_unplug_margin_m if feel != null else 0.15
+
+	# Pull-to-unplug safety when player walks beyond physical cable length + margin
+	if hold_dist > max_len + margin or (_hovered_port == null and dist > max_len + margin):
+		_cancel_cable_routing()
+		ism.transition_to(InteractionStateMachine.State.CARRYING)
+		_update_held_hud()
+		_emit_error("Cable overstretched (> %.2fm) — unplugged back to hand." % max_len)
+		return
+
 	routing_preview_cable.update_endpoints(start_pos, end_pos, true, dist > max_len)
 	if hud != null:
 		hud.set_cable_meter(true, dist, max_len, _hovered_port != null and dist <= max_len)
 
 
-func connect_ports_with_cable(port_a: VSCablePort, port_b: VSCablePort, cable_actor: VSPartActor) -> CompatibilityResult:
-	if port_a == null or port_b == null or cable_actor == null:
+func connect_ports_with_cable(port_a: CLPortNode, port_b: CLPortNode, cable_actor: CLCableActor) -> CompatibilityResult:
+	if port_a == null or port_b == null or cable_actor == null or cable_actor.cable_data == null:
 		return CompatibilityResult.fail("Missing cable or port.")
+	if connection_graph == null:
+		return CompatibilityResult.fail("Missing connection graph.")
 	var dist := port_a.get_plug_global_position().distance_to(port_b.get_plug_global_position())
-	var check := CompatibilityEngine.can_connect_cable(
-		cable_actor.part_data,
-		port_a.connector_def, port_a.is_occupied(), port_a.owner_instance_id,
-		port_b.connector_def, port_b.is_occupied(), port_b.owner_instance_id,
-		dist
-	)
-	if not check.ok:
-		return check
-
 	var cid := "cable_%d" % _next_cable_uid
 	_next_cable_uid += 1
-	var conn := CableConnectionData.create(
+	var edge := ConnectionGraph.CableEdge.create(
 		cid,
-		cable_actor.part_data.id,
-		port_a.owner_instance_id, port_a.connector_def.connector_id,
-		port_b.owner_instance_id, port_b.connector_def.connector_id
+		cable_actor.cable_data.id,
+		port_a.container_id, port_a.port_id,
+		port_b.container_id, port_b.port_id,
+		false,
+		cable_actor.cable_data.length_m
 	)
-	var cmd := BuildCommands.ConnectCableCommand.new(root_model, conn)
+	var cmd := BuildCommands.ConnectGraphCableCommand.new(connection_graph, edge, cable_actor.cable_data, dist)
 	var res := history.execute_command(cmd)
 	if res.ok:
 		_cancel_cable_routing()
-		if carried_actor == cable_actor:
-			carried_actor = null
+		if carried_cable == cable_actor:
+			carried_cable = null
 		cable_actor.queue_free()
-		_sync_cables_from_model()
+		_sync_cables_from_graph()
 		ism.transition_to(InteractionStateMachine.State.INSPECTING if ism.is_inspecting() else InteractionStateMachine.State.IDLE)
 		_update_held_hud()
 		GameEvents.sfx_requested.emit(&"cable_plug_in", port_b.global_position, true, 1.0)
 		trigger_camera_kick(0.6, -1.0)
-		if root_model.cables.size() >= 2:
+		if connection_graph.edges.size() >= 2:
 			_checklist_flags[2] = true
 			_sync_checklist()
 	return res
 
 
-func _unplug_port_into_hand(port: VSCablePort) -> void:
-	if port == null or not (port.connected_cable is VSCableVisual):
+func _unplug_port_into_hand(port: CLPortNode) -> void:
+	if port == null or not (port.connected_visual is CLCableVisual) or connection_graph == null:
 		return
-	var cab := port.connected_cable as VSCableVisual
-	var pid := cab.part_id
-	var cab_id := cab.cable_id
-	var cmd := BuildCommands.DisconnectCableCommand.new(root_model, cab_id)
+	var vis := port.connected_visual as CLCableVisual
+	if vis.edge == null:
+		return
+	var cdata := vis.cable_data
+	var cab_id := vis.edge.cable_id
+	var cmd := BuildCommands.DisconnectGraphCableCommand.new(connection_graph, cab_id)
 	var res := history.execute_command(cmd)
 	if res.ok:
-		var new_model := ContainerModel.create(pid)
-		var new_actor := VSPartActor.new()
-		new_actor.setup(new_model, feel, true)
-		if world_node != null:
+		if cdata != null and world_node != null:
+			var new_actor := CLCableActor.new()
+			new_actor.setup(cdata)
 			world_node.add_child(new_actor)
-		register_actor(new_actor)
-		_dropped_cable_actors[cab_id] = new_actor
-		_sync_cables_from_model()
-		_pick_up_loose_actor(new_actor)
+			_dropped_cable_actors[cab_id] = new_actor
+			_sync_cables_from_graph()
+			_pick_up_loose_cable(new_actor)
+		else:
+			_sync_cables_from_graph()
 		GameEvents.sfx_requested.emit(&"cable_unplug", port.global_position, true, 1.0)
 
 
@@ -1345,65 +1500,71 @@ func _sync_visuals_from_models() -> void:
 					if carried_actor == child_act:
 						carried_actor = null
 					act.attach_child_actor(sid, child_act, false)
-	_sync_cables_from_model()
-	if carried_actor == null and moving_actor == null and ism.current_state == InteractionStateMachine.State.CARRYING:
+	_sync_cables_from_graph()
+	if carried_actor == null and carried_cable == null and moving_actor == null and ism.current_state == InteractionStateMachine.State.CARRYING:
 		ism.transition_to(InteractionStateMachine.State.INSPECTING if ism.is_inspecting() else InteractionStateMachine.State.IDLE)
 	_refresh_inspect_bench_strip()
 	_sync_inspect_hud_controls()
 	_update_held_hud()
 
 
-func _sync_cables_from_model() -> void:
-	if root_model == null:
+func _sync_cables_from_graph() -> void:
+	if connection_graph == null:
 		return
 	var active_ids := {}
-	for c in root_model.cables:
-		active_ids[c.cable_id] = true
+	for e in connection_graph.edges:
+		active_ids[e.cable_id] = true
 		# If a dropped loose cable actor was spawned for this cable_id, clean it up on Undo/reconnect
-		if _dropped_cable_actors.has(c.cable_id):
-			var drop_act := _dropped_cable_actors[c.cable_id] as VSPartActor
-			_dropped_cable_actors.erase(c.cable_id)
+		if _dropped_cable_actors.has(e.cable_id):
+			var drop_act := _dropped_cable_actors[e.cable_id] as CLCableActor
+			_dropped_cable_actors.erase(e.cable_id)
 			if drop_act != null and is_instance_valid(drop_act):
-				if carried_actor == drop_act:
-					carried_actor = null
-				_actor_registry.erase(drop_act.model.instance_id)
+				if carried_cable == drop_act:
+					carried_cable = null
 				drop_act.queue_free()
-		if not _cable_visuals.has(c.cable_id):
-			var pa := _port_registry.get("%s:%s" % [c.from_container_id, c.from_connector_id]) as VSCablePort
-			var pb := _port_registry.get("%s:%s" % [c.to_container_id, c.to_connector_id]) as VSCablePort
-			if pa != null and pb != null:
-				var pd := PartRegistry.get_part(c.part_id)
-				var vis := VSCableVisual.new()
-				vis.configure(c.part_id, pd.cable_max_length_m if pd != null else 2.6)
+		if not _cable_visuals.has(e.cable_id):
+			var pa := _port_registry.get(e.from_key()) as CLPortNode
+			var pb := _port_registry.get(e.to_key()) as CLPortNode
+			var cdata := PartRegistry.get_cable_data(e.cable_data_id)
+			if pa != null and pb != null and cdata != null:
+				var vis := CLCableVisual.new()
+				vis.configure(cdata, feel)
 				if world_node != null:
 					world_node.add_child(vis)
-				vis.attach_ports(pa, pb, c.cable_id)
-				_cable_visuals[c.cable_id] = vis
+				vis.attach_ports(pa, pb, e)
+				_cable_visuals[e.cable_id] = vis
 
 	var to_remove: Array[String] = []
 	for cid_v in _cable_visuals.keys():
 		if not active_ids.has(str(cid_v)):
 			to_remove.append(str(cid_v))
 	for cid in to_remove:
-		var vis := _cable_visuals[cid] as VSCableVisual
+		var vis := _cable_visuals[cid] as CLCableVisual
 		_cable_visuals.erase(cid)
 		if vis != null and is_instance_valid(vis):
 			var drop_pos := Vector3(0.0, 0.02, -1.2)
-			if vis.port_a != null and not vis.port_a.is_root_source:
+			if vis.port_a != null and not vis.port_a.is_root_source():
 				drop_pos = vis.port_a.global_position
 			elif vis.port_b != null:
 				drop_pos = vis.port_b.global_position
 			drop_pos.y = maxf(0.02, drop_pos.y - 0.18)
-			var pid := vis.part_id
-			vis.detach_ports()
-			if not _dropped_cable_actors.has(cid) and world_node != null:
-				var drop_m := ContainerModel.create(pid)
-				drop_m.world_position = drop_pos
-				var drop_act := VSPartActor.new()
-				drop_act.setup(drop_m, feel, true)
+			var cdata := vis.cable_data
+			vis.detach_and_free()
+			if not _dropped_cable_actors.has(cid) and world_node != null and cdata != null:
+				var drop_act := CLCableActor.new()
+				drop_act.setup(cdata, "drop_" + cid)
+				drop_act.position = drop_pos
 				world_node.add_child(drop_act)
-				register_actor(drop_act)
 				_dropped_cable_actors[cid] = drop_act
+
+	for pn_v in _port_registry.values():
+		var pn := pn_v as CLPortNode
+		if pn != null and is_instance_valid(pn):
+			pn.sync_from_graph()
+	for act_v in _actor_registry.values():
+		var act := act_v as VSPartActor
+		if act != null and is_instance_valid(act):
+			act.refresh_downstream_power()
 
 
 func _on_hud_select_bench_part(act: VSPartActor) -> void:
@@ -1442,8 +1603,10 @@ func _update_held_hud() -> void:
 		return
 	if moving_actor != null:
 		hud.set_held_text("Moving: %s  |  [LMB] Place  [R] Rotate  [RMB] Cancel" % moving_actor.part_data.display_name)
-	elif routing_start_port != null:
-		hud.set_held_text("Routing %s from %s  |  [RMB / Esc] Return to hand" % [carried_actor.part_data.display_name, routing_start_port.connector_def.display_name])
+	elif routing_start_port != null and carried_cable != null and carried_cable.cable_data != null:
+		hud.set_held_text("Routing %s from %s  |  [RMB / Esc] Return to hand" % [carried_cable.cable_data.display_name, routing_start_port.port_data.display_name])
+	elif carried_cable != null and carried_cable.cable_data != null:
+		hud.set_held_text("Carrying: %s (%.2fm)  |  [LMB] Plug / Place  [R] Rotate  [Ctrl+Z] Undo" % [carried_cable.cable_data.display_name, carried_cable.cable_data.length_m])
 	elif carried_actor != null:
 		hud.set_held_text("Carrying: %s  |  [LMB] Place / Install  [R] Rotate  [Ctrl+Z] Undo" % carried_actor.part_data.display_name)
 	else:

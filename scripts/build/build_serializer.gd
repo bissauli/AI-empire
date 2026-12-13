@@ -140,3 +140,42 @@ static func load_graph_from_file(path: String, target_graph: ConnectionGraph) ->
 		return false
 	deserialize_connection_graph(parsed as Dictionary, target_graph)
 	return true
+
+
+static func serialize_build_state(model: ContainerModel, graph: ConnectionGraph = null) -> Dictionary:
+	var d := serialize_container(model)
+	if graph != null:
+		d["connection_graph"] = serialize_connection_graph(graph)
+	return d
+
+
+static func save_build_to_file(model: ContainerModel, graph: ConnectionGraph, path: String) -> Error:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return FileAccess.get_open_error()
+	f.store_string(JSON.stringify(serialize_build_state(model, graph), "\t"))
+	f.close()
+	return OK
+
+
+static func load_build_dict_from_file(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {}
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (parsed is Dictionary):
+		return {}
+	return parsed as Dictionary
+
+
+static func load_build_from_file(path: String, target_graph: ConnectionGraph) -> ContainerModel:
+	var d := load_build_dict_from_file(path)
+	if d.is_empty():
+		return null
+	var model := deserialize_container(d)
+	if target_graph != null and d.has("connection_graph") and d["connection_graph"] is Dictionary:
+		deserialize_connection_graph(d["connection_graph"] as Dictionary, target_graph)
+	return model

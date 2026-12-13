@@ -5,8 +5,10 @@ var container_id: String = ""
 var port_id: String = ""
 var port_data: PortData = null
 var graph: ConnectionGraph = null
+var owner_actor: Node3D = null
 var connected_visual: Node3D = null
 
+var _col_shape: CollisionShape3D = null
 var _plug_tip: Marker3D = null
 var _link_led_mesh: MeshInstance3D = null
 var _act_led_mesh: MeshInstance3D = null
@@ -54,11 +56,11 @@ func _process(delta: float) -> void:
 
 
 func _build_visuals() -> void:
-	var col := CollisionShape3D.new()
+	_col_shape = CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Vector3(0.068, 0.068, 0.072)
-	col.shape = box
-	add_child(col)
+	_col_shape.shape = box
+	add_child(_col_shape)
 
 	var accent := port_data.accent_color if port_data != null else Color(0.95, 0.62, 0.12)
 	var fam := port_data.family if port_data != null else PortData.Family.POWER_AC
@@ -156,6 +158,30 @@ func set_beacon_mode(mode: String) -> void:
 
 func is_occupied() -> bool:
 	return graph != null and graph.is_port_occupied(container_id, port_id)
+
+
+func is_energized() -> bool:
+	if graph != null:
+		var pn := graph.get_port(container_id, port_id)
+		return pn != null and pn.is_energized
+	return port_data != null and port_data.is_root_source
+
+
+func is_root_source() -> bool:
+	return port_data != null and port_data.is_root_source
+
+
+func set_collider_enabled(enabled: bool) -> void:
+	if _col_shape != null:
+		_col_shape.disabled = not enabled
+
+
+func bind_graph(p_graph: ConnectionGraph) -> void:
+	graph = p_graph
+	if graph != null and not container_id.is_empty() and not port_id.is_empty():
+		if graph.get_port(container_id, port_id) == null:
+			graph.register_port(container_id, port_id, port_data)
+	sync_from_graph()
 
 
 func get_plug_global_position() -> Vector3:

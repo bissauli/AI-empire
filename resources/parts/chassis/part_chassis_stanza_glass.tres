@@ -1,9 +1,10 @@
-[gd_resource type="Resource" script_class="PartData" load_steps=11 format=3]
+[gd_resource type="Resource" script_class="PartData" load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/build/part_data.gd" id="1_part"]
 [ext_resource type="Script" path="res://scripts/build/slot_def.gd" id="2_slot"]
 [ext_resource type="Script" path="res://scripts/build/connector_def.gd" id="3_conn"]
 [ext_resource type="Script" path="res://scripts/build/part_sound_profile.gd" id="4_sfx"]
+[ext_resource type="Resource" path="res://resources/cables_v2/ports/port_iec_c14_inlet.tres" id="5_c14"]
 
 [sub_resource type="Resource" id="SubResource_gpu_0"]
 script = ExtResource("2_slot")
@@ -69,6 +70,7 @@ required_for_boot = true
 max_watts = 1200.0
 local_position = Vector3(0.0, 0.07, -0.23)
 local_rotation_deg = Vector3(0, 180, 0)
+port_data = ExtResource("5_c14")
 socket_empty_name = "PORT_PWR_IN"
 
 [sub_resource type="Resource" id="SubResource_sfx"]

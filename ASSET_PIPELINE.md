@@ -47,7 +47,7 @@ Godot's `PartImportPostProcessor` and `PartAssetLoader` automatically read node 
 | Prefix / Suffix | Blender Object Type | What Godot Does Automatically |
 | :--- | :--- | :--- |
 | `SOCK_<slot_id>` | **Empty** (Plain Axes / Arrows) | Snap transform for `BuildSlot` (matches `SlotDef.socket_empty_name`, e.g. `SOCK_GPU_0`). |
-| `PORT_<connector_id>` | **Empty** | Cable plug position & facing for `VSCablePort` (matches `ConnectorDef.socket_empty_name`, e.g. `PORT_PWR_IN`). |
+| `PORT_<connector_id>` | **Empty** | Cable plug position & facing for `CLPortNode` (matches `ConnectorDef.socket_empty_name`, e.g. `PORT_PWR_IN`). |
 | `SCREW_<id>` | **Empty** | Fastener anchor point (used for Phase 5 screw animations). |
 | `PANEL_<id>` | **Mesh / Empty** | Removable access lid or side panel (`_access_panel_node`). |
 | `LED_POWER` / `LED_<id>` | **Mesh** (emissive material) | Status indicator controlled by power state. **Never export real Blender lights!** |

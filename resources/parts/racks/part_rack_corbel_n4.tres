@@ -1,8 +1,10 @@
-[gd_resource type="Resource" script_class="PartData" load_steps=7 format=3]
+[gd_resource type="Resource" script_class="PartData" load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://scripts/build/part_data.gd" id="1_part"]
 [ext_resource type="Script" path="res://scripts/build/connector_def.gd" id="2_conn"]
 [ext_resource type="Script" path="res://scripts/build/part_sound_profile.gd" id="3_sfx"]
+[ext_resource type="Resource" path="res://resources/cables_v2/ports/port_iec_c14_inlet.tres" id="4_c14"]
+[ext_resource type="Resource" path="res://resources/cables_v2/ports/port_iec_c13_outlet.tres" id="5_c13"]
 
 [sub_resource type="Resource" id="SubResource_pdu_in"]
 script = ExtResource("2_conn")
@@ -16,6 +18,7 @@ required_for_boot = true
 max_watts = 6000.0
 local_position = Vector3(0.26, 0.18, -0.44)
 local_rotation_deg = Vector3(0, 180, 0)
+port_data = ExtResource("4_c14")
 socket_empty_name = "PORT_PWR_IN"
 
 [sub_resource type="Resource" id="SubResource_pdu_out_0"]
@@ -30,6 +33,7 @@ required_for_boot = false
 max_watts = 2400.0
 local_position = Vector3(0.26, 0.60, -0.40)
 local_rotation_deg = Vector3(0, 180, 0)
+port_data = ExtResource("5_c13")
 socket_empty_name = "PORT_PWR_OUT_0"
 
 [sub_resource type="Resource" id="SubResource_sfx"]

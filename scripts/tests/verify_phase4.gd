@@ -169,7 +169,7 @@ func _run() -> void:
 
 	_assert(actor._parsed_asset != null and actor._parsed_asset.used_glb, "VSPartActor loaded scene visual via PartAssetLoader")
 	_assert(actor.slots.has("gpu_0") and (actor.slots["gpu_0"] as BuildSlot).position.is_equal_approx(Vector3(-0.07, 0.09, 0.02)), "Slot gpu_0 transform came directly from SOCK_GPU_0 Empty")
-	_assert(actor.ports.has("psu_ac_in") and (actor.ports["psu_ac_in"] as VSCablePort).position.is_equal_approx(Vector3(0.15, 0.05, -0.34)), "Port psu_ac_in transform came directly from PORT_PWR_IN Empty")
+	_assert(actor.ports.has("psu_ac_in") and (actor.ports["psu_ac_in"] as CLPortNode).position.is_equal_approx(Vector3(0.15, 0.05, -0.34)), "Port psu_ac_in transform came directly from PORT_PWR_IN Empty")
 	_assert(actor._access_panel_node != null and actor._power_led_node != null, "VSPartActor auto-wired PANEL_LID and LED_POWER")
 	_assert(actor.body != null and actor.body.get_child_count() == 1, "VSPartActor attached custom COL_ hull collider")
 

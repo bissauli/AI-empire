@@ -5,17 +5,18 @@ const SAVE_PATH: String = "user://vertical_slice_save.json"
 
 var feel: FeelConfig = null
 var build_root: ContainerModel = null
+var connection_graph: ConnectionGraph = ConnectionGraph.new()
 var controller: VSBuildController = null
 var hud: VSHUD = null
 var debug_overlay: VSDebugOverlay = null
 var vfx_director: VSVFXDirector = null
 var world_env: WorldEnvironment = null
 
-var wall_ports: Array[VSCablePort] = []
+var wall_ports: Array[CLPortNode] = []
 var rack_actor: VSPartActor = null
 var server_actor: VSPartActor = null
 var gpu_actor: VSPartActor = null
-var cable_actors: Array[VSPartActor] = []
+var cable_actors: Array[CLCableActor] = []
 var showcase_actors: Array[VSPartActor] = []
 
 var _recovery_pos: Vector3 = Vector3(1.1, 0.85, -1.5)
@@ -43,7 +44,7 @@ func _ready() -> void:
 
 	_spawn_vertical_slice_hardware()
 	build_root = rack_actor.model
-	controller.setup(self, build_root, hud, feel)
+	controller.setup(self, build_root, hud, feel, connection_graph)
 	_register_all_actors()
 
 	debug_overlay = VSDebugOverlay.new()
@@ -79,7 +80,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _register_all_actors() -> void:
 	for i in range(wall_ports.size()):
-		controller.register_root_port("wall_pillar", "wall_ac_%d" % i, wall_ports[i])
+		var wp := wall_ports[i]
+		if wp != null:
+			wp.bind_graph(connection_graph)
+			controller.register_root_port("wall_pillar", "wall_ac_%d" % i, wp)
 	for act_v in get_tree().get_nodes_in_group("vs_part_actors"):
 		if act_v is VSPartActor:
 			controller.register_actor(act_v as VSPartActor)
@@ -88,7 +92,7 @@ func _register_all_actors() -> void:
 func save_rack() -> Error:
 	if rack_actor == null or rack_actor.model == null:
 		return ERR_UNAVAILABLE
-	var err := BuildSerializer.save_to_file(rack_actor.model, SAVE_PATH)
+	var err := BuildSerializer.save_build_to_file(rack_actor.model, connection_graph, SAVE_PATH)
 	if err == OK:
 		GameEvents.notification_pushed.emit("Saved rack layout!", "success")
 	else:
@@ -97,7 +101,8 @@ func save_rack() -> Error:
 
 
 func load_rack() -> bool:
-	var reloaded := BuildSerializer.load_from_file(SAVE_PATH)
+	var parsed := BuildSerializer.load_build_dict_from_file(SAVE_PATH)
+	var reloaded := BuildSerializer.deserialize_container(parsed)
 	if reloaded == null:
 		GameEvents.notification_pushed.emit("No saved rack found yet (press F5 to save first).", "warning")
 		return false
@@ -105,7 +110,7 @@ func load_rack() -> bool:
 	_clear_spawned_actors()
 	rack_actor = _spawn_actor_from_model(reloaded, true)
 	build_root = rack_actor.model
-	controller.setup(self, build_root, hud, feel)
+	controller.setup(self, build_root, hud, feel, connection_graph)
 	_register_all_actors()
 
 	# Spawn any loose bench parts not already inside the reloaded rack
@@ -119,13 +124,25 @@ func load_rack() -> bool:
 	else:
 		gpu_actor = controller._actor_registry.get("vs_gpu_1") as VSPartActor
 
-	if reloaded.cables.size() < 2:
-		for i in range(2 - reloaded.cables.size()):
-			cable_actors.append(_spawn_actor("cable_power_std", "vs_cable_%d" % (i + 1), Vector3(1.85, 0.80, -1.68 + float(i) * 0.36), Vector3.ZERO))
+	if parsed.has("connection_graph") and parsed["connection_graph"] is Dictionary:
+		BuildSerializer.deserialize_connection_graph(parsed["connection_graph"] as Dictionary, connection_graph)
+
+	var starter_cables := [
+		["cable_wall_nema_c13_2_0m", "vs_cable_1", Vector3(1.85, 0.80, -1.68)],
+		["cable_iec_c13_c14_1_5m", "vs_cable_2", Vector3(1.85, 0.80, -1.32)]
+	]
+	var connected_count := connection_graph.edges.size()
+	for i in range(maxi(0, starter_cables.size() - connected_count)):
+		var entry: Array = starter_cables[i]
+		cable_actors.append(_spawn_loose_cable(str(entry[0]), str(entry[1]), entry[2] as Vector3))
 
 	_spawn_showcase_hardware(reloaded)
 
-	controller._sync_cables_from_model()
+	controller._sync_cables_from_graph()
+	for act_v in controller._actor_registry.values():
+		var act := act_v as VSPartActor
+		if act != null and is_instance_valid(act):
+			act.sync_power_visual()
 	if debug_overlay != null:
 		debug_overlay.set_rack_actor(rack_actor)
 	GameEvents.notification_pushed.emit("Loaded saved rack layout!", "success")
@@ -136,7 +153,7 @@ func reset_room() -> void:
 	_clear_spawned_actors()
 	_spawn_vertical_slice_hardware()
 	build_root = rack_actor.model
-	controller.setup(self, build_root, hud, feel)
+	controller.setup(self, build_root, hud, feel, connection_graph)
 	_register_all_actors()
 	if debug_overlay != null:
 		debug_overlay.set_rack_actor(rack_actor)
@@ -146,11 +163,21 @@ func reset_room() -> void:
 func _clear_spawned_actors() -> void:
 	if controller != null:
 		controller.clear_transient_state()
+	connection_graph = ConnectionGraph.new()
+	for i in range(wall_ports.size()):
+		var wp := wall_ports[i]
+		if wp != null:
+			wp.bind_graph(connection_graph)
 	for act_v in get_tree().get_nodes_in_group("vs_part_actors"):
 		var act := act_v as VSPartActor
 		if act != null and is_instance_valid(act):
 			act.remove_from_group("vs_part_actors")
 			act.queue_free()
+	for cab_v in get_tree().get_nodes_in_group("cl_cable_actors"):
+		var cab := cab_v as CLCableActor
+		if cab != null and is_instance_valid(cab):
+			cab.remove_from_group("cl_cable_actors")
+			cab.queue_free()
 	rack_actor = null
 	server_actor = null
 	gpu_actor = null
@@ -160,7 +187,7 @@ func _clear_spawned_actors() -> void:
 
 func _spawn_actor_from_model(m: ContainerModel, is_loose: bool) -> VSPartActor:
 	var act := VSPartActor.new()
-	act.setup(m, feel, is_loose)
+	act.setup(m, feel, is_loose, connection_graph)
 	add_child(act)
 	controller.register_actor(act)
 	for sid_v in m.installed_slots.keys():
@@ -183,6 +210,12 @@ func _process(_delta: float) -> void:
 			act.global_position = _recovery_pos
 			act.model.world_position = _recovery_pos
 			GameEvents.notification_pushed.emit("Recovered %s back to workbench." % act.part_data.display_name, "info")
+	for cab_v in get_tree().get_nodes_in_group("cl_cable_actors"):
+		var cab := cab_v as CLCableActor
+		if cab != null and cab.is_loose and cab != controller.carried_cable and cab.global_position.y < feel.world_min_y:
+			cab.global_position = _recovery_pos
+			var cname := cab.cable_data.display_name if cab.cable_data != null else "Cable"
+			GameEvents.notification_pushed.emit("Recovered %s back to workbench." % cname, "info")
 
 
 func _build_environment() -> void:
@@ -276,18 +309,15 @@ func _build_wall_power_pillar() -> void:
 		_hide_mesh_children(pillar_body)
 	_add_label("WALL POWER 240V", Vector3(-1.85, 1.48, -1.5), Color(0.95, 0.62, 0.15), 26)
 
+	var wall_pd := PartRegistry.get_port_data("port_wall_nema_5_15")
 	for i in range(2):
-		var cdef := ConnectorDef.new()
-		cdef.connector_id = "wall_ac_%d" % i
-		cdef.display_name = "Wall 240V Outlet %d" % (i + 1)
-		cdef.kind = ConnectorDef.Kind.POWER
-		cdef.role = ConnectorDef.Role.SOURCE
-		cdef.is_root_source = true
-		cdef.local_position = Vector3(-1.72, 0.82 + float(i) * 0.22, -1.5)
-		cdef.local_rotation_deg = Vector3(0.0, 90.0, 0.0)
-
-		var port := VSCablePort.new()
-		port.configure(cdef, self, "wall_pillar")
+		var port_id := "wall_ac_%d" % i
+		connection_graph.register_port("wall_pillar", port_id, wall_pd)
+		var port := CLPortNode.new()
+		port.configure("wall_pillar", port_id, wall_pd, connection_graph)
+		port.owner_actor = self
+		port.position = Vector3(-1.72, 0.82 + float(i) * 0.22, -1.5)
+		port.rotation_degrees = Vector3(0.0, 90.0, 0.0)
 		add_child(port)
 		wall_ports.append(port)
 
@@ -298,9 +328,20 @@ func _spawn_vertical_slice_hardware() -> void:
 	gpu_actor = _spawn_actor("gpu_varro_apex40", "vs_gpu_1", Vector3(1.38, 0.83, -1.5), Vector3.ZERO)
 
 	cable_actors.clear()
-	cable_actors.append(_spawn_actor("cable_power_std", "vs_cable_1", Vector3(1.85, 0.80, -1.68), Vector3.ZERO))
-	cable_actors.append(_spawn_actor("cable_power_std", "vs_cable_2", Vector3(1.85, 0.80, -1.32), Vector3.ZERO))
+	cable_actors.append(_spawn_loose_cable("cable_wall_nema_c13_2_0m", "vs_cable_1", Vector3(1.85, 0.80, -1.68)))
+	cable_actors.append(_spawn_loose_cable("cable_iec_c13_c14_1_5m", "vs_cable_2", Vector3(1.85, 0.80, -1.32)))
 	_spawn_showcase_hardware(null)
+
+
+func _spawn_loose_cable(cable_data_id: String, inst_id: String, pos: Vector3) -> CLCableActor:
+	var cdata := PartRegistry.get_cable_data(cable_data_id)
+	if cdata == null:
+		return null
+	var actor := CLCableActor.new()
+	actor.setup(cdata, inst_id)
+	actor.position = pos
+	add_child(actor)
+	return actor
 
 
 func _spawn_showcase_hardware(reloaded: ContainerModel) -> void:
@@ -330,7 +371,7 @@ func _spawn_actor(part_id: String, inst_id: String, pos: Vector3, rot_deg: Vecto
 	m.world_position = pos
 	m.world_rotation_deg = rot_deg
 	var act := VSPartActor.new()
-	act.setup(m, feel, true)
+	act.setup(m, feel, true, connection_graph)
 	add_child(act)
 	controller.register_actor(act)
 	return act

@@ -51,15 +51,15 @@ func _run() -> void:
 
 	# Aim from standing eye height at loose 4U Server, GPU, and Power Cable
 	var bench_items := [
-		{"actor": srv, "target_pos": srv.global_position + Vector3(0.0, 0.12, 0.0), "place_pos": srv.global_position, "name": "4U Server"},
-		{"actor": gpu, "target_pos": gpu.global_position, "place_pos": gpu.global_position, "name": "Apex 40 GPU"},
-		{"actor": cab0, "target_pos": cab0.global_position + Vector3(0.0, 0.03, 0.0), "place_pos": cab0.global_position, "name": "Power Cable"}
+		{"actor": srv, "target_pos": srv.global_position + Vector3(0.0, 0.12, 0.0), "place_pos": srv.global_position, "name": "4U Server", "is_cable": false},
+		{"actor": gpu, "target_pos": gpu.global_position, "place_pos": gpu.global_position, "name": "Apex 40 GPU", "is_cable": false},
+		{"actor": cab0, "target_pos": cab0.global_position + Vector3(0.0, 0.03, 0.0), "place_pos": cab0.global_position, "name": "Power Cable", "is_cable": true}
 	]
 	for item in bench_items:
-		var act := item["actor"] as VSPartActor
 		var tpos := item["target_pos"] as Vector3
 		var ppos := item["place_pos"] as Vector3
 		var iname := str(item["name"])
+		var is_cab := bool(item["is_cable"])
 		ctrl.global_position = Vector3(tpos.x, 0.0, tpos.z + 1.15)
 		ctrl.rotation = Vector3.ZERO
 		ctrl.head.rotation = Vector3.ZERO
@@ -68,9 +68,16 @@ func _run() -> void:
 		ctrl.raycast.force_raycast_update()
 		ctrl._update_room_targeting()
 		var hit_col := ctrl.raycast.get_collider()
-		_assert(hit_col == act.body, "Room raycast hits %s body (not lid/other)" % iname)
-		ctrl._room_primary_action()
-		_assert(ctrl.carried_actor == act, "LMB picked up %s into hand" % iname)
+		if is_cab:
+			var c_act := item["actor"] as CLCableActor
+			_assert(hit_col == c_act.body, "Room raycast hits %s body" % iname)
+			ctrl._room_primary_action()
+			_assert(ctrl.carried_cable == c_act, "LMB picked up %s into hand" % iname)
+		else:
+			var act := item["actor"] as VSPartActor
+			_assert(hit_col == act.body, "Room raycast hits %s body (not lid/other)" % iname)
+			ctrl._room_primary_action()
+			_assert(ctrl.carried_actor == act, "LMB picked up %s into hand" % iname)
 
 		# Aim down at workbench surface to place it back
 		ctrl.room_camera.look_at(ppos, Vector3.UP)
@@ -78,7 +85,12 @@ func _run() -> void:
 		ctrl.raycast.force_raycast_update()
 		ctrl._update_room_targeting()
 		ctrl._room_primary_action()
-		_assert(ctrl.carried_actor == null and act.is_loose, "LMB placed %s back onto workbench" % iname)
+		if is_cab:
+			var c_act := item["actor"] as CLCableActor
+			_assert(ctrl.carried_cable == null and c_act.is_loose, "LMB placed %s back onto workbench" % iname)
+		else:
+			var act := item["actor"] as VSPartActor
+			_assert(ctrl.carried_actor == null and act.is_loose, "LMB placed %s back onto workbench" % iname)
 
 	# 1. Enter Inspect on Rack, verify 4U server appears in Bench Parts strip, & mount into U9
 	ctrl.enter_inspect_actor(rack)
@@ -99,9 +111,9 @@ func _run() -> void:
 	_assert(gpu_ok.ok and srv.model.is_slot_occupied("gpu_0"), "Installed Apex 40 GPU into gpu_0")
 
 	# 3. Connect Wall -> Rack -> Server power cables
-	var rack_in := rack.ports.get("rack_ac_in") as VSCablePort
-	var rack_out := rack.ports.get("rack_pdu_out_0") as VSCablePort
-	var srv_in := srv.ports.get("psu_ac_in") as VSCablePort
+	var rack_in := rack.ports.get("rack_ac_in") as CLPortNode
+	var rack_out := rack.ports.get("rack_pdu_out_0") as CLPortNode
+	var srv_in := srv.ports.get("psu_ac_in") as CLPortNode
 	_assert(rack_in != null and rack_out != null and srv_in != null, "Rack & Server power ports exist")
 
 	var c1_res := ctrl.connect_ports_with_cable(vs.wall_ports[0], rack_in, vs.cable_actors[0])
@@ -116,10 +128,10 @@ func _run() -> void:
 	# 5. Wired container move drops recoverable loose cables + Undo cleans them up & restores real cables
 	_assert(rack.has_connected_cables() == true, "Rack reports has_connected_cables() == true")
 	ctrl.move_actor_to(rack, Vector3(-0.5, 0.0, -1.5), Vector3.ZERO)
-	_assert(vs.build_root.cables.is_empty(), "Moving wired rack disconnected cables")
+	_assert(vs.connection_graph.edges.is_empty(), "Moving wired rack disconnected cables")
 	_assert(ctrl._dropped_cable_actors.size() == 2, "Wired move dropped 2 recoverable loose coiled cables")
 	ctrl.undo_last()
-	_assert(vs.build_root.cables.size() == 2 and ctrl._dropped_cable_actors.is_empty(), "Undo move cleaned up dropped cables & restored 2 real cables")
+	_assert(vs.connection_graph.edges.size() == 2 and ctrl._dropped_cable_actors.is_empty(), "Undo move cleaned up dropped cables & restored 2 real cables")
 
 	# 6. Remove GPU & Undo
 	var rem_res := ctrl.remove_slot_to_hand(srv, "gpu_0")
@@ -142,12 +154,12 @@ func _run() -> void:
 	_assert(vs.save_rack() == OK, "Saved 3D rack layout via BuildSerializer")
 	vs.reset_room()
 	await get_tree().process_frame
-	_assert(vs.rack_actor.model.get_used_u_count() == 0 and vs.build_root.cables.is_empty(), "Reset room cleared rack & cables")
+	_assert(vs.rack_actor.model.get_used_u_count() == 0 and vs.connection_graph.edges.is_empty(), "Reset room cleared rack & cables")
 	_assert(vs.load_rack() == true, "Loaded saved 3D rack layout")
 	await get_tree().process_frame
 	_assert(vs.rack_actor.model.get_used_u_count() == 4, "Reloaded rack restored 4U occupancy")
 	_assert(vs.server_actor.model.panel_open and vs.server_actor.model.is_slot_occupied("gpu_0"), "Reloaded server restored open lid & GPU")
-	_assert(vs.build_root.cables.size() == 2 and vs.server_actor.is_container_energized(), "Reloaded rack restored 2 cables & energized server")
+	_assert(vs.connection_graph.edges.size() == 2 and vs.server_actor.is_container_energized(), "Reloaded rack restored 2 cables & energized server")
 	if FileAccess.file_exists(VerticalSliceScene.SAVE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(VerticalSliceScene.SAVE_PATH))
 

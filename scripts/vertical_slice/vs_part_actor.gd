@@ -4,6 +4,7 @@ extends Node3D
 var model: ContainerModel = null
 var part_data: PartData = null
 var feel: FeelConfig = null
+var connection_graph: ConnectionGraph = null
 
 var is_loose: bool = true
 var parent_actor: VSPartActor = null
@@ -17,7 +18,7 @@ var power_btn_picker: StaticBody3D = null
 var slots: Dictionary = {}        # slot_id (String) -> BuildSlot
 var slot_pickers: Dictionary = {} # slot_id (String) -> StaticBody3D (layer 8)
 var slot_beacons: Dictionary = {} # slot_id (String) -> MeshInstance3D
-var ports: Dictionary = {}        # connector_id (String) -> VSCablePort
+var ports: Dictionary = {}        # connector_id (String) -> CLPortNode
 var child_actors: Dictionary = {} # slot_id (String) -> VSPartActor
 
 var _access_panel_node: Node3D = null
@@ -40,10 +41,11 @@ func _ready() -> void:
 	add_to_group("vs_part_actors")
 
 
-func setup(p_model: ContainerModel, p_feel: FeelConfig, p_loose: bool = true) -> void:
+func setup(p_model: ContainerModel, p_feel: FeelConfig, p_loose: bool = true, p_graph: ConnectionGraph = null) -> void:
 	model = p_model
 	feel = p_feel
 	is_loose = p_loose
+	connection_graph = p_graph
 	part_data = model.get_part_data() if model != null else null
 	if part_data == null:
 		return
@@ -188,12 +190,30 @@ func _build_ports() -> void:
 	for cdef in part_data.connectors:
 		if cdef == null:
 			continue
-		var port := VSCablePort.new()
-		port.configure(cdef, self, model.instance_id)
+		var pdata := cdef.get_effective_port_data()
+		if connection_graph != null:
+			connection_graph.register_port(model.instance_id, cdef.connector_id, pdata)
+		var port := CLPortNode.new()
+		port.configure(model.instance_id, cdef.connector_id, pdata, connection_graph)
+		port.owner_actor = self
+		port.position = cdef.local_position
+		port.rotation_degrees = cdef.local_rotation_deg
 		if _parsed_asset != null and not cdef.socket_empty_name.is_empty() and _parsed_asset.ports.has(cdef.socket_empty_name):
 			port.transform = _parsed_asset.ports[cdef.socket_empty_name] as Transform3D
 		add_child(port)
 		ports[cdef.connector_id] = port
+
+
+func bind_connection_graph(p_graph: ConnectionGraph) -> void:
+	connection_graph = p_graph
+	for p_v in ports.values():
+		var p := p_v as CLPortNode
+		if p != null:
+			p.bind_graph(p_graph)
+	for child_v in child_actors.values():
+		var child := child_v as VSPartActor
+		if child != null:
+			child.bind_connection_graph(p_graph)
 
 
 func _build_panel_and_power_pickers() -> void:
@@ -434,11 +454,9 @@ func set_colliders_enabled(enabled: bool) -> void:
 		if is_instance_valid(col):
 			col.disabled = not enabled
 	for port_v in ports.values():
-		var port := port_v as VSCablePort
+		var port := port_v as CLPortNode
 		if port != null:
-			for c in port.get_children():
-				if c is CollisionShape3D:
-					(c as CollisionShape3D).disabled = not enabled
+			port.set_collider_enabled(enabled)
 	if power_btn_picker != null:
 		for c in power_btn_picker.get_children():
 			if c is CollisionShape3D:
@@ -473,55 +491,42 @@ func set_slot_beacons_for_part(carried_part: PartData, highlighted_slot_id: Stri
 			beacon.visible = false
 
 
-func is_port_energized(port: VSCablePort, visited: Array = []) -> bool:
-	if part_data != null and part_data.is_rack():
-		var ac_in := ports.get("rack_ac_in") as VSCablePort
-		if ac_in != null and ac_in != port:
-			return ac_in.is_energized(visited)
-	if port != null and port.connected_port != null:
-		return port.connected_port.is_energized(visited)
-	return false
-
-
 func is_container_energized() -> bool:
 	if part_data != null and part_data.is_rack():
-		var ac_in := ports.get("rack_ac_in") as VSCablePort
+		var ac_in := ports.get("rack_ac_in") as CLPortNode
 		return ac_in != null and ac_in.is_energized()
 	for p_v in ports.values():
-		var p := p_v as VSCablePort
-		if p != null and p.connector_def != null and p.connector_def.kind == ConnectorDef.Kind.POWER and p.connector_def.role == ConnectorDef.Role.SINK:
-			if p.is_energized():
+		var p := p_v as CLPortNode
+		if p != null and p.port_data != null:
+			var is_pwr := p.port_data.family == PortData.Family.POWER_AC or p.port_data.family == PortData.Family.POWER_DC_INTERNAL
+			if is_pwr and p.port_data.role == PortData.Role.SINK and p.is_energized():
 				return true
 	return false
 
 
 func on_cables_changed() -> void:
-	for p_v in ports.values():
-		var p := p_v as VSCablePort
-		if p != null:
-			p.refresh_led()
-			if p.connected_port != null and p.connected_port.owner_actor != null and p.connected_port.owner_actor != self:
-				var other := p.connected_port.owner_actor
-				if other.has_method("refresh_downstream_power"):
-					other.call("refresh_downstream_power")
 	refresh_downstream_power()
 
 
 func refresh_downstream_power() -> void:
 	for p_v in ports.values():
-		var p := p_v as VSCablePort
+		var p := p_v as CLPortNode
 		if p != null:
-			p.refresh_led()
+			p.sync_from_graph()
 	if model != null and model.is_powered and not is_container_energized():
 		model.set_powered(false)
 		sync_power_visual()
 		GameEvents.container_power_changed.emit(model.instance_id, false)
 		GameEvents.notification_pushed.emit("Power lost — %s shut down." % part_data.display_name, "warning")
+	for child_v in child_actors.values():
+		var child := child_v as VSPartActor
+		if child != null:
+			child.refresh_downstream_power()
 
 
 func has_connected_cables() -> bool:
 	for p_v in ports.values():
-		var p := p_v as VSCablePort
+		var p := p_v as CLPortNode
 		if p != null and p.is_occupied():
 			return true
 	for child_v in child_actors.values():
@@ -531,14 +536,21 @@ func has_connected_cables() -> bool:
 	return false
 
 
-func get_best_open_port(kind: ConnectorDef.Kind, prefer_role: int = -1) -> VSCablePort:
-	var fallback: VSCablePort = null
+func get_best_open_port_for_cable(cable_data: CableData, start_port: CLPortNode = null) -> CLPortNode:
+	if cable_data == null:
+		return null
 	for p_v in ports.values():
-		var p := p_v as VSCablePort
-		if p == null or p.connector_def == null or p.connector_def.kind != kind or p.is_occupied():
+		var p := p_v as CLPortNode
+		if p == null or p.port_data == null or p.is_occupied():
 			continue
-		if prefer_role >= 0 and p.connector_def.role == prefer_role:
-			return p
-		if fallback == null:
-			fallback = p
-	return fallback
+		if start_port != null and start_port.port_data != null:
+			var check := cable_data.can_bridge_ports(start_port.port_data, p.port_data, 0.0)
+			var res := check.get("result") as CompatibilityResult
+			if res != null and res.ok:
+				return p
+		else:
+			var match_a := cable_data.connector_a != null and cable_data.connector_a.mates_with_port(p.port_data).ok
+			var match_b := cable_data.connector_b != null and cable_data.connector_b.mates_with_port(p.port_data).ok
+			if match_a or match_b:
+				return p
+	return null

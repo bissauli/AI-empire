@@ -156,24 +156,37 @@ class DisconnectCableCommand extends BuildCommand:
 class MoveContainerCommand extends BuildCommand:
 	var container: ContainerModel
 	var cable_root: ContainerModel
+	var graph: ConnectionGraph = null
 	var new_position: Vector3
 	var new_rotation_deg: Vector3
 	var _prev_position: Vector3 = Vector3.ZERO
 	var _prev_rotation_deg: Vector3 = Vector3.ZERO
 	var _unplugged_cables: Array[CableConnectionData] = []
+	var _unplugged_graph_edges: Array[ConnectionGraph.CableEdge] = []
 
 	func _init(
 		p_container: ContainerModel,
 		p_new_pos: Vector3,
 		p_new_rot_deg: Vector3,
-		p_cable_root: ContainerModel = null
+		p_cable_root: ContainerModel = null,
+		p_graph: ConnectionGraph = null
 	) -> void:
 		container = p_container
 		cable_root = p_cable_root if p_cable_root != null else p_container
+		graph = p_graph
 		new_position = p_new_pos
 		new_rotation_deg = p_new_rot_deg
 		var pd := container.get_part_data() if container != null else null
 		label = "Move %s" % (pd.display_name if pd != null else "Container")
+
+	func _collect_subtree_ids(m: ContainerModel, out_ids: Dictionary) -> void:
+		if m == null:
+			return
+		out_ids[m.instance_id] = true
+		for child_v in m.installed_slots.values():
+			var child := child_v as ContainerModel
+			if child != null:
+				_collect_subtree_ids(child, out_ids)
 
 	func execute() -> CompatibilityResult:
 		if container == null:
@@ -181,6 +194,7 @@ class MoveContainerCommand extends BuildCommand:
 		_prev_position = container.world_position
 		_prev_rotation_deg = container.world_rotation_deg
 		_unplugged_cables.clear()
+		_unplugged_graph_edges.clear()
 
 		if cable_root != null:
 			var attached := cable_root.get_cables_for_container(container.instance_id)
@@ -190,6 +204,22 @@ class MoveContainerCommand extends BuildCommand:
 					_unplugged_cables.append(removed)
 					if GameEvents != null:
 						GameEvents.cable_disconnected.emit(removed.cable_id, removed.from_connector_id, removed.to_connector_id)
+
+		if graph != null:
+			var subtree_ids := {}
+			_collect_subtree_ids(container, subtree_ids)
+			var to_disconnect: Array[String] = []
+			for e in graph.edges:
+				var from_in := subtree_ids.has(e.from_container_id)
+				var to_in := subtree_ids.has(e.to_container_id)
+				if (from_in and not to_in) or (to_in and not from_in) or e.connects_container(container.instance_id):
+					to_disconnect.append(e.cable_id)
+			for cid in to_disconnect:
+				var rem_e := graph.disconnect_cable(cid)
+				if rem_e != null:
+					_unplugged_graph_edges.append(rem_e)
+					if GameEvents != null:
+						GameEvents.cable_disconnected.emit(rem_e.cable_id, rem_e.from_port_id, rem_e.to_port_id)
 
 		container.world_position = new_position
 		container.world_rotation_deg = new_rotation_deg
@@ -207,6 +237,11 @@ class MoveContainerCommand extends BuildCommand:
 				if cable_root.add_cable(c) and GameEvents != null:
 					GameEvents.cable_connected.emit(c.cable_id, c.from_connector_id, c.to_connector_id)
 		_unplugged_cables.clear()
+		if graph != null:
+			for e in _unplugged_graph_edges:
+				if graph.add_edge_unchecked(e) and GameEvents != null:
+					GameEvents.cable_connected.emit(e.cable_id, e.from_port_id, e.to_port_id)
+		_unplugged_graph_edges.clear()
 		if GameEvents != null:
 			GameEvents.part_placed.emit(container.part_id, container.instance_id, _prev_position)
 		return true
