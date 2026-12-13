@@ -4,6 +4,14 @@ All notable changes to the AI Empire build loop and architecture are documented 
 
 ## [Unreleased]
 
+### Phase 4 — Blender → Godot Asset Pipeline (`phase-4-asset-pipeline`)
+- Added [ASSET_PIPELINE.md](ASSET_PIPELINE.md) documenting units (`1m`), origin rules, `part_<category>_<name>_<variant>.glb` naming, Blender Empty prefixes (`SOCK_*`, `PORT_*`, `SCREW_*`, `PANEL_*`, `LED_*`, `FAN_*`, `COL_*`, `_LOD0..2`), glTF 2.0 export settings, WebGL 2 material/mesh budgets, and the import checklist.
+- Added `use_glb_visual` toggle to [PartData](scripts/build/part_data.gd) so `.tres` parts can opt into `.glb`/scene visuals while preserving grey-box fallback.
+- Added [PartImportPostProcessor](scripts/build/part_import_post_processor.gd) (`EditorScenePostImport`) to convert `COL_*` hulls into `CollisionShape3D`, assign `_LOD0`/`_LOD1`/`_LOD2` visibility ranges, and tag `SOCK_*`, `PORT_*`, `SCREW_*`, `PANEL_*`, `LED_POWER`, and `FAN_*` nodes automatically.
+- Added [PartAssetValidator](scripts/build/part_asset_validator.gd) to check scale, material/submesh budgets, `Light3D` bans, and required socket/port Empties.
+- Added [PartAssetLoader](scripts/build/part_asset_loader.gd) and wired [VSPartActor](scripts/vertical_slice/vs_part_actor.gd) to position slots/ports, attach custom `COL_*` colliders, and bind lids/LEDs/fans directly from Blender Empties.
+- Added headless verification suite [verify_phase4.tscn](scenes/verify_phase4.tscn) / [verify_phase4.gd](scripts/tests/verify_phase4.gd) (`TOTAL FAILURES: 0`).
+
 ### Web Migration — GL Compatibility (`main`)
 - Migrated project from Forward+ (`ai-empire`) to **GL Compatibility / WebGL 2** (`ai-empire-web`) for lightweight browser execution.
 - Removed Forward+-only settings (`d3d12`, `multi_bounce_occlusion`) in `project.godot` and enabled ETC2/ASTC VRAM compression.

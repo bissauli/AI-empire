@@ -27,6 +27,9 @@ Existing prototype scenes and gameplay layers ([scenes/main.tscn](scenes/main.ts
 - **Task 3.1 (Done):** Playable grey-box vertical slice (`scenes/vertical_slice.tscn`) with `VSGreyboxMesh`, `VSCablePort`, `VSCableVisual`, `VSPartActor`, `VSHUD`, `VSBuildController`, and headless `verify_vertical_slice.tscn`.
 - **Task 3.2 (Done — Ready for Playtest Approval):** Fixed loose 4U server pickup/bench strip, added realistic dropped cables on wired move + clean Undo, added Inspect Lid/Power buttons & smooth magnetic pull, added `F3` live feel-tuning panel (`VSDebugOverlay`), and wired `F5`/`F9` 3D Save/Load + `F1` Reset (audio deferred to Phase 5 per user request).
 
+### Phase 4 Task Breakdown
+- **Phase 4 (Done — Ready for Review):** Documented Blender → Godot pipeline in `ASSET_PIPELINE.md`; added `use_glb_visual` on `PartData`, `PartImportPostProcessor` (`EditorScenePostImport`), `PartAssetValidator`, `PartAssetLoader`, `VSPartActor` auto-wiring, and `verify_phase4.tscn` (`TOTAL FAILURES: 0`).
+
 ### Recursive `Container → Slot → Part` Model
 Desktop PC cases, 1U/4U server chassis, and 42U server racks share **one unified recursive architecture**:
 - **`PartData` (`Resource`, `.tres`):** Pure data definition — `id`, `display_name`, `category`, `size_u` / `slot_footprint`, `power_draw_w`, `power_capacity_w`, `heat_w`, `cooling_power`, `compatibility_tags`, `provided_slots` (for containers/motherboards/racks), `connectors` (power/network/internal ports), `scene_or_mesh`, `sound_profile`, `price`. **Adding a new part = adding a `.tres` (zero code).**

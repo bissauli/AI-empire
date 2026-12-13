@@ -27,6 +27,7 @@ var _snap_tween: Tween = null
 var _panel_tween: Tween = null
 var _shake_tween: Tween = null
 var _body_cols: Array[CollisionShape3D] = []
+var _parsed_asset: PartAssetLoader.ParsedAsset = null
 
 
 func _ready() -> void:
@@ -45,11 +46,12 @@ func setup(p_model: ContainerModel, p_feel: FeelConfig, p_loose: bool = true) ->
 	position = model.world_position
 	rotation_degrees = model.world_rotation_deg
 
-	visual_root = VSGreyboxMesh.build_part_visual(part_data)
+	_parsed_asset = PartAssetLoader.load_part_visual(part_data)
+	visual_root = _parsed_asset.root
 	add_child(visual_root)
 
-	_access_panel_node = visual_root.find_child("AccessPanel", true, false) as Node3D
-	_power_led_node = visual_root.find_child("PowerLED", true, false) as MeshInstance3D
+	_access_panel_node = _parsed_asset.panel_node if _parsed_asset.panel_node != null else visual_root.find_child("AccessPanel", true, false) as Node3D
+	_power_led_node = _parsed_asset.power_led if _parsed_asset.power_led != null else visual_root.find_child("PowerLED", true, false) as MeshInstance3D
 
 	_build_body_collider()
 	_build_slots()
@@ -83,13 +85,21 @@ func _build_body_collider() -> void:
 	body.set_meta("vs_actor", self)
 	add_child(body)
 
-	var col := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = part_data.bounds_size
-	col.shape = box
-	col.position = part_data.bounds_offset
-	body.add_child(col)
-	_body_cols.append(col)
+	if _parsed_asset != null and not _parsed_asset.collision_shapes.is_empty():
+		for entry in _parsed_asset.collision_shapes:
+			var col := CollisionShape3D.new()
+			col.shape = entry["shape"] as Shape3D
+			col.transform = entry["transform"] as Transform3D
+			body.add_child(col)
+			_body_cols.append(col)
+	else:
+		var col := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = part_data.bounds_size
+		col.shape = box
+		col.position = part_data.bounds_offset
+		body.add_child(col)
+		_body_cols.append(col)
 
 
 func _build_slots() -> void:
@@ -110,6 +120,8 @@ func _build_slots() -> void:
 		var slot_node := BuildSlot.new()
 		slot_node.name = "Slot_" + sid
 		slot_node.configure_from_def(sdef, model, feel)
+		if _parsed_asset != null and not sdef.socket_empty_name.is_empty() and _parsed_asset.sockets.has(sdef.socket_empty_name):
+			slot_node.transform = _parsed_asset.sockets[sdef.socket_empty_name] as Transform3D
 		add_child(slot_node)
 		slots[sid] = slot_node
 
@@ -162,6 +174,8 @@ func _build_ports() -> void:
 			continue
 		var port := VSCablePort.new()
 		port.configure(cdef, self, model.instance_id)
+		if _parsed_asset != null and not cdef.socket_empty_name.is_empty() and _parsed_asset.ports.has(cdef.socket_empty_name):
+			port.transform = _parsed_asset.ports[cdef.socket_empty_name] as Transform3D
 		add_child(port)
 		ports[cdef.connector_id] = port
 

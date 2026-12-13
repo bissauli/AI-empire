@@ -73,6 +73,8 @@ enum Category {
 @export_group("Visuals & Audio")
 @export var visual_scene: PackedScene = null
 @export_file("*.glb", "*.tscn", "*.scn") var visual_scene_path: String = ""
+## When true, VSPartActor instantiates visual_scene / visual_scene_path and reads SOCK_*, PORT_*, PANEL_*, LED_*, FAN_*, COL_* nodes automatically.
+@export var use_glb_visual: bool = false
 @export var base_color: Color = Color(0.22, 0.24, 0.28)
 @export var accent_color: Color = Color(0.25, 0.80, 1.0)
 @export var sound_profile: PartSoundProfile = null
