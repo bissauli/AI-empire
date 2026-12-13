@@ -1,0 +1,1283 @@
+class_name VSBuildController
+extends CharacterBody3D
+
+const WALK_SPEED := 4.4
+const SPRINT_SPEED := 7.0
+const GRAVITY := 14.0
+const RAY_LENGTH := 4.0
+
+var feel: FeelConfig = null
+var root_model: ContainerModel = null
+var world_node: Node3D = null
+var hud: VSHUD = null
+
+var ism: InteractionStateMachine = InteractionStateMachine.new()
+var history: CommandHistory = CommandHistory.new()
+
+var head: Node3D = null
+var room_camera: Camera3D = null
+var inspect_camera: Camera3D = null
+var raycast: RayCast3D = null
+var hold_point: Marker3D = null
+
+var carried_actor: VSPartActor = null
+var moving_actor: VSPartActor = null
+var routing_start_port: VSCablePort = null
+var routing_preview_cable: VSCableVisual = null
+
+var _hovered_actor: VSPartActor = null
+var _hovered_port: VSCablePort = null
+var _snapped_slot: BuildSlot = null
+var _snapped_slot_result: CompatibilityResult = null
+var _placement_ghost: Node3D = null
+var _placement_ghost_id: String = ""
+var _placement_yaw_deg: float = 0.0
+var _placement_valid: bool = false
+var _placement_reason: String = ""
+
+var _pitch: float = 0.0
+var _orbit_yaw: float = 0.0
+var _orbit_pitch: float = 0.25
+var _orbit_distance: float = 1.2
+var _orbit_pivot_y: float = 0.8
+var _orbit_dragging: bool = false
+var _rmb_press_pos: Vector2 = Vector2.ZERO
+var _rmb_press_ms: int = 0
+var _cam_blend_tween: Tween = null
+
+var _actor_registry: Dictionary = {} # instance_id (String) -> VSPartActor
+var _cable_visuals: Dictionary = {}  # cable_id (String) -> VSCableVisual
+var _port_registry: Dictionary = {}  # "instance_id:connector_id" -> VSCablePort
+var _next_cable_uid: int = 1
+var _checklist_flags: Array[bool] = [false, false, false, false, false]
+
+
+## Undoable command for placing a loose actor onto a world surface.
+class PlaceLooseActorCommand extends BuildCommand:
+	var controller: VSBuildController
+	var actor: VSPartActor
+	var target_pos: Vector3
+	var target_rot_deg: Vector3
+	var _prev_pos: Vector3 = Vector3.ZERO
+	var _prev_rot_deg: Vector3 = Vector3.ZERO
+
+	func _init(p_ctrl: VSBuildController, p_actor: VSPartActor, p_pos: Vector3, p_rot: Vector3) -> void:
+		controller = p_ctrl
+		actor = p_actor
+		target_pos = p_pos
+		target_rot_deg = p_rot
+		var pname := actor.part_data.display_name if actor != null and actor.part_data != null else "Part"
+		label = "Place %s" % pname
+
+	func execute() -> CompatibilityResult:
+		if controller == null or actor == null:
+			return CompatibilityResult.fail("Missing actor to place.")
+		_prev_pos = actor.model.world_position
+		_prev_rot_deg = actor.model.world_rotation_deg
+		controller._place_actor_on_surface_immediate(actor, target_pos, target_rot_deg)
+		return CompatibilityResult.success()
+
+	func undo() -> bool:
+		if controller == null or actor == null:
+			return false
+		controller._place_actor_on_surface_immediate(actor, _prev_pos, _prev_rot_deg)
+		return true
+
+
+func _ready() -> void:
+	BuildInput.ensure_default_actions()
+	if feel == null:
+		feel = ResourceLoader.load("res://resources/config/default_feel_config.tres") as FeelConfig
+	if feel == null:
+		feel = FeelConfig.new()
+	history.configure(feel)
+	_build_camera_rig()
+	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+
+func setup(p_world: Node3D, p_root_model: ContainerModel, p_hud: VSHUD, p_feel: FeelConfig = null) -> void:
+	world_node = p_world
+	root_model = p_root_model
+	hud = p_hud
+	if p_feel != null:
+		feel = p_feel
+		history.configure(feel)
+	if hud != null:
+		hud.bind_callbacks(
+			func(preset: String) -> void: set_inspect_view_preset(preset),
+			func() -> void: undo_last(),
+			func() -> void: redo_last(),
+			func() -> void: _handle_cancel(),
+			func(act: VSPartActor) -> void: _on_hud_select_bench_part(act)
+		)
+
+
+func register_actor(actor: VSPartActor) -> void:
+	if actor == null or actor.model == null:
+		return
+	_actor_registry[actor.model.instance_id] = actor
+	for cid_v in actor.ports.keys():
+		var port := actor.ports[cid_v] as VSCablePort
+		if port != null:
+			_port_registry["%s:%s" % [actor.model.instance_id, str(cid_v)]] = port
+
+
+func register_root_port(container_id: String, connector_id: String, port: VSCablePort) -> void:
+	if port != null:
+		_port_registry["%s:%s" % [container_id, connector_id]] = port
+
+
+func _build_camera_rig() -> void:
+	var col := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.34
+	cap.height = 1.72
+	col.shape = cap
+	col.position = Vector3(0.0, 0.86, 0.0)
+	add_child(col)
+
+	head = Node3D.new()
+	head.position = Vector3(0.0, 1.56, 0.0)
+	add_child(head)
+
+	room_camera = Camera3D.new()
+	room_camera.fov = feel.room_fov_deg
+	room_camera.near = 0.05
+	room_camera.current = true
+	head.add_child(room_camera)
+
+	raycast = RayCast3D.new()
+	raycast.target_position = Vector3(0.0, 0.0, -RAY_LENGTH)
+	raycast.enabled = true
+	raycast.collision_mask = 2 | 4 | 1 # 1=world, 2=actors, 4=ports
+	raycast.collide_with_areas = false
+	raycast.collide_with_bodies = true
+	raycast.add_exception(self)
+	room_camera.add_child(raycast)
+
+	hold_point = Marker3D.new()
+	hold_point.position = Vector3(0.32, -0.24, -0.82)
+	room_camera.add_child(hold_point)
+
+	inspect_camera = Camera3D.new()
+	inspect_camera.fov = feel.inspect_fov_deg
+	inspect_camera.near = 0.03
+	inspect_camera.current = false
+	add_child(inspect_camera)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"toggle_help") and hud != null:
+		hud.toggle_checklist()
+		get_viewport().set_input_as_handled()
+		return
+
+	if event.is_action_pressed(&"build_undo"):
+		undo_last()
+		get_viewport().set_input_as_handled()
+		return
+
+	if event.is_action_pressed(&"build_redo"):
+		redo_last()
+		get_viewport().set_input_as_handled()
+		return
+
+	if ism.is_inspecting():
+		_handle_inspect_input(event)
+	else:
+		_handle_room_input(event)
+
+
+func _handle_room_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+		var mm := event as InputEventMouseMotion
+		rotate_y(-mm.relative.x * feel.room_mouse_sensitivity)
+		_pitch = clampf(_pitch - mm.relative.y * feel.room_mouse_sensitivity, deg_to_rad(-82.0), deg_to_rad(82.0))
+		head.rotation.x = _pitch
+		return
+
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+		if (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			get_viewport().set_input_as_handled()
+			return
+
+	if event.is_action_pressed(&"build_primary"):
+		_room_primary_action()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"build_inspect"):
+		_try_enter_inspect_from_room()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"build_remove"):
+		_room_remove_or_pickup_container()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"build_rotate"):
+		_handle_rotate()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"build_cancel"):
+		_handle_cancel()
+		get_viewport().set_input_as_handled()
+
+
+func _handle_inspect_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"view_preset_1"):
+		set_inspect_view_preset("front")
+		get_viewport().set_input_as_handled()
+		return
+	elif event.is_action_pressed(&"view_preset_2"):
+		set_inspect_view_preset("interior")
+		get_viewport().set_input_as_handled()
+		return
+	elif event.is_action_pressed(&"view_preset_3"):
+		set_inspect_view_preset("rear")
+		get_viewport().set_input_as_handled()
+		return
+	elif event.is_action_pressed(&"view_preset_4"):
+		set_inspect_view_preset("top")
+		get_viewport().set_input_as_handled()
+		return
+
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT or mb.button_index == MOUSE_BUTTON_MIDDLE:
+			if mb.pressed:
+				_orbit_dragging = true
+				_rmb_press_pos = mb.position
+				_rmb_press_ms = Time.get_ticks_msec()
+			else:
+				var was_drag := _rmb_press_pos.distance_to(mb.position) > 5.0 or (Time.get_ticks_msec() - _rmb_press_ms) > 200
+				_orbit_dragging = false
+				if mb.button_index == MOUSE_BUTTON_RIGHT and not was_drag:
+					_handle_cancel()
+			get_viewport().set_input_as_handled()
+			return
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			_orbit_distance = clampf(_orbit_distance - 0.10, 0.35, 2.60)
+			get_viewport().set_input_as_handled()
+			return
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			_orbit_distance = clampf(_orbit_distance + 0.10, 0.35, 2.60)
+			get_viewport().set_input_as_handled()
+			return
+
+	if event is InputEventMouseMotion and _orbit_dragging:
+		var mm := event as InputEventMouseMotion
+		_orbit_yaw -= mm.relative.x * feel.inspect_orbit_sensitivity
+		_orbit_pitch = clampf(_orbit_pitch + mm.relative.y * feel.inspect_orbit_sensitivity, deg_to_rad(-25.0), deg_to_rad(75.0))
+		get_viewport().set_input_as_handled()
+		return
+
+	if event.is_action_pressed(&"build_primary"):
+		_inspect_primary_action()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"build_remove"):
+		_inspect_remove_shortcut()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"build_rotate"):
+		_handle_rotate()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"build_inspect"):
+		_inspect_focus_or_exit()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
+		_handle_cancel()
+		get_viewport().set_input_as_handled()
+
+
+func _physics_process(delta: float) -> void:
+	if ism.is_inspecting():
+		velocity = Vector3.ZERO
+		move_and_slide()
+		_update_inspect_mode(delta)
+	else:
+		_update_room_movement(delta)
+		_update_room_targeting()
+	_update_routing_preview()
+
+
+func _update_room_movement(delta: float) -> void:
+	if not is_on_floor():
+		velocity.y -= GRAVITY * delta
+	var input_dir := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	var forward := -global_transform.basis.z
+	var right := global_transform.basis.x
+	var move_dir := (right * input_dir.x - forward * input_dir.y).normalized()
+	var speed := SPRINT_SPEED if Input.is_action_pressed(&"sprint") else WALK_SPEED
+	if move_dir != Vector3.ZERO:
+		velocity.x = move_dir.x * speed
+		velocity.z = move_dir.z * speed
+	else:
+		velocity.x = lerpf(velocity.x, 0.0, 12.0 * delta)
+		velocity.z = lerpf(velocity.z, 0.0, 12.0 * delta)
+	move_and_slide()
+
+
+func _update_room_targeting() -> void:
+	var col: Object = raycast.get_collider() if raycast.is_colliding() else null
+	var hit_pos: Vector3 = raycast.get_collision_point() if raycast.is_colliding() else Vector3.ZERO
+	var hit_norm: Vector3 = raycast.get_collision_normal() if raycast.is_colliding() else Vector3.UP
+
+	var next_actor: VSPartActor = null
+	var next_port: VSCablePort = null
+	if col is VSCablePort:
+		next_port = col as VSCablePort
+	elif col != null and col.has_meta("vs_actor"):
+		next_actor = col.get_meta("vs_actor") as VSPartActor
+	elif col != null and col.has_meta("vs_panel_actor"):
+		next_actor = col.get_meta("vs_panel_actor") as VSPartActor
+	elif col != null and col.has_meta("vs_power_actor"):
+		next_actor = col.get_meta("vs_power_actor") as VSPartActor
+
+	if _hovered_actor != next_actor:
+		if _hovered_actor != null and is_instance_valid(_hovered_actor):
+			_hovered_actor.set_hovered(false)
+		_hovered_actor = next_actor
+		if _hovered_actor != null and carried_actor == null and moving_actor == null:
+			_hovered_actor.set_hovered(true)
+			GameEvents.sfx_requested.emit(&"hover_tick", _hovered_actor.global_position, false, 1.0)
+	_hovered_port = next_port
+
+	# Update placement ghost for carried item or moving container
+	var ghost_actor := moving_actor if moving_actor != null else carried_actor
+	if ghost_actor != null and routing_start_port == null and raycast.is_colliding() and hit_norm.y > 0.55 and next_port == null:
+		_update_surface_ghost(ghost_actor, hit_pos)
+	else:
+		_clear_placement_ghost()
+
+	# Update port beacons when holding a cable
+	_update_port_beacons(next_port, next_actor)
+
+	# Update HUD prompt & red disconnect warning
+	_update_room_hud_prompt(col, next_port, next_actor, hit_norm)
+
+
+func _update_surface_ghost(actor: VSPartActor, hit_pos: Vector3) -> void:
+	if actor == null or actor.part_data == null:
+		return
+	var pid := actor.part_data.id
+	if _placement_ghost == null or _placement_ghost_id != pid:
+		_clear_placement_ghost()
+		_placement_ghost_id = pid
+		_placement_ghost = VSGreyboxMesh.build_part_visual(actor.part_data)
+		if world_node != null:
+			world_node.add_child(_placement_ghost)
+
+	var placed_pos := hit_pos
+	if actor.part_data.category == PartData.Category.GPU:
+		placed_pos.y += actor.part_data.bounds_size.y * 0.5
+	_placement_ghost.global_position = placed_pos
+	_placement_ghost.rotation_degrees = Vector3(0.0, _placement_yaw_deg, 0.0)
+	_placement_ghost.visible = true
+
+	var check := _check_surface_clearance(actor, placed_pos)
+	_placement_valid = check.ok
+	_placement_reason = check.reason
+	VSGreyboxMesh.apply_ghost_material(
+		_placement_ghost,
+		Color(0.22, 0.96, 0.52) if _placement_valid else Color(0.98, 0.24, 0.24),
+		0.45
+	)
+
+
+func _check_surface_clearance(actor: VSPartActor, world_pos: Vector3) -> CompatibilityResult:
+	if not actor.part_data.placeable_on_surface:
+		return CompatibilityResult.fail("Cannot place this on a surface.")
+	var shape := BoxShape3D.new()
+	shape.size = actor.part_data.bounds_size * 0.88
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.transform = Transform3D(
+		Basis.from_euler(Vector3(0.0, deg_to_rad(_placement_yaw_deg), 0.0)),
+		world_pos + actor.part_data.bounds_offset + Vector3(0.0, 0.015, 0.0)
+	)
+	query.collision_mask = 2 # other actors
+	var hits := get_world_3d().direct_space_state.intersect_shape(query, 4)
+	for h in hits:
+		var collider: Object = h.get("collider")
+		if collider == actor.body or collider == actor.panel_picker or collider == actor.power_btn_picker:
+			continue
+		if collider != null and collider.has_meta("vs_actor"):
+			var other := collider.get_meta("vs_actor") as VSPartActor
+			if other != null and other != actor:
+				return CompatibilityResult.fail("Blocked by %s." % other.part_data.display_name)
+	return CompatibilityResult.success()
+
+
+func _update_port_beacons(hovered_port: VSCablePort, hovered_actor: VSPartActor) -> void:
+	var holding_cable := carried_actor != null and carried_actor.part_data != null and carried_actor.part_data.is_cable()
+	if not holding_cable:
+		for n in get_tree().get_nodes_in_group("vs_cable_ports"):
+			if n is VSCablePort:
+				(n as VSCablePort).set_beacon_mode("off")
+		return
+
+	var cpart := carried_actor.part_data
+	var resolved := hovered_port
+	if resolved == null and hovered_actor != null:
+		var prefer := ConnectorDef.Role.SOURCE if (routing_start_port != null and routing_start_port.connector_def.role == ConnectorDef.Role.SINK) else -1
+		resolved = hovered_actor.get_best_open_port(cpart.cable_kind, prefer)
+
+	for n in get_tree().get_nodes_in_group("vs_cable_ports"):
+		var p := n as VSCablePort
+		if p == null or p.connector_def == null:
+			continue
+		if routing_start_port == null:
+			if p.connector_def.kind == cpart.cable_kind and not p.is_occupied():
+				p.set_beacon_mode("targeted" if p == resolved else "available")
+			else:
+				p.set_beacon_mode("off")
+		else:
+			var dist := routing_start_port.get_plug_global_position().distance_to(p.get_plug_global_position())
+			var check := CompatibilityEngine.can_connect_cable(
+				cpart,
+				routing_start_port.connector_def, false, routing_start_port.owner_instance_id,
+				p.connector_def, p.is_occupied(), p.owner_instance_id,
+				dist
+			)
+			if check.ok:
+				p.set_beacon_mode("targeted" if p == resolved else "available")
+			elif dist > cpart.cable_max_length_m and p.connector_def.kind == cpart.cable_kind and not p.is_occupied() and p.owner_instance_id != routing_start_port.owner_instance_id:
+				p.set_beacon_mode("too_far")
+			else:
+				p.set_beacon_mode("off")
+
+
+func _update_room_hud_prompt(col: Object, port: VSCablePort, actor: VSPartActor, hit_norm: Vector3) -> void:
+	if hud == null:
+		return
+	var prompt := ""
+	var warn := ""
+
+	if moving_actor != null:
+		if raycast.is_colliding() and hit_norm.y > 0.55:
+			prompt = "[LMB] Place %s here  |  [R] Rotate  |  [RMB] Cancel" % moving_actor.part_data.display_name if _placement_valid else _placement_reason
+		else:
+			prompt = "Aim at floor or workbench to place %s  |  [RMB] Cancel" % moving_actor.part_data.display_name
+		hud.set_room_prompt(prompt, "")
+		return
+
+	if routing_start_port != null:
+		var target := port
+		if target == null and actor != null:
+			var prefer := ConnectorDef.Role.SOURCE if routing_start_port.connector_def.role == ConnectorDef.Role.SINK else -1
+			target = actor.get_best_open_port(carried_actor.part_data.cable_kind, prefer)
+		if target != null:
+			var d := routing_start_port.get_plug_global_position().distance_to(target.get_plug_global_position())
+			var check := CompatibilityEngine.can_connect_cable(
+				carried_actor.part_data,
+				routing_start_port.connector_def, false, routing_start_port.owner_instance_id,
+				target.connector_def, target.is_occupied(), target.owner_instance_id,
+				d
+			)
+			prompt = ("[LMB] Plug into %s (%.1fm / %.1fm)" % [target.connector_def.display_name, d, carried_actor.part_data.cable_max_length_m]) if check.ok else check.reason
+		else:
+			prompt = "Aim at a glowing power port [LMB]  |  [RMB / Esc] Return cable to hand"
+		hud.set_room_prompt(prompt, "")
+		return
+
+	if carried_actor != null:
+		if port != null and carried_actor.part_data.is_cable():
+			if port.is_occupied():
+				prompt = "%s occupied  |  [X] Unplug" % port.connector_def.display_name
+			else:
+				prompt = "[LMB] Start %s from %s" % [carried_actor.part_data.display_name, port.connector_def.display_name]
+		elif raycast.is_colliding() and hit_norm.y > 0.55 and _placement_ghost != null:
+			prompt = ("[LMB] Place %s here  |  [R] Rotate" % carried_actor.part_data.display_name) if _placement_valid else _placement_reason
+		hud.set_room_prompt(prompt, "")
+		return
+
+	# Empty hands
+	if col != null and col.has_meta("vs_power_actor"):
+		var pa := col.get_meta("vs_power_actor") as VSPartActor
+		if pa != null:
+			prompt = "[LMB] Power %s  |  [F] Inspect" % ("OFF" if pa.model.is_powered else "ON")
+	elif col != null and col.has_meta("vs_panel_actor"):
+		var pan := col.get_meta("vs_panel_actor") as VSPartActor
+		if pan != null:
+			prompt = "[LMB] Open Lid  |  [F] Inspect  |  [X] Move"
+			if pan.has_connected_cables():
+				warn = "Warning: Picking up now will disconnect plugged-in cables."
+	elif port != null:
+		if port.is_occupied():
+			prompt = "%s (Connected)  |  [X] Unplug Cable" % port.connector_def.display_name
+		else:
+			prompt = "%s (%s)" % [port.connector_def.display_name, "ENERGIZED" if port.is_energized() else "Unpowered"]
+	elif actor != null:
+		if actor.part_data.is_container:
+			prompt = "[F] Inspect / Build %s  |  [X] Pick Up & Move" % actor.part_data.display_name
+			if actor.has_connected_cables():
+				warn = "Warning: Picking up now will disconnect plugged-in cables."
+		else:
+			prompt = "[LMB] Pick up %s" % actor.part_data.display_name
+
+	hud.set_room_prompt(prompt, warn)
+
+
+func _room_primary_action() -> void:
+	var col: Object = raycast.get_collider() if raycast.is_colliding() else null
+	var hit_pos: Vector3 = raycast.get_collision_point() if raycast.is_colliding() else Vector3.ZERO
+	var hit_norm: Vector3 = raycast.get_collision_normal() if raycast.is_colliding() else Vector3.UP
+
+	# 1. Moving a container
+	if moving_actor != null:
+		if raycast.is_colliding() and hit_norm.y > 0.55 and _placement_valid:
+			move_actor_to(moving_actor, hit_pos, Vector3(0.0, _placement_yaw_deg, 0.0))
+			moving_actor = null
+			_clear_placement_ghost()
+			ism.transition_to(InteractionStateMachine.State.IDLE)
+			_update_held_hud()
+		else:
+			_emit_error(_placement_reason if not _placement_reason.is_empty() else "Aim at a clear floor or workbench surface.")
+		return
+
+	# 2. Cable routing finish
+	if routing_start_port != null and carried_actor != null:
+		var target := _hovered_port
+		if target == null and _hovered_actor != null:
+			var prefer := ConnectorDef.Role.SOURCE if routing_start_port.connector_def.role == ConnectorDef.Role.SINK else -1
+			target = _hovered_actor.get_best_open_port(carried_actor.part_data.cable_kind, prefer)
+		if target != null:
+			var res := connect_ports_with_cable(routing_start_port, target, carried_actor)
+			if not res.ok:
+				_emit_error(res.reason)
+			return
+
+	# 3. Cable routing start (only if directly aiming at a port or container port!)
+	if carried_actor != null and carried_actor.part_data.is_cable():
+		var start_p := _hovered_port
+		if start_p != null:
+			if start_p.is_occupied():
+				_emit_error("%s is already occupied." % start_p.connector_def.display_name)
+				return
+			_start_cable_routing(start_p)
+			return
+
+	# 4. Place ANY carried item (including cables!) on any valid horizontal surface
+	if carried_actor != null:
+		if raycast.is_colliding() and hit_norm.y > 0.55 and _placement_valid:
+			var placed_pos := hit_pos
+			if carried_actor.part_data.category == PartData.Category.GPU:
+				placed_pos.y += carried_actor.part_data.bounds_size.y * 0.5
+			var cmd := PlaceLooseActorCommand.new(self, carried_actor, placed_pos, Vector3(0.0, _placement_yaw_deg, 0.0))
+			history.execute_command(cmd)
+			carried_actor = null
+			_clear_placement_ghost()
+			ism.transition_to(InteractionStateMachine.State.IDLE)
+			_update_held_hud()
+			GameEvents.sfx_requested.emit(&"place_surface", placed_pos, true, 1.0)
+		else:
+			_emit_error(_placement_reason if not _placement_reason.is_empty() else "Aim at a clear floor or workbench surface.")
+		return
+
+	# 5. Empty hands interactions
+	if col != null and col.has_meta("vs_power_actor"):
+		var pa := col.get_meta("vs_power_actor") as VSPartActor
+		if pa != null:
+			_toggle_actor_power(pa)
+		return
+	if col != null and col.has_meta("vs_panel_actor"):
+		var pan := col.get_meta("vs_panel_actor") as VSPartActor
+		if pan != null:
+			_toggle_actor_panel(pan)
+		return
+	if _hovered_actor != null and _hovered_actor.is_loose and not _hovered_actor.part_data.is_container:
+		_pick_up_loose_actor(_hovered_actor)
+
+
+func _room_remove_or_pickup_container() -> void:
+	if carried_actor != null or moving_actor != null or routing_start_port != null:
+		return
+	if _hovered_port != null and _hovered_port.is_occupied():
+		_unplug_port_into_hand(_hovered_port)
+		return
+	if _hovered_actor != null and _hovered_actor.part_data.is_container:
+		moving_actor = _hovered_actor
+		_placement_yaw_deg = moving_actor.rotation_degrees.y
+		moving_actor.visible = false
+		moving_actor.set_colliders_enabled(false)
+		ism.transition_to(InteractionStateMachine.State.CARRYING, {"moving": moving_actor})
+		_update_held_hud()
+		GameEvents.sfx_requested.emit(&"pickup_heavy", moving_actor.global_position, true, 1.0)
+
+
+func _try_enter_inspect_from_room() -> void:
+	if moving_actor != null or routing_start_port != null:
+		return
+	if _hovered_actor != null and _hovered_actor.part_data.is_container:
+		enter_inspect_actor(_hovered_actor)
+
+
+func enter_inspect_actor(actor: VSPartActor) -> void:
+	if actor == null or actor.model == null:
+		return
+	var was_inspecting := ism.is_inspecting()
+	ism.enter_inspect(actor.model)
+	_orbit_dragging = false
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	if actor.part_data.is_rack():
+		_orbit_yaw = actor.global_rotation.y + 0.15
+		_orbit_pitch = 0.18
+		_orbit_distance = 1.65
+		_orbit_pivot_y = 0.85
+	else:
+		_orbit_yaw = actor.global_rotation.y + 0.35
+		_orbit_pitch = 0.45
+		_orbit_distance = 0.85
+		_orbit_pivot_y = actor.part_data.bounds_size.y * 0.5
+
+	if not was_inspecting:
+		inspect_camera.global_transform = room_camera.global_transform
+	room_camera.current = false
+	inspect_camera.current = true
+	_blend_inspect_camera(actor)
+
+	if hud != null:
+		hud.set_inspect_mode(true, actor.part_data.display_name)
+		_refresh_inspect_bench_strip()
+	_update_held_hud()
+
+
+func _blend_inspect_camera(actor: VSPartActor) -> void:
+	if actor == null or not is_inside_tree():
+		return
+	if _cam_blend_tween != null and _cam_blend_tween.is_valid():
+		_cam_blend_tween.kill()
+	var target_tf := _compute_inspect_camera_transform(actor)
+	_cam_blend_tween = create_tween()
+	_cam_blend_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	_cam_blend_tween.tween_property(inspect_camera, "global_transform", target_tf, feel.camera_blend_duration_s)
+
+
+func _compute_inspect_camera_transform(actor: VSPartActor) -> Transform3D:
+	var pivot := actor.global_position + Vector3(0.0, _orbit_pivot_y, 0.0)
+	var horiz := cos(_orbit_pitch) * _orbit_distance
+	var offset := Vector3(sin(_orbit_yaw) * horiz, sin(_orbit_pitch) * _orbit_distance, cos(_orbit_yaw) * horiz)
+	var pos := pivot + offset
+	var basis := Transform3D(Basis.IDENTITY, pos).looking_at(pivot, Vector3.UP).basis
+	return Transform3D(basis, pos)
+
+
+func set_inspect_view_preset(preset_name: String) -> void:
+	var active_model := ism.get_active_inspect_container()
+	var actor := _actor_registry.get(active_model.instance_id) as VSPartActor if active_model != null else null
+	if actor == null:
+		return
+	var yaw_base := actor.global_rotation.y
+	match preset_name:
+		"front":
+			_orbit_yaw = yaw_base
+			_orbit_pitch = 0.16
+		"interior":
+			_orbit_yaw = yaw_base + 0.35
+			_orbit_pitch = 0.48
+		"rear":
+			_orbit_yaw = yaw_base + PI
+			_orbit_pitch = 0.16
+		"top":
+			_orbit_yaw = yaw_base
+			_orbit_pitch = 1.15
+	_blend_inspect_camera(actor)
+
+
+func _update_inspect_mode(delta: float) -> void:
+	var active_model := ism.get_active_inspect_container()
+	var actor := _actor_registry.get(active_model.instance_id) as VSPartActor if active_model != null else null
+	if actor == null:
+		ism.force_reset_to_idle()
+		_exit_inspect_to_room()
+		return
+
+	# Tall rack vertical elevator pan with W/S
+	var pan_y := Input.get_axis(&"move_back", &"move_forward")
+	if absf(pan_y) > 0.01:
+		var max_h := actor.part_data.bounds_size.y if actor.part_data != null else 1.8
+		_orbit_pivot_y = clampf(_orbit_pivot_y + pan_y * delta * 1.1, 0.12, maxf(0.25, max_h - 0.12))
+
+	if _cam_blend_tween == null or not _cam_blend_tween.is_valid():
+		var target_tf := _compute_inspect_camera_transform(actor)
+		inspect_camera.global_transform = inspect_camera.global_transform.interpolate_with(target_tf, clampf(delta * 14.0, 0.0, 1.0))
+
+	_update_inspect_hover_and_snap(actor)
+
+
+func _update_inspect_hover_and_snap(actor: VSPartActor) -> void:
+	_snapped_slot = null
+	_snapped_slot_result = null
+	_hovered_port = null
+	_clear_placement_ghost()
+
+	var mouse_pos := get_viewport().get_mouse_position()
+	var origin := inspect_camera.project_ray_origin(mouse_pos)
+	var dir := inspect_camera.project_ray_normal(mouse_pos)
+	var space := get_world_3d().direct_space_state
+
+	# 1. If carrying a non-cable part: magnetic slot snapping
+	if carried_actor != null and not carried_actor.part_data.is_cable():
+		var q8 := PhysicsRayQueryParameters3D.create(origin, origin + dir * 4.5, 8)
+		var hit8 := space.intersect_ray(q8)
+		var best_slot: BuildSlot = null
+		if not hit8.is_empty() and hit8["collider"].has_meta("vs_slot_actor") and hit8["collider"].get_meta("vs_slot_actor") == actor:
+			var sid := str(hit8["collider"].get_meta("vs_slot_id"))
+			best_slot = actor.slots.get(sid) as BuildSlot
+		else:
+			# Screen-space magnetic pull fallback (FS-3.2)
+			var best_px := feel.inspect_snap_screen_px
+			for s_v in actor.slots.values():
+				var bs := s_v as BuildSlot
+				if bs == null or bs.is_occupied():
+					continue
+				var sp := inspect_camera.unproject_position(bs.get_snap_global_transform().origin)
+				var d_px := sp.distance_to(mouse_pos)
+				if d_px < best_px:
+					best_px = d_px
+					best_slot = bs
+
+		if best_slot != null:
+			_snapped_slot = best_slot
+			_snapped_slot_result = CompatibilityEngine.can_install_in_slot(actor.model, best_slot.slot_id, carried_actor.part_data)
+			actor.set_slot_beacons_for_part(carried_actor.part_data, best_slot.slot_id)
+			_show_slot_ghost(best_slot, carried_actor.part_data, _snapped_slot_result.ok)
+			if hud != null:
+				if _snapped_slot_result.ok:
+					hud.set_cursor_tooltip("[+] [LMB] Install %s into %s" % [carried_actor.part_data.display_name, best_slot.display_name], false)
+				else:
+					hud.set_cursor_tooltip("[!] " + _snapped_slot_result.reason, true)
+			return
+		else:
+			actor.set_slot_beacons_for_part(carried_actor.part_data, "")
+			if hud != null:
+				hud.set_cursor_tooltip("Aim at a highlighted slot on %s" % actor.part_data.display_name, false)
+			return
+
+	actor.set_slot_beacons_for_part(null, "")
+
+	# 2. Check cable ports (layer 4)
+	var q4 := PhysicsRayQueryParameters3D.create(origin, origin + dir * 4.5, 4)
+	var hit4 := space.intersect_ray(q4)
+	if not hit4.is_empty() and hit4["collider"] is VSCablePort:
+		_hovered_port = hit4["collider"] as VSCablePort
+		if hud != null:
+			if carried_actor != null and carried_actor.part_data.is_cable():
+				hud.set_cursor_tooltip("[LMB] %s %s" % ["Plug into" if routing_start_port != null else "Start cable at", _hovered_port.connector_def.display_name], false)
+			elif _hovered_port.is_occupied():
+				hud.set_cursor_tooltip("[LMB / X] Unplug %s" % _hovered_port.connector_def.display_name, false)
+			else:
+				hud.set_cursor_tooltip(_hovered_port.connector_def.display_name, false)
+		return
+
+	# 3. Check panel / power button / mounted child / loose bench part (layers 8 | 2)
+	var q_all := PhysicsRayQueryParameters3D.create(origin, origin + dir * 4.5, 8 | 2)
+	var hit := space.intersect_ray(q_all)
+	if not hit.is_empty():
+		var col: Object = hit["collider"]
+		if col.has_meta("vs_power_actor"):
+			var pa := col.get_meta("vs_power_actor") as VSPartActor
+			if hud != null and pa != null:
+				hud.set_cursor_tooltip("[LMB] Power %s" % ("OFF" if pa.model.is_powered else "ON"), false)
+			return
+		if col.has_meta("vs_panel_actor"):
+			if hud != null:
+				hud.set_cursor_tooltip("[LMB] Open Access Lid", false)
+			return
+		if col.has_meta("vs_actor"):
+			var ha := col.get_meta("vs_actor") as VSPartActor
+			if ha != null and ha != actor:
+				if ha.is_loose:
+					if hud != null:
+						hud.set_cursor_tooltip("[LMB] Pick up %s" % ha.part_data.display_name, false)
+					return
+				elif ha.parent_actor == actor:
+					if hud != null:
+						var extra := "  |  [F] Inspect Inside" if ha.part_data.is_container else ""
+						hud.set_cursor_tooltip("[LMB] Remove %s%s" % [ha.part_data.display_name, extra], false)
+					return
+	if hud != null:
+		hud.set_cursor_tooltip("", false)
+
+
+func _show_slot_ghost(slot: BuildSlot, pd: PartData, is_valid: bool) -> void:
+	if _placement_ghost == null or _placement_ghost_id != ("slot_" + pd.id):
+		_clear_placement_ghost()
+		_placement_ghost_id = "slot_" + pd.id
+		_placement_ghost = VSGreyboxMesh.build_part_visual(pd)
+		if world_node != null:
+			world_node.add_child(_placement_ghost)
+	_placement_ghost.global_transform = slot.get_snap_global_transform()
+	_placement_ghost.visible = true
+	VSGreyboxMesh.apply_ghost_material(
+		_placement_ghost,
+		Color(0.22, 0.96, 0.52) if is_valid else Color(0.98, 0.24, 0.24),
+		0.48
+	)
+
+
+func _inspect_primary_action() -> void:
+	var active_model := ism.get_active_inspect_container()
+	var actor := _actor_registry.get(active_model.instance_id) as VSPartActor if active_model != null else null
+	if actor == null:
+		return
+
+	# 1. Install carried part into snapped slot
+	if carried_actor != null and not carried_actor.part_data.is_cable():
+		if _snapped_slot != null:
+			var res := install_actor_into_slot(actor, _snapped_slot.slot_id, carried_actor)
+			if not res.ok:
+				actor.play_error_shake()
+				_emit_error(res.reason)
+			return
+		_emit_error("Aim at a valid slot on %s." % actor.part_data.display_name)
+		return
+
+	# 2. Cable routing in Inspect Mode
+	if carried_actor != null and carried_actor.part_data.is_cable() and _hovered_port != null:
+		if routing_start_port == null:
+			_start_cable_routing(_hovered_port)
+		else:
+			var res := connect_ports_with_cable(routing_start_port, _hovered_port, carried_actor)
+			if not res.ok:
+				_emit_error(res.reason)
+		return
+
+	# 3. Empty hands: unplug port, toggle power/panel, detach installed part, or pick up bench part
+	if _hovered_port != null and _hovered_port.is_occupied():
+		_unplug_port_into_hand(_hovered_port)
+		return
+
+	var mouse_pos := get_viewport().get_mouse_position()
+	var origin := inspect_camera.project_ray_origin(mouse_pos)
+	var dir := inspect_camera.project_ray_normal(mouse_pos)
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * 4.5, 8 | 2)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		return
+	var col: Object = hit["collider"]
+	if col.has_meta("vs_power_actor"):
+		_toggle_actor_power(col.get_meta("vs_power_actor") as VSPartActor)
+	elif col.has_meta("vs_panel_actor"):
+		_toggle_actor_panel(col.get_meta("vs_panel_actor") as VSPartActor)
+	elif col.has_meta("vs_actor"):
+		var ha := col.get_meta("vs_actor") as VSPartActor
+		if ha != null and ha != actor:
+			if ha.is_loose:
+				_pick_up_loose_actor(ha)
+			elif ha.parent_actor == actor:
+				remove_slot_to_hand(actor, ha.parent_slot_id)
+
+
+func _inspect_remove_shortcut() -> void:
+	if carried_actor != null:
+		return
+	_inspect_primary_action()
+
+
+func _inspect_focus_or_exit() -> void:
+	var active_model := ism.get_active_inspect_container()
+	var actor := _actor_registry.get(active_model.instance_id) as VSPartActor if active_model != null else null
+	if actor != null:
+		var mouse_pos := get_viewport().get_mouse_position()
+		var origin := inspect_camera.project_ray_origin(mouse_pos)
+		var dir := inspect_camera.project_ray_normal(mouse_pos)
+		var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(origin, origin + dir * 4.5, 2))
+		if not hit.is_empty() and hit["collider"].has_meta("vs_actor"):
+			var ha := hit["collider"].get_meta("vs_actor") as VSPartActor
+			if ha != null and ha != actor and ha.parent_actor == actor and ha.part_data.is_container:
+				enter_inspect_actor(ha)
+				return
+	_handle_cancel()
+
+
+func _handle_cancel() -> void:
+	if moving_actor != null:
+		moving_actor.visible = true
+		moving_actor.set_colliders_enabled(true)
+		moving_actor = null
+		_clear_placement_ghost()
+		ism.transition_to(InteractionStateMachine.State.IDLE)
+		_update_held_hud()
+		return
+
+	if routing_start_port != null:
+		_cancel_cable_routing()
+		ism.step_back()
+		_update_held_hud()
+		return
+
+	var prev_inspect := ism.is_inspecting()
+	var next_state := ism.step_back()
+	if prev_inspect and next_state != InteractionStateMachine.State.INSPECTING:
+		_exit_inspect_to_room()
+	elif ism.is_inspecting():
+		var active_m := ism.get_active_inspect_container()
+		var active_a := _actor_registry.get(active_m.instance_id) as VSPartActor if active_m != null else null
+		if active_a != null:
+			_blend_inspect_camera(active_a)
+			if hud != null:
+				hud.set_inspect_mode(true, active_a.part_data.display_name)
+	_update_held_hud()
+
+
+func _exit_inspect_to_room() -> void:
+	_orbit_dragging = false
+	_clear_placement_ghost()
+	for act_v in _actor_registry.values():
+		var act := act_v as VSPartActor
+		if act != null:
+			act.set_slot_beacons_for_part(null, "")
+	inspect_camera.current = false
+	room_camera.current = true
+	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	if hud != null:
+		hud.set_inspect_mode(false)
+		hud.set_cursor_tooltip("", false)
+
+
+func _handle_rotate() -> void:
+	var step := feel.rotate_fine_step_deg if Input.is_key_pressed(KEY_ALT) else feel.rotate_step_deg
+	if Input.is_key_pressed(KEY_SHIFT):
+		step = -step
+	_placement_yaw_deg = fmod(_placement_yaw_deg + step, 360.0)
+	if carried_actor != null and is_instance_valid(carried_actor):
+		var tw := create_tween()
+		tw.tween_property(carried_actor, "rotation_degrees:y", carried_actor.rotation_degrees.y + step, feel.rotate_ease_duration_s)
+	GameEvents.sfx_requested.emit(&"rotate_click", global_position, false, 1.0)
+
+
+func _pick_up_loose_actor(actor: VSPartActor) -> void:
+	if actor == null or not actor.is_loose:
+		return
+	carried_actor = actor
+	_placement_yaw_deg = actor.rotation_degrees.y
+	actor.set_hovered(false)
+	actor.set_colliders_enabled(false)
+	actor.reparent(hold_point)
+	actor.position = Vector3.ZERO
+	actor.rotation = Vector3.ZERO
+	actor.visible = not actor.part_data.is_container
+	ism.transition_to(InteractionStateMachine.State.CARRYING, {"actor": actor})
+	_update_held_hud()
+	_refresh_inspect_bench_strip()
+	var snd := actor.part_data.sound_profile.pickup_event if actor.part_data.sound_profile != null else &"pickup_medium"
+	GameEvents.sfx_requested.emit(snd, global_position, false, 1.0)
+
+
+func _place_actor_on_surface_immediate(actor: VSPartActor, world_pos: Vector3, rot_deg: Vector3) -> void:
+	if actor == null:
+		return
+	if actor.get_parent() != world_node and world_node != null:
+		actor.reparent(world_node)
+	actor.global_position = world_pos
+	actor.rotation_degrees = rot_deg
+	actor.visible = true
+	actor.is_loose = true
+	actor.set_colliders_enabled(true)
+	actor.model.world_position = world_pos
+	actor.model.world_rotation_deg = rot_deg
+
+
+func install_actor_into_slot(host_actor: VSPartActor, slot_id: String, child_actor: VSPartActor) -> CompatibilityResult:
+	if host_actor == null or child_actor == null:
+		return CompatibilityResult.fail("Missing host or child part.")
+	var cmd := BuildCommands.InstallPartCommand.new(host_actor.model, slot_id, child_actor.model)
+	var res := history.execute_command(cmd)
+	if res.ok:
+		host_actor.attach_child_actor(slot_id, child_actor, true)
+		if carried_actor == child_actor:
+			carried_actor = null
+		_clear_placement_ghost()
+		host_actor.set_slot_beacons_for_part(null, "")
+		if host_actor.part_data.is_rack():
+			_checklist_flags[0] = true
+		elif child_actor.part_data.category == PartData.Category.GPU:
+			_checklist_flags[1] = true
+		_sync_checklist()
+		_refresh_inspect_bench_strip()
+		_update_held_hud()
+		var snd := child_actor.part_data.sound_profile.snap_event if child_actor.part_data.sound_profile != null else &"part_snap_medium"
+		GameEvents.sfx_requested.emit(snd, host_actor.global_position, true, 1.0)
+	return res
+
+
+func remove_slot_to_hand(host_actor: VSPartActor, slot_id: String) -> CompatibilityResult:
+	if host_actor == null:
+		return CompatibilityResult.fail("No host container.")
+	var cmd := BuildCommands.RemovePartCommand.new(host_actor.model, slot_id)
+	var res := history.execute_command(cmd)
+	if not res.ok:
+		host_actor.play_error_shake()
+		_emit_error(res.reason)
+		return res
+	var detached := host_actor.detach_child_actor(slot_id, world_node, hold_point.global_position)
+	if detached != null:
+		_pick_up_loose_actor(detached)
+	_checklist_flags[4] = true
+	_sync_checklist()
+	GameEvents.sfx_requested.emit(&"part_remove", host_actor.global_position, true, 1.0)
+	return res
+
+
+func move_actor_to(actor: VSPartActor, world_pos: Vector3, rot_deg: Vector3) -> CompatibilityResult:
+	var cmd := BuildCommands.MoveContainerCommand.new(actor.model, world_pos, rot_deg, root_model)
+	var res := history.execute_command(cmd)
+	if res.ok:
+		actor.global_position = world_pos
+		actor.rotation_degrees = rot_deg
+		actor.visible = true
+		actor.set_colliders_enabled(true)
+		_sync_cables_from_model()
+		GameEvents.sfx_requested.emit(&"place_surface", world_pos, true, 0.9)
+	return res
+
+
+func _toggle_actor_panel(actor: VSPartActor) -> void:
+	var cmd := BuildCommands.TogglePanelCommand.new(actor.model, not actor.model.panel_open)
+	history.execute_command(cmd)
+	actor.sync_panel_visual(true)
+	GameEvents.sfx_requested.emit(&"panel_slide", actor.global_position, true, 1.0)
+
+
+func _toggle_actor_power(actor: VSPartActor) -> void:
+	if actor == null or actor.model == null:
+		return
+	if actor.model.is_powered:
+		actor.model.set_powered(false)
+		actor.sync_power_visual()
+		GameEvents.container_power_changed.emit(actor.model.instance_id, false)
+		GameEvents.sfx_requested.emit(&"power_off", actor.global_position, true, 1.0)
+		return
+
+	var errors := CompatibilityEngine.diagnose_boot(actor.model, actor.is_container_energized())
+	if errors.is_empty():
+		actor.model.set_powered(true)
+		actor.sync_power_visual()
+		GameEvents.container_power_changed.emit(actor.model.instance_id, true)
+		GameEvents.notification_pushed.emit("%s powered ON!" % actor.part_data.display_name, "success")
+		GameEvents.sfx_requested.emit(&"power_on", actor.global_position, true, 1.0)
+		_checklist_flags[3] = true
+		_sync_checklist()
+	else:
+		actor.play_error_shake()
+		_emit_error(errors[0])
+
+
+func _start_cable_routing(start_port: VSCablePort) -> void:
+	routing_start_port = start_port
+	carried_actor.visible = false
+	routing_preview_cable = VSCableVisual.new()
+	routing_preview_cable.configure(carried_actor.part_data.id, carried_actor.part_data.cable_max_length_m)
+	if world_node != null:
+		world_node.add_child(routing_preview_cable)
+	ism.transition_to(InteractionStateMachine.State.ROUTING_CABLE, {"start_port": start_port})
+	_update_held_hud()
+
+
+func _cancel_cable_routing() -> void:
+	routing_start_port = null
+	if routing_preview_cable != null:
+		routing_preview_cable.queue_free()
+		routing_preview_cable = null
+	if carried_actor != null:
+		carried_actor.visible = true
+	if hud != null:
+		hud.set_cable_meter(false)
+
+
+func _update_routing_preview() -> void:
+	if routing_start_port == null or routing_preview_cable == null or carried_actor == null:
+		return
+	var start_pos := routing_start_port.get_plug_global_position()
+	var end_pos := _hovered_port.get_plug_global_position() if _hovered_port != null else hold_point.global_position
+	var dist := start_pos.distance_to(end_pos)
+	var max_len := carried_actor.part_data.cable_max_length_m
+	routing_preview_cable.update_endpoints(start_pos, end_pos, true, dist > max_len)
+	if hud != null:
+		hud.set_cable_meter(true, dist, max_len, _hovered_port != null and dist <= max_len)
+
+
+func connect_ports_with_cable(port_a: VSCablePort, port_b: VSCablePort, cable_actor: VSPartActor) -> CompatibilityResult:
+	if port_a == null or port_b == null or cable_actor == null:
+		return CompatibilityResult.fail("Missing cable or port.")
+	var dist := port_a.get_plug_global_position().distance_to(port_b.get_plug_global_position())
+	var check := CompatibilityEngine.can_connect_cable(
+		cable_actor.part_data,
+		port_a.connector_def, port_a.is_occupied(), port_a.owner_instance_id,
+		port_b.connector_def, port_b.is_occupied(), port_b.owner_instance_id,
+		dist
+	)
+	if not check.ok:
+		return check
+
+	var cid := "cable_%d" % _next_cable_uid
+	_next_cable_uid += 1
+	var conn := CableConnectionData.create(
+		cid,
+		cable_actor.part_data.id,
+		port_a.owner_instance_id, port_a.connector_def.connector_id,
+		port_b.owner_instance_id, port_b.connector_def.connector_id
+	)
+	var cmd := BuildCommands.ConnectCableCommand.new(root_model, conn)
+	var res := history.execute_command(cmd)
+	if res.ok:
+		_cancel_cable_routing()
+		if carried_actor == cable_actor:
+			carried_actor = null
+		cable_actor.queue_free()
+		_sync_cables_from_model()
+		ism.transition_to(InteractionStateMachine.State.INSPECTING if ism.is_inspecting() else InteractionStateMachine.State.IDLE)
+		_update_held_hud()
+		GameEvents.sfx_requested.emit(&"cable_plug_in", port_b.global_position, true, 1.0)
+		if root_model.cables.size() >= 2:
+			_checklist_flags[2] = true
+			_sync_checklist()
+	return res
+
+
+func _unplug_port_into_hand(port: VSCablePort) -> void:
+	if port == null or not (port.connected_cable is VSCableVisual):
+		return
+	var cab := port.connected_cable as VSCableVisual
+	var pid := cab.part_id
+	var cmd := BuildCommands.DisconnectCableCommand.new(root_model, cab.cable_id)
+	var res := history.execute_command(cmd)
+	if res.ok:
+		_sync_cables_from_model()
+		var new_model := ContainerModel.create(pid)
+		var new_actor := VSPartActor.new()
+		new_actor.setup(new_model, feel, true)
+		if world_node != null:
+			world_node.add_child(new_actor)
+		register_actor(new_actor)
+		_pick_up_loose_actor(new_actor)
+		GameEvents.sfx_requested.emit(&"cable_unplug", port.global_position, true, 1.0)
+
+
+func undo_last() -> void:
+	if history.undo():
+		_sync_visuals_from_models()
+		_checklist_flags[4] = true
+		_sync_checklist()
+		GameEvents.sfx_requested.emit(&"undo_redo", global_position, false, 0.95)
+		GameEvents.notification_pushed.emit("Undid action", "info")
+
+
+func redo_last() -> void:
+	if history.redo():
+		_sync_visuals_from_models()
+		GameEvents.sfx_requested.emit(&"undo_redo", global_position, false, 1.05)
+		GameEvents.notification_pushed.emit("Redid action", "info")
+
+
+func _sync_visuals_from_models() -> void:
+	for act_v in _actor_registry.values():
+		var act := act_v as VSPartActor
+		if act == null or not is_instance_valid(act) or act.model == null:
+			continue
+		act.sync_panel_visual(false)
+		act.sync_power_visual()
+		if act.is_loose and act != carried_actor and act != moving_actor:
+			act.global_position = act.model.world_position
+			act.rotation_degrees = act.model.world_rotation_deg
+
+		# Ensure installed slots match model
+		for sid_v in act.slots.keys():
+			var sid := str(sid_v)
+			var expected_child := act.model.get_installed_part(sid)
+			var current_child := act.child_actors.get(sid) as VSPartActor
+			if expected_child == null and current_child != null:
+				var drop_pos := act.global_position + Vector3(0.4, 0.85, 0.2)
+				act.detach_child_actor(sid, world_node, drop_pos)
+			elif expected_child != null and (current_child == null or current_child.model != expected_child):
+				var child_act := _actor_registry.get(expected_child.instance_id) as VSPartActor
+				if child_act != null:
+					if carried_actor == child_act:
+						carried_actor = null
+					act.attach_child_actor(sid, child_act, false)
+	_sync_cables_from_model()
+	if carried_actor == null and moving_actor == null and ism.current_state == InteractionStateMachine.State.CARRYING:
+		ism.transition_to(InteractionStateMachine.State.INSPECTING if ism.is_inspecting() else InteractionStateMachine.State.IDLE)
+	_refresh_inspect_bench_strip()
+	_update_held_hud()
+
+
+func _sync_cables_from_model() -> void:
+	if root_model == null:
+		return
+	var active_ids := {}
+	for c in root_model.cables:
+		active_ids[c.cable_id] = true
+		if not _cable_visuals.has(c.cable_id):
+			var pa := _port_registry.get("%s:%s" % [c.from_container_id, c.from_connector_id]) as VSCablePort
+			var pb := _port_registry.get("%s:%s" % [c.to_container_id, c.to_connector_id]) as VSCablePort
+			if pa != null and pb != null:
+				var pd := PartRegistry.get_part(c.part_id)
+				var vis := VSCableVisual.new()
+				vis.configure(c.part_id, pd.cable_max_length_m if pd != null else 2.6)
+				if world_node != null:
+					world_node.add_child(vis)
+				vis.attach_ports(pa, pb, c.cable_id)
+				_cable_visuals[c.cable_id] = vis
+
+	var to_remove: Array[String] = []
+	for cid_v in _cable_visuals.keys():
+		if not active_ids.has(str(cid_v)):
+			to_remove.append(str(cid_v))
+	for cid in to_remove:
+		var vis := _cable_visuals[cid] as VSCableVisual
+		_cable_visuals.erase(cid)
+		if vis != null and is_instance_valid(vis):
+			vis.detach_ports()
+
+
+func _on_hud_select_bench_part(act: VSPartActor) -> void:
+	if act == null or not act.is_loose:
+		return
+	if carried_actor == act:
+		return
+	if carried_actor != null:
+		# Put previous carried item back on its last surface
+		_place_actor_on_surface_immediate(carried_actor, carried_actor.model.world_position, carried_actor.model.world_rotation_deg)
+		carried_actor = null
+	_pick_up_loose_actor(act)
+
+
+func _refresh_inspect_bench_strip() -> void:
+	if hud == null:
+		return
+	var loose: Array[VSPartActor] = []
+	if carried_actor != null and not carried_actor.part_data.is_cable():
+		loose.append(carried_actor)
+	for act_v in _actor_registry.values():
+		var act := act_v as VSPartActor
+		if act != null and is_instance_valid(act) and act.is_loose and act != carried_actor and not act.part_data.is_container and not act.part_data.is_cable():
+			loose.append(act)
+	hud.set_bench_parts(loose, carried_actor)
+
+
+func _update_held_hud() -> void:
+	if hud == null:
+		return
+	if moving_actor != null:
+		hud.set_held_text("Moving: %s  |  [LMB] Place  [R] Rotate  [RMB] Cancel" % moving_actor.part_data.display_name)
+	elif routing_start_port != null:
+		hud.set_held_text("Routing %s from %s  |  [RMB / Esc] Return to hand" % [carried_actor.part_data.display_name, routing_start_port.connector_def.display_name])
+	elif carried_actor != null:
+		hud.set_held_text("Carrying: %s  |  [LMB] Place / Install  [R] Rotate  [Ctrl+Z] Undo" % carried_actor.part_data.display_name)
+	else:
+		hud.set_held_text("")
+
+
+func _sync_checklist() -> void:
+	if hud != null:
+		hud.update_checklist(_checklist_flags)
+
+
+func _clear_placement_ghost() -> void:
+	if _placement_ghost != null:
+		_placement_ghost.queue_free()
+		_placement_ghost = null
+	_placement_ghost_id = ""
+
+
+func _emit_error(reason: String) -> void:
+	GameEvents.notification_pushed.emit(reason, "warning")
+	GameEvents.sfx_requested.emit(&"error_reject", global_position, false, 1.0)

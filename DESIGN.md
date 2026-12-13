@@ -23,6 +23,10 @@ Existing prototype scenes and gameplay layers ([scenes/main.tscn](scenes/main.ts
 - **Task 2.2 (Done):** `ContainerModel` (unified PC + 42U rack data graph), `CableConnectionData`, `BuildSlot` (`Node3D`), `CompatibilityEngine` + `CompatibilityResult`, and `BuildSerializer` (Save/Load).
 - **Task 2.3 (Done — Phase 2 exit checks verified):** `InteractionStateMachine`, `CommandHistory` + `BuildCommands` (50-step Undo/Redo + wired container move), `BuildInput` desktop bindings, and zero-code `.tres` + rack Save/Load exit checks.
 
+### Phase 3 Task Breakdown
+- **Task 3.1 (Done):** Playable grey-box vertical slice (`scenes/vertical_slice.tscn`) with `VSGreyboxMesh`, `VSCablePort`, `VSCableVisual`, `VSPartActor`, `VSHUD`, `VSBuildController`, and headless `verify_vertical_slice.tscn`.
+- **Task 3.2 (Next):** Placeholder procedural audio (`VSAudioController`), `F3` live feel-tweak overlay (`VSDebugOverlay`), and quick Save/Load test hotkeys.
+
 ### Recursive `Container → Slot → Part` Model
 Desktop PC cases, 1U/4U server chassis, and 42U server racks share **one unified recursive architecture**:
 - **`PartData` (`Resource`, `.tres`):** Pure data definition — `id`, `display_name`, `category`, `size_u` / `slot_footprint`, `power_draw_w`, `power_capacity_w`, `heat_w`, `cooling_power`, `compatibility_tags`, `provided_slots` (for containers/motherboards/racks), `connectors` (power/network/internal ports), `scene_or_mesh`, `sound_profile`, `price`. **Adding a new part = adding a `.tres` (zero code).**

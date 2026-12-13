@@ -1,0 +1,100 @@
+extends Node
+
+var _failures: int = 0
+var _lines: Array[String] = []
+
+
+func _ready() -> void:
+	call_deferred("_run")
+
+
+func _assert(cond: bool, label: String) -> void:
+	if cond:
+		_lines.append("PASS: " + label)
+	else:
+		_lines.append("FAIL: " + label)
+		_failures += 1
+
+
+func _run() -> void:
+	var vs_packed := ResourceLoader.load("res://scenes/vertical_slice.tscn") as PackedScene
+	_assert(vs_packed != null, "Load vertical_slice.tscn")
+	if vs_packed == null:
+		_finish()
+		return
+
+	var vs := vs_packed.instantiate() as VerticalSliceScene
+	get_tree().root.add_child(vs)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	_assert(vs.rack_actor != null, "Rack actor spawned")
+	_assert(vs.server_actor != null, "4U Server actor spawned")
+	_assert(vs.gpu_actor != null, "GPU actor spawned")
+	_assert(vs.cable_actors.size() == 2, "2 Power cable actors spawned")
+	_assert(vs.wall_ports.size() == 2 and vs.wall_ports[0].is_energized(), "Wall 240V ports are energized")
+	_assert(vs.controller != null and vs.hud != null, "VSBuildController and VSHUD wired")
+
+	var ctrl := vs.controller
+	var rack := vs.rack_actor
+	var srv := vs.server_actor
+	var gpu := vs.gpu_actor
+
+	# 1. Enter Inspect on Rack & mount 4U Server into U9
+	ctrl.enter_inspect_actor(rack)
+	_assert(ctrl.ism.is_inspecting() and ctrl.ism.get_active_inspect_container() == rack.model, "Entered Inspect Mode on Rack")
+	var res_srv := ctrl.install_actor_into_slot(rack, "u_9", srv)
+	_assert(res_srv.ok and not srv.is_loose and srv.parent_actor == rack, "Installed 4U Server into Rack U9")
+
+	# 2. Nested Inspect on Server -> Open Lid -> Install GPU
+	ctrl.enter_inspect_actor(srv)
+	_assert(ctrl.ism.inspect_stack.size() == 2 and ctrl.ism.get_active_inspect_container() == srv.model, "Nested Inspect Mode on Server inside Rack")
+	var gpu_closed := ctrl.install_actor_into_slot(srv, "gpu_0", gpu)
+	_assert(not gpu_closed.ok, "GPU install blocked while server lid is closed")
+
+	ctrl._toggle_actor_panel(srv)
+	_assert(srv.model.panel_open == true, "Opened server access lid")
+	var gpu_ok := ctrl.install_actor_into_slot(srv, "gpu_0", gpu)
+	_assert(gpu_ok.ok and srv.model.is_slot_occupied("gpu_0"), "Installed Apex 40 GPU into gpu_0")
+
+	# 3. Connect Wall -> Rack -> Server power cables
+	var rack_in := rack.ports.get("rack_ac_in") as VSCablePort
+	var rack_out := rack.ports.get("rack_pdu_out_0") as VSCablePort
+	var srv_in := srv.ports.get("psu_ac_in") as VSCablePort
+	_assert(rack_in != null and rack_out != null and srv_in != null, "Rack & Server power ports exist")
+
+	var c1_res := ctrl.connect_ports_with_cable(vs.wall_ports[0], rack_in, vs.cable_actors[0])
+	_assert(c1_res.ok and rack.is_container_energized(), "Wall -> Rack cable connected & rack energized")
+	var c2_res := ctrl.connect_ports_with_cable(rack_out, srv_in, vs.cable_actors[1])
+	_assert(c2_res.ok and srv.is_container_energized(), "Rack PDU -> Server PSU connected & server energized")
+
+	# 4. Power On Server
+	ctrl._toggle_actor_power(srv)
+	_assert(srv.model.is_powered == true, "Server powered ON cleanly")
+
+	# 5. Wired container move disconnects cables + Undo restores them (FS-4.6)
+	_assert(rack.has_connected_cables() == true, "Rack reports has_connected_cables() == true")
+	ctrl.move_actor_to(rack, Vector3(-0.5, 0.0, -1.5), Vector3.ZERO)
+	_assert(vs.build_root.cables.is_empty(), "Moving wired rack disconnected cables")
+	ctrl.undo_last()
+	_assert(vs.build_root.cables.size() == 2, "Undo move restored both cables")
+
+	# 6. Remove GPU & Undo
+	var rem_res := ctrl.remove_slot_to_hand(srv, "gpu_0")
+	_assert(rem_res.ok and not srv.model.is_slot_occupied("gpu_0") and ctrl.carried_actor == gpu, "Removed GPU into hand")
+	ctrl.undo_last()
+	_assert(srv.model.is_slot_occupied("gpu_0") and ctrl.carried_actor == null, "Undo restored GPU into gpu_0")
+
+	# 7. Unwind Inspect Mode cleanly back to IDLE
+	ctrl._handle_cancel()
+	ctrl._handle_cancel()
+	_assert(not ctrl.ism.is_inspecting() and ctrl.ism.current_state == InteractionStateMachine.State.IDLE, "Unwound nested Inspect back to IDLE")
+
+	vs.queue_free()
+	_finish()
+
+
+func _finish() -> void:
+	_lines.append("TOTAL FAILURES: %d" % _failures)
+	print("\n".join(_lines))
+	get_tree().quit(_failures)

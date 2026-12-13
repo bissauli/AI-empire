@@ -1,0 +1,434 @@
+class_name VSPartActor
+extends Node3D
+
+var model: ContainerModel = null
+var part_data: PartData = null
+var feel: FeelConfig = null
+
+var is_loose: bool = true
+var parent_actor: VSPartActor = null
+var parent_slot_id: String = ""
+
+var visual_root: Node3D = null
+var body: StaticBody3D = null
+var panel_picker: StaticBody3D = null
+var power_btn_picker: StaticBody3D = null
+
+var slots: Dictionary = {}        # slot_id (String) -> BuildSlot
+var slot_pickers: Dictionary = {} # slot_id (String) -> StaticBody3D (layer 8)
+var slot_beacons: Dictionary = {} # slot_id (String) -> MeshInstance3D
+var ports: Dictionary = {}        # connector_id (String) -> VSCablePort
+var child_actors: Dictionary = {} # slot_id (String) -> VSPartActor
+
+var _access_panel_node: Node3D = null
+var _power_led_node: MeshInstance3D = null
+var _fan_speed: float = 0.0
+var _snap_tween: Tween = null
+var _panel_tween: Tween = null
+var _shake_tween: Tween = null
+var _body_cols: Array[CollisionShape3D] = []
+
+
+func _ready() -> void:
+	add_to_group("vs_part_actors")
+
+
+func setup(p_model: ContainerModel, p_feel: FeelConfig, p_loose: bool = true) -> void:
+	model = p_model
+	feel = p_feel
+	is_loose = p_loose
+	part_data = model.get_part_data() if model != null else null
+	if part_data == null:
+		return
+
+	name = "Actor_" + model.instance_id
+	position = model.world_position
+	rotation_degrees = model.world_rotation_deg
+
+	visual_root = VSGreyboxMesh.build_part_visual(part_data)
+	add_child(visual_root)
+
+	_access_panel_node = visual_root.find_child("AccessPanel", true, false) as Node3D
+	_power_led_node = visual_root.find_child("PowerLED", true, false) as MeshInstance3D
+
+	_build_body_collider()
+	_build_slots()
+	_build_ports()
+	_build_panel_and_power_pickers()
+
+	sync_panel_visual(false)
+	sync_power_visual()
+
+
+func _process(delta: float) -> void:
+	var target_speed := 18.0 if (model != null and model.is_powered) else 0.0
+	var ramp_rate := 30.0 if target_speed > _fan_speed else 22.0
+	_fan_speed = move_toward(_fan_speed, target_speed, delta * ramp_rate)
+	if _fan_speed > 0.01 and visual_root != null:
+		_spin_fans_recursive(visual_root, delta * _fan_speed)
+
+
+func _spin_fans_recursive(node: Node, angle_step: float) -> void:
+	if node is Node3D and node.has_meta("spin_fan"):
+		(node as Node3D).rotate_y(angle_step)
+	for child in node.get_children():
+		_spin_fans_recursive(child, angle_step)
+
+
+func _build_body_collider() -> void:
+	body = StaticBody3D.new()
+	body.name = "BodyCollider"
+	body.collision_layer = 2
+	body.collision_mask = 0
+	body.set_meta("vs_actor", self)
+	add_child(body)
+
+	var col := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = part_data.bounds_size
+	col.shape = box
+	col.position = part_data.bounds_offset
+	body.add_child(col)
+	_body_cols.append(col)
+
+
+func _build_slots() -> void:
+	if model == null:
+		return
+	var slot_ids: Array[String] = []
+	if part_data.is_rack():
+		# Create clean 4U-stepped rack bays (U1, U5, U9, ..., U37) plus any occupied anchor
+		for u in range(1, part_data.rack_unit_capacity - 2, 4):
+			slot_ids.append(ContainerModel.make_rack_slot_id(u))
+	else:
+		slot_ids = model.get_all_slot_ids()
+
+	for sid in slot_ids:
+		var sdef := model.get_slot_def(sid)
+		if sdef == null:
+			continue
+		var slot_node := BuildSlot.new()
+		slot_node.name = "Slot_" + sid
+		slot_node.configure_from_def(sdef, model, feel)
+		add_child(slot_node)
+		slots[sid] = slot_node
+
+		# Layer-8 Inspect Mode picker
+		var picker := StaticBody3D.new()
+		picker.name = "SlotPicker_" + sid
+		picker.collision_layer = 8
+		picker.collision_mask = 0
+		picker.set_meta("vs_slot_actor", self)
+		picker.set_meta("vs_slot_id", sid)
+		var pcol := CollisionShape3D.new()
+		var pbox := BoxShape3D.new()
+		if part_data.is_rack():
+			pbox.size = Vector3(0.46, part_data.rack_u_height_m * 3.8, 0.72)
+			pcol.position = Vector3(0.0, part_data.rack_u_height_m * 1.9, 0.0)
+		else:
+			pbox.size = Vector3(0.14, 0.08, 0.30)
+		pcol.shape = pbox
+		picker.add_child(pcol)
+		slot_node.add_child(picker)
+		slot_pickers[sid] = picker
+
+		# Subtle slot beacon indicator (shown when carrying a matching part)
+		var beacon := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		if part_data.is_rack():
+			bm.size = Vector3(0.45, part_data.rack_u_height_m * 3.6, 0.70)
+			beacon.position = Vector3(0.0, part_data.rack_u_height_m * 1.8, 0.0)
+		else:
+			bm.size = Vector3(0.12, 0.044, 0.28)
+		beacon.mesh = bm
+		var bmat := StandardMaterial3D.new()
+		bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		bmat.albedo_color = Color(0.22, 0.90, 1.0, 0.14)
+		bmat.emission_enabled = true
+		bmat.emission = Color(0.22, 0.90, 1.0)
+		bmat.emission_energy_multiplier = 0.6
+		beacon.material_override = bmat
+		beacon.visible = false
+		slot_node.add_child(beacon)
+		slot_beacons[sid] = beacon
+
+
+func _build_ports() -> void:
+	if part_data == null or model == null:
+		return
+	for cdef in part_data.connectors:
+		if cdef == null:
+			continue
+		var port := VSCablePort.new()
+		port.configure(cdef, self, model.instance_id)
+		add_child(port)
+		ports[cdef.connector_id] = port
+
+
+func _build_panel_and_power_pickers() -> void:
+	if part_data.has_access_panel and _access_panel_node != null:
+		panel_picker = StaticBody3D.new()
+		panel_picker.name = "AccessPanelPicker"
+		panel_picker.collision_layer = 8 | 2
+		panel_picker.collision_mask = 0
+		panel_picker.set_meta("vs_panel_actor", self)
+		var col := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(part_data.bounds_size.x - 0.02, 0.032, part_data.bounds_size.z - 0.04)
+		col.shape = box
+		col.position = Vector3(0.0, part_data.bounds_size.y - 0.006, 0.0)
+		panel_picker.add_child(col)
+		add_child(panel_picker)
+
+	if part_data.category == PartData.Category.CHASSIS:
+		power_btn_picker = StaticBody3D.new()
+		power_btn_picker.name = "PowerButtonPicker"
+		power_btn_picker.collision_layer = 8 | 2
+		power_btn_picker.collision_mask = 0
+		power_btn_picker.set_meta("vs_power_actor", self)
+		var col := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(0.065, 0.065, 0.045)
+		col.shape = box
+		col.position = Vector3(-0.18, part_data.bounds_size.y * 0.5 + 0.02, part_data.bounds_size.z * 0.5 + 0.01)
+		power_btn_picker.add_child(col)
+		add_child(power_btn_picker)
+
+
+func attach_child_actor(slot_id: String, child_actor: VSPartActor, animate: bool = true) -> void:
+	if child_actor == null or not slots.has(slot_id):
+		return
+	var slot_node := slots[slot_id] as BuildSlot
+	if child_actor.get_parent() != null:
+		child_actor.reparent(slot_node)
+	else:
+		slot_node.add_child(child_actor)
+
+	child_actor.is_loose = false
+	child_actor.parent_actor = self
+	child_actor.parent_slot_id = slot_id
+	child_actors[slot_id] = child_actor
+	child_actor.set_colliders_enabled(true)
+	child_actor.set_hovered(false)
+
+	var target_pos := Vector3.ZERO
+	var slide_offset := Vector3(0.0, 0.0, 0.22) if part_data.is_rack() else Vector3(0.0, 0.14, 0.0)
+	child_actor.rotation = Vector3.ZERO
+
+	if animate and is_inside_tree():
+		if _snap_tween != null and _snap_tween.is_valid():
+			_snap_tween.kill()
+		child_actor.position = slide_offset
+		var slide_dur := feel.snap_slide_duration_s if feel != null else 0.14
+		var settle_dur := feel.snap_settle_duration_s if feel != null else 0.04
+		var trans := feel.get_snap_transition_type() if feel != null else Tween.TRANS_CUBIC
+		_snap_tween = create_tween()
+		_snap_tween.set_trans(trans).set_ease(Tween.EASE_OUT)
+		_snap_tween.tween_property(child_actor, "position", target_pos + Vector3(0.0, -0.004, 0.0), slide_dur)
+		_snap_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_snap_tween.tween_property(child_actor, "position", target_pos, settle_dur)
+	else:
+		child_actor.position = target_pos
+
+	if slot_pickers.has(slot_id):
+		var sp := slot_pickers[slot_id] as StaticBody3D
+		for c in sp.get_children():
+			if c is CollisionShape3D:
+				(c as CollisionShape3D).disabled = true
+
+
+func detach_child_actor(slot_id: String, world_parent: Node3D, world_pos: Vector3) -> VSPartActor:
+	if not child_actors.has(slot_id):
+		return null
+	var child_actor := child_actors[slot_id] as VSPartActor
+	child_actors.erase(slot_id)
+	if child_actor == null or not is_instance_valid(child_actor):
+		return null
+
+	child_actor.is_loose = true
+	child_actor.parent_actor = null
+	child_actor.parent_slot_id = ""
+	if world_parent != null:
+		child_actor.reparent(world_parent)
+		child_actor.global_position = world_pos
+		child_actor.rotation = Vector3.ZERO
+
+	if slot_pickers.has(slot_id):
+		var sp := slot_pickers[slot_id] as StaticBody3D
+		for c in sp.get_children():
+			if c is CollisionShape3D:
+				(c as CollisionShape3D).disabled = false
+	return child_actor
+
+
+func sync_panel_visual(animate: bool = true) -> void:
+	if _access_panel_node == null or model == null:
+		return
+	var is_open := model.panel_open
+	if panel_picker != null:
+		for c in panel_picker.get_children():
+			if c is CollisionShape3D:
+				(c as CollisionShape3D).disabled = is_open
+
+	var closed_y := part_data.bounds_size.y - 0.006
+	var target_z := -0.45 if is_open else 0.0
+	if animate and is_inside_tree():
+		if _panel_tween != null and _panel_tween.is_valid():
+			_panel_tween.kill()
+		_access_panel_node.visible = true
+		var dur := feel.panel_slide_duration_s if feel != null else 0.24
+		_panel_tween = create_tween()
+		_panel_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_panel_tween.tween_property(_access_panel_node, "position", Vector3(0.0, closed_y, target_z), dur)
+		if is_open:
+			_panel_tween.tween_callback(func() -> void:
+				if is_instance_valid(_access_panel_node) and model != null and model.panel_open:
+					_access_panel_node.visible = false
+			)
+	else:
+		_access_panel_node.position = Vector3(0.0, closed_y, target_z)
+		_access_panel_node.visible = not is_open
+
+
+func sync_power_visual() -> void:
+	if _power_led_node == null or model == null:
+		return
+	var mat := _power_led_node.material_override as StandardMaterial3D
+	if mat == null:
+		mat = StandardMaterial3D.new()
+		_power_led_node.material_override = mat
+	if model.is_powered:
+		mat.albedo_color = Color(0.22, 1.0, 0.42)
+		mat.emission_enabled = true
+		mat.emission = Color(0.22, 1.0, 0.42)
+		mat.emission_energy_multiplier = 2.2
+	else:
+		mat.albedo_color = Color(0.18, 0.18, 0.22)
+		mat.emission_enabled = false
+
+
+func play_error_shake() -> void:
+	if visual_root == null or not is_inside_tree():
+		return
+	if _shake_tween != null and _shake_tween.is_valid():
+		_shake_tween.kill()
+	visual_root.position = Vector3.ZERO
+	var amp := feel.error_shake_amplitude_m if feel != null else 0.004
+	var dur := feel.error_shake_duration_s if feel != null else 0.15
+	var step_t := dur / 4.0
+	_shake_tween = create_tween()
+	_shake_tween.tween_property(visual_root, "position:x", amp, step_t)
+	_shake_tween.tween_property(visual_root, "position:x", -amp, step_t)
+	_shake_tween.tween_property(visual_root, "position:x", amp * 0.5, step_t)
+	_shake_tween.tween_property(visual_root, "position:x", 0.0, step_t)
+
+
+func set_hovered(hovered: bool) -> void:
+	VSGreyboxMesh.apply_hover_overlay(visual_root, hovered)
+
+
+func set_colliders_enabled(enabled: bool) -> void:
+	for col in _body_cols:
+		if is_instance_valid(col):
+			col.disabled = not enabled
+	for port_v in ports.values():
+		var port := port_v as VSCablePort
+		if port != null:
+			for c in port.get_children():
+				if c is CollisionShape3D:
+					(c as CollisionShape3D).disabled = not enabled
+
+
+func set_slot_beacons_for_part(carried_part: PartData, highlighted_slot_id: String = "") -> void:
+	for sid_v in slot_beacons.keys():
+		var sid := str(sid_v)
+		var beacon := slot_beacons[sid] as MeshInstance3D
+		if beacon == null:
+			continue
+		if carried_part == null or model == null:
+			beacon.visible = false
+			continue
+		var res := CompatibilityEngine.can_install_in_slot(model, sid, carried_part)
+		if res.ok or sid == highlighted_slot_id:
+			beacon.visible = true
+			var bmat := beacon.material_override as StandardMaterial3D
+			if bmat != null:
+				var col := Color(0.22, 1.0, 0.45, 0.35) if res.ok else Color(1.0, 0.25, 0.25, 0.32)
+				if sid == highlighted_slot_id and res.ok:
+					col = Color(0.22, 1.0, 0.45, 0.55)
+				bmat.albedo_color = col
+				bmat.emission = Color(col.r, col.g, col.b)
+		else:
+			beacon.visible = false
+
+
+func is_port_energized(port: VSCablePort, visited: Array = []) -> bool:
+	if part_data != null and part_data.is_rack():
+		var ac_in := ports.get("rack_ac_in") as VSCablePort
+		if ac_in != null and ac_in != port:
+			return ac_in.is_energized(visited)
+	if port != null and port.connected_port != null:
+		return port.connected_port.is_energized(visited)
+	return false
+
+
+func is_container_energized() -> bool:
+	if part_data != null and part_data.is_rack():
+		var ac_in := ports.get("rack_ac_in") as VSCablePort
+		return ac_in != null and ac_in.is_energized()
+	for p_v in ports.values():
+		var p := p_v as VSCablePort
+		if p != null and p.connector_def != null and p.connector_def.kind == ConnectorDef.Kind.POWER and p.connector_def.role == ConnectorDef.Role.SINK:
+			if p.is_energized():
+				return true
+	return false
+
+
+func on_cables_changed() -> void:
+	for p_v in ports.values():
+		var p := p_v as VSCablePort
+		if p != null:
+			p.refresh_led()
+			if p.connected_port != null and p.connected_port.owner_actor != null and p.connected_port.owner_actor != self:
+				var other := p.connected_port.owner_actor
+				if other.has_method("refresh_downstream_power"):
+					other.call("refresh_downstream_power")
+	refresh_downstream_power()
+
+
+func refresh_downstream_power() -> void:
+	for p_v in ports.values():
+		var p := p_v as VSCablePort
+		if p != null:
+			p.refresh_led()
+	if model != null and model.is_powered and not is_container_energized():
+		model.set_powered(false)
+		sync_power_visual()
+		GameEvents.container_power_changed.emit(model.instance_id, false)
+		GameEvents.notification_pushed.emit("Power lost — %s shut down." % part_data.display_name, "warning")
+
+
+func has_connected_cables() -> bool:
+	for p_v in ports.values():
+		var p := p_v as VSCablePort
+		if p != null and p.is_occupied():
+			return true
+	for child_v in child_actors.values():
+		var child := child_v as VSPartActor
+		if child != null and child.has_connected_cables():
+			return true
+	return false
+
+
+func get_best_open_port(kind: ConnectorDef.Kind, prefer_role: int = -1) -> VSCablePort:
+	var fallback: VSCablePort = null
+	for p_v in ports.values():
+		var p := p_v as VSCablePort
+		if p == null or p.connector_def == null or p.connector_def.kind != kind or p.is_occupied():
+			continue
+		if prefer_role >= 0 and p.connector_def.role == prefer_role:
+			return p
+		if fallback == null:
+			fallback = p
+	return fallback

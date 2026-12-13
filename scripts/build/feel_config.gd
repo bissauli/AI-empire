@@ -1,11 +1,20 @@
 class_name FeelConfig
 extends Resource
 
+enum EaseCurve {
+	CUBIC,
+	BACK,
+	QUINT,
+	EXPO
+}
+
 @export_group("Snapping & Magnetics")
 @export_range(0.05, 0.60, 0.01) var snap_pull_radius_small_m: float = 0.18
 @export_range(0.05, 0.80, 0.01) var snap_pull_radius_rack_m: float = 0.28
 @export_range(0.04, 0.40, 0.01) var snap_pull_radius_port_m: float = 0.14
 @export_range(12.0, 120.0, 1.0) var inspect_snap_screen_px: float = 48.0
+@export var snap_ease_curve: EaseCurve = EaseCurve.CUBIC
+@export_range(0.0, 1.0, 0.05) var rotation_assist_strength: float = 0.85
 
 @export_group("Animation Durations (seconds)")
 @export_range(0.05, 0.25, 0.005) var snap_slide_duration_s: float = 0.14
@@ -28,3 +37,11 @@ extends Resource
 @export_range(10, 200, 5) var undo_stack_depth: int = 50
 @export var world_min_y: float = -1.0
 @export_range(0.02, 0.20, 0.01) var hover_sfx_cooldown_s: float = 0.06
+
+
+func get_snap_transition_type() -> Tween.TransitionType:
+	match snap_ease_curve:
+		EaseCurve.BACK: return Tween.TRANS_BACK
+		EaseCurve.QUINT: return Tween.TRANS_QUINT
+		EaseCurve.EXPO: return Tween.TRANS_EXPO
+		_: return Tween.TRANS_CUBIC

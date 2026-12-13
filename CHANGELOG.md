@@ -4,6 +4,11 @@ All notable changes to the AI Empire build loop and architecture are documented 
 
 ## [Unreleased]
 
+### Phase 3 — Vertical Slice (`phase-3-vertical-slice`)
+- **Task 3.1:** Added the playable grey-box vertical slice room ([vertical_slice.tscn](scenes/vertical_slice.tscn)) with 1× 42U rack, 1× 4U server chassis, 1× GPU, 2× power cables, and energized wall power pillar.
+- Implemented [VSBuildController](scripts/vertical_slice/vs_build_controller.gd), [VSPartActor](scripts/vertical_slice/vs_part_actor.gd), [VSHUD](scripts/vertical_slice/vs_hud.gd), [VSGreyboxMesh](scripts/vertical_slice/vs_greybox_mesh.gd), [VSCablePort](scripts/vertical_slice/vs_cable_port.gd), and [VSCableVisual](scripts/vertical_slice/vs_cable_visual.gd) supporting click-to-pick-up/place anywhere (including cables), nested Inspect Mode (`F`), magnetic slot snapping, wired-move warning + realistic unplug (`X`), and full `Ctrl+Z` / `Ctrl+Y` Undo/Redo.
+- Added [verify_vertical_slice.tscn](scenes/verify_vertical_slice.tscn) headless verification (`TOTAL FAILURES: 0`).
+
 ### Phase 2 — Core Architecture (`phase-2-architecture`)
 - **Task 2.1:** Added typed Resource schemas ([part_data.gd](scripts/build/part_data.gd), [slot_def.gd](scripts/build/slot_def.gd), [connector_def.gd](scripts/build/connector_def.gd), [part_sound_profile.gd](scripts/build/part_sound_profile.gd), [feel_config.gd](scripts/build/feel_config.gd)) and [PartRegistry](scripts/build/part_registry.gd) autoload for zero-code `.tres` discovery.
 - Extended [GameEvents](scripts/core/game_events.gd) with typed build-loop, slot, cable, power, undo/redo, SFX, and VFX signals.

@@ -1,0 +1,181 @@
+class_name VerticalSliceScene
+extends Node3D
+
+var feel: FeelConfig = null
+var build_root: ContainerModel = null
+var controller: VSBuildController = null
+var hud: VSHUD = null
+
+var wall_ports: Array[VSCablePort] = []
+var rack_actor: VSPartActor = null
+var server_actor: VSPartActor = null
+var gpu_actor: VSPartActor = null
+var cable_actors: Array[VSPartActor] = []
+
+var _recovery_pos: Vector3 = Vector3(1.1, 0.85, -1.5)
+
+
+func _ready() -> void:
+	feel = ResourceLoader.load("res://resources/config/default_feel_config.tres") as FeelConfig
+	if feel == null:
+		feel = FeelConfig.new()
+	build_root = ContainerModel.create("vs_world_root", "vs_world_root")
+
+	_build_environment()
+	_build_room_geometry()
+	_build_wall_power_pillar()
+
+	hud = VSHUD.new()
+	add_child(hud)
+
+	controller = VSBuildController.new()
+	controller.position = Vector3(0.0, 0.05, 1.8)
+	add_child(controller)
+	controller.setup(self, build_root, hud, feel)
+
+	for i in range(wall_ports.size()):
+		controller.register_root_port("wall_pillar", "wall_ac_%d" % i, wall_ports[i])
+
+	_spawn_vertical_slice_hardware()
+
+
+func _process(_delta: float) -> void:
+	# FS-4.2: Out-of-bounds recovery watchdog
+	for act_v in get_tree().get_nodes_in_group("vs_part_actors"):
+		var act := act_v as VSPartActor
+		if act != null and act.is_loose and act != controller.carried_actor and act.global_position.y < feel.world_min_y:
+			act.global_position = _recovery_pos
+			act.model.world_position = _recovery_pos
+			GameEvents.notification_pushed.emit("Recovered %s back to workbench." % act.part_data.display_name, "info")
+
+
+func _build_environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var smat := ProceduralSkyMaterial.new()
+	smat.sky_top_color = Color(0.42, 0.58, 0.78)
+	smat.sky_horizon_color = Color(0.80, 0.85, 0.90)
+	smat.ground_bottom_color = Color(0.25, 0.27, 0.30)
+	smat.ground_horizon_color = Color(0.60, 0.64, 0.68)
+	sky.sky_material = smat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.75
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-50.0, 32.0, 0.0)
+	sun.light_energy = 1.35
+	sun.shadow_enabled = true
+	add_child(sun)
+
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-30.0, -145.0, 0.0)
+	fill.light_energy = 0.50
+	fill.light_color = Color(0.86, 0.92, 1.0)
+	add_child(fill)
+
+
+func _build_room_geometry() -> void:
+	var floor_mat := VSGreyboxMesh.make_standard_mat(Color(0.72, 0.74, 0.78), 0.05, 0.80)
+	_add_static_box("Floor", Vector3(0.0, -0.1, 0.0), Vector3(14.0, 0.2, 12.0), floor_mat)
+
+	var grid_mat := VSGreyboxMesh.make_standard_mat(Color(0.55, 0.58, 0.64), 0.0, 0.85)
+	for gx in range(-6, 7, 2):
+		_add_static_box("GridX_%d" % gx, Vector3(float(gx), 0.002, 0.0), Vector3(0.025, 0.004, 12.0), grid_mat, false)
+	for gz in range(-5, 6, 2):
+		_add_static_box("GridZ_%d" % gz, Vector3(0.0, 0.002, float(gz)), Vector3(14.0, 0.004, 0.025), grid_mat, false)
+
+	var wall_mat := VSGreyboxMesh.make_standard_mat(Color(0.82, 0.84, 0.88), 0.0, 0.88)
+	_add_static_box("BackWall", Vector3(0.0, 2.0, -3.5), Vector3(14.0, 4.0, 0.2), wall_mat)
+	_add_static_box("LeftWall", Vector3(-6.5, 2.0, 0.0), Vector3(0.2, 4.0, 12.0), wall_mat)
+	_add_static_box("RightWall", Vector3(6.5, 2.0, 0.0), Vector3(0.2, 4.0, 12.0), wall_mat)
+
+	# Workbench
+	var top_mat := VSGreyboxMesh.make_standard_mat(Color(0.48, 0.35, 0.23), 0.05, 0.68)
+	var leg_mat := VSGreyboxMesh.make_standard_mat(Color(0.16, 0.18, 0.22), 0.5, 0.55)
+	_add_static_box("WorkbenchTop", Vector3(1.25, 0.77, -1.5), Vector3(2.0, 0.06, 0.90), top_mat)
+	for lx in [0.32, 2.18]:
+		for lz in [-1.88, -1.12]:
+			_add_static_box("BenchLeg", Vector3(lx, 0.37, lz), Vector3(0.07, 0.74, 0.07), leg_mat)
+
+	_add_label("WORKBENCH (PARTS)", Vector3(1.25, 1.55, -1.9), Color(0.18, 0.42, 0.78), 32)
+	_add_label("42U SERVER RACK", Vector3(-0.85, 2.28, -1.5), Color(0.18, 0.62, 0.45), 32)
+
+
+func _build_wall_power_pillar() -> void:
+	var pillar_mat := VSGreyboxMesh.make_standard_mat(Color(0.22, 0.24, 0.28), 0.35, 0.55)
+	_add_static_box("PowerPillar", Vector3(-1.85, 0.65, -1.5), Vector3(0.24, 1.30, 0.24), pillar_mat)
+	_add_label("WALL POWER 240V", Vector3(-1.85, 1.48, -1.5), Color(0.95, 0.62, 0.15), 26)
+
+	for i in range(2):
+		var cdef := ConnectorDef.new()
+		cdef.connector_id = "wall_ac_%d" % i
+		cdef.display_name = "Wall 240V Outlet %d" % (i + 1)
+		cdef.kind = ConnectorDef.Kind.POWER
+		cdef.role = ConnectorDef.Role.SOURCE
+		cdef.is_root_source = true
+		cdef.local_position = Vector3(-1.72, 0.82 + float(i) * 0.22, -1.5)
+		cdef.local_rotation_deg = Vector3(0.0, 90.0, 0.0)
+
+		var port := VSCablePort.new()
+		port.configure(cdef, self, "wall_pillar")
+		add_child(port)
+		wall_ports.append(port)
+
+
+func _spawn_vertical_slice_hardware() -> void:
+	rack_actor = _spawn_actor("rack_corbel_n4", "vs_rack_1", Vector3(-0.85, 0.0, -1.5), Vector3.ZERO)
+	server_actor = _spawn_actor("server_node_4u_gpu", "vs_server_1", Vector3(0.75, 0.80, -1.5), Vector3.ZERO)
+	gpu_actor = _spawn_actor("gpu_varro_apex40", "vs_gpu_1", Vector3(1.38, 0.83, -1.5), Vector3.ZERO)
+
+	cable_actors.clear()
+	cable_actors.append(_spawn_actor("cable_power_std", "vs_cable_1", Vector3(1.85, 0.80, -1.68), Vector3.ZERO))
+	cable_actors.append(_spawn_actor("cable_power_std", "vs_cable_2", Vector3(1.85, 0.80, -1.32), Vector3.ZERO))
+
+
+func _spawn_actor(part_id: String, inst_id: String, pos: Vector3, rot_deg: Vector3) -> VSPartActor:
+	var m := ContainerModel.create(part_id, inst_id)
+	m.world_position = pos
+	m.world_rotation_deg = rot_deg
+	var act := VSPartActor.new()
+	act.setup(m, feel, true)
+	add_child(act)
+	controller.register_actor(act)
+	return act
+
+
+func _add_static_box(n_name: String, pos: Vector3, sz: Vector3, mat: Material, with_col: bool = true) -> void:
+	var body := StaticBody3D.new()
+	body.name = n_name
+	body.position = pos
+	if with_col:
+		var col := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = sz
+		col.shape = box
+		body.add_child(col)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.material_override = mat
+	body.add_child(mi)
+	add_child(body)
+
+
+func _add_label(text: String, pos: Vector3, col: Color, font_size: int) -> void:
+	var lbl := Label3D.new()
+	lbl.text = text
+	lbl.position = pos
+	lbl.font_size = font_size
+	lbl.pixel_size = 0.0035
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.modulate = col
+	lbl.outline_size = 6
+	add_child(lbl)
