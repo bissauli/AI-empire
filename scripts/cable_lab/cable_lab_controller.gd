@@ -3,6 +3,7 @@ extends CharacterBody3D
 
 const RAY_LENGTH := 4.2
 const SAVE_PATH := "user://cable_lab_save.json"
+var save_path: String = SAVE_PATH
 
 var feel: FeelConfig = null
 var graph: ConnectionGraph = null
@@ -282,6 +283,8 @@ func start_cable_routing(start_port: CLPortNode) -> void:
 
 func cancel_cable_routing() -> void:
 	cables.cancel_routing(held.carried_cable, hud)
+	if ism.current_state == InteractionStateMachine.State.ROUTING_CABLE:
+		ism.step_back()
 
 
 func connect_ports(port_a: CLPortNode, port_b: CLPortNode, cable_actor: CLCableActor) -> CompatibilityResult:
@@ -300,25 +303,29 @@ func unplug_port_into_hand(port: CLPortNode) -> void:
 
 func undo_last() -> void:
 	if history.undo():
-		_sync_visuals_from_graph(); GameEvents.notification_pushed.emit("Undid action", "info")
+		_sync_visuals_from_graph(); GameEvents.notification_pushed.emit(Loc.t("HISTORY_UNDO"), "info")
 
 
 func redo_last() -> void:
 	if history.redo():
-		_sync_visuals_from_graph(); GameEvents.notification_pushed.emit("Redid action", "info")
+		_sync_visuals_from_graph(); GameEvents.notification_pushed.emit(Loc.t("HISTORY_REDO"), "info")
 
 
 func save_lab() -> Error:
-	var err := BuildSerializer.save_graph_to_file(graph, SAVE_PATH)
-	if err == OK: GameEvents.notification_pushed.emit("Saved Cable Lab connections!", "success")
+	var err := BuildSerializer.save_graph_to_file(graph, save_path)
+	if err == OK: GameEvents.notification_pushed.emit(Loc.t("LAB_SAVED"), "success")
 	return err
 
 
 func load_lab() -> bool:
-	if BuildSerializer.load_graph_from_file(SAVE_PATH, graph):
-		_sync_visuals_from_graph(); GameEvents.notification_pushed.emit("Loaded Cable Lab connections!", "success")
+	if BuildSerializer.load_graph_from_file(save_path, graph):
+		history.clear()
+		if cables.routing_start_port != null: cancel_cable_routing()
+		cables.clear_visuals()
+		_update_held_hud()
+		_sync_visuals_from_graph(); GameEvents.notification_pushed.emit(Loc.t("LAB_LOADED"), "success")
 		return true
-	GameEvents.notification_pushed.emit("No saved Cable Lab found yet (press F5 first).", "warning")
+	GameEvents.notification_pushed.emit(Loc.t("LAB_LOAD_ERROR"), "warning")
 	return false
 
 

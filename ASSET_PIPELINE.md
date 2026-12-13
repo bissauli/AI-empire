@@ -101,3 +101,6 @@ Because this project targets **GL Compatibility (WebGL 2)** in the browser:
 ## Inspect rack channels
 
 Keep the rack rear at local -Z. The virtual rear channels follow PartData.bounds_offset and bounds_size, with rack_channel_clearance_m outside the rear and side faces. No additional GLB markers are required. Guides use world coordinates in meters.
+## Placement origin contract
+
+For horizontal placement the ghost and final actor use the same authored lower bound, bounds_offset.y minus half of bounds_size.y. Author centered components and base-origin chassis accordingly. Yaw rotates the bounds offset for clearance queries. Check the preview at 0 and 90 degrees after changing a model origin.

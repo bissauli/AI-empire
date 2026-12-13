@@ -24,6 +24,7 @@ func _run() -> void:
 		return
 
 	var vs := vs_packed.instantiate() as VerticalSliceScene
+	vs.save_path = "user://verify_vertical_slice_room.json"
 	get_tree().root.add_child(vs)
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -92,6 +93,12 @@ func _run() -> void:
 			var act := item["actor"] as VSPartActor
 			_assert(ctrl.carried_actor == null and act.is_loose, "LMB placed %s back onto workbench" % iname)
 
+	for part in vs.showcase_actors:
+		var surface := Vector3(1.0, 0.8, 0.0)
+		var origin := PlacementGhostController.surface_position(part.part_data, surface)
+		var bottom := origin.y + part.part_data.bounds_offset.y - part.part_data.bounds_size.y * 0.5
+		_assert(is_equal_approx(bottom, surface.y), "Authored base rests on bench for " + part.part_data.id)
+
 	# 1. Enter Inspect on Rack, verify 4U server appears in Bench Parts strip, & mount into U9
 	ctrl.enter_inspect_actor(rack)
 	_assert(ctrl.ism.is_inspecting() and ctrl.ism.get_active_inspect_container() == rack.model, "Entered Inspect Mode on Rack")
@@ -109,6 +116,8 @@ func _run() -> void:
 	_assert(srv.model.panel_open == true, "Opened server access lid")
 	var gpu_ok := ctrl.install_actor_into_slot(srv, "gpu_0", gpu)
 	_assert(gpu_ok.ok and srv.model.is_slot_occupied("gpu_0"), "Installed Apex 40 GPU into gpu_0")
+
+	_assert(not srv.model.install_part("gpu_1", gpu.model).ok, "Same GPU cannot occupy two bays")
 
 	# 3. Connect Wall -> Rack -> Server power cables
 	var rack_in := rack.ports.get("rack_ac_in") as CLPortNode
@@ -160,8 +169,55 @@ func _run() -> void:
 	_assert(vs.rack_actor.model.get_used_u_count() == 4, "Reloaded rack restored 4U occupancy")
 	_assert(vs.server_actor.model.panel_open and vs.server_actor.model.is_slot_occupied("gpu_0"), "Reloaded server restored open lid & GPU")
 	_assert(vs.connection_graph.edges.size() == 2 and vs.server_actor.is_container_energized(), "Reloaded rack restored 2 cables & energized server")
-	if FileAccess.file_exists(VerticalSliceScene.SAVE_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(VerticalSliceScene.SAVE_PATH))
+
+	# 9. A loose server can hold components and a partial build must keep the exact remaining coil.
+	vs.reset_room()
+	await get_tree().process_frame
+	ctrl._toggle_actor_panel(vs.server_actor)
+	_assert(ctrl.install_actor_into_slot(vs.server_actor, "gpu_0", vs.gpu_actor).ok, "Installed GPU in unmounted server")
+	var inlet := vs.rack_actor.ports.get("rack_ac_in") as CLPortNode
+	_assert(ctrl.connect_ports_with_cable(vs.wall_ports[0], inlet, vs.cable_actors[0]).ok, "Only wall-to-rack cable connected")
+	var coil_position := Vector3(1.65, 0.80, -1.42)
+	vs.cable_actors[1].global_position = coil_position
+	await get_tree().process_frame
+	_assert(vs.save_rack() == OK, "Saved partially wired room")
+	vs.reset_room()
+	await get_tree().process_frame
+	_assert(vs.load_rack(), "Loaded partially wired room")
+	await get_tree().process_frame
+	_assert(vs.server_actor != null and vs.server_actor.is_loose and vs.server_actor.model.is_slot_occupied("gpu_0"), "Loose server retains its GPU")
+	_assert(vs.gpu_actor != null and not vs.gpu_actor.is_loose and vs.gpu_actor.parent_actor == vs.server_actor, "GPU actor reattached to loose server")
+	_assert(vs.connection_graph.edges.size() == 1 and vs.rack_actor.is_container_energized(), "Only wall-to-rack connection restored")
+	_assert(vs.cable_actors.size() == 1, "Exactly one coil remains")
+	if vs.cable_actors.size() == 1:
+		var remaining := vs.cable_actors[0]
+		_assert(remaining.cable_data.id == "cable_iec_c13_c14_1_5m", "Remaining coil is the IEC cable")
+		_assert(remaining.global_position.is_equal_approx(coil_position), "Remaining coil retains its bench position")
+
+	_assert(ctrl._checklist_flags[1] and not ctrl._checklist_flags[0] and not ctrl._checklist_flags[2], "Checklist reflects actual partial layout")
+	var saved_room := BuildSerializer.load_build_dict_from_file(vs.save_path)
+	var coil := vs.cable_actors[0]
+	ctrl._pick_up_loose_cable(coil)
+	_assert(vs.save_rack() == ERR_BUSY and BuildSerializer.load_build_dict_from_file(vs.save_path) == saved_room, "Transient grab cannot overwrite saved room")
+	ctrl._handle_cancel()
+	await get_tree().create_timer(0.2).timeout
+	_assert(ctrl.carried_cable == null and coil.global_position.is_equal_approx(coil_position), "Quick cancel stops lift and returns coil")
+	var active_rack := vs.rack_actor
+	var broken := saved_room.duplicate(true)
+	broken.bench.append(broken.bench[0])
+	_assert(BuildSerializer.save_snapshot(broken, vs.save_path) == OK and not vs.load_rack(), "Duplicate instance rejected")
+	_assert(vs.rack_actor == active_rack and vs.server_actor.model.is_slot_occupied("gpu_0"), "Failed load leaves live nodes intact")
+	broken = saved_room.duplicate(true)
+	broken.connection_graph.edges[0].to_port_id = "absent_port"
+	_assert(BuildSerializer.save_snapshot(broken, vs.save_path) == OK and not vs.load_rack() and vs.rack_actor == active_rack, "Missing port cannot replace a live room")
+	var legacy := BuildSerializer.serialize_build_state(vs.build_root, vs.connection_graph)
+	_assert(BuildSerializer.save_snapshot(legacy, vs.save_path) == OK, "Wrote rack-only legacy layout")
+	var full_path := ProjectSettings.globalize_path(vs.save_path)
+	_assert(DirAccess.rename_absolute(full_path, full_path + ".previous") == OK, "Simulate interrupted replacement")
+	_assert(vs.load_rack() and vs.cable_actors.size() == 1 and vs.cable_actors[0].cable_data.id == "cable_iec_c13_c14_1_5m", "Recover legacy inventory by type after interrupted write")
+	_assert(vs.save_rack() == OK and not FileAccess.file_exists(vs.save_path + ".previous"), "Republish recovered room")
+	if FileAccess.file_exists(vs.save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(vs.save_path))
 
 	vs.queue_free()
 	_finish()

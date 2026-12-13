@@ -34,6 +34,7 @@ func _run() -> void:
 	_assert(get_tree().get_nodes_in_group("cl_cable_actors").size() == 4, "4 starter loose cables spawned on workbench")
 
 	var ctrl := lab.controller
+	ctrl.save_path = "user://verify_lab_physics.json"
 
 	# 2. True physical length (1u = 1m): 3.0m cable across < 1.0m ports keeps real slack
 	var sim_3m := CablePhysicsSim.new()
@@ -66,6 +67,9 @@ func _run() -> void:
 	var p_sw_eth := ctrl._port_nodes.get("tor_switch:eth_10g") as CLPortNode
 	_assert(p_sw_eth != null, "Found tor_switch:eth_10g port")
 	ctrl.pick_up_cable(spawned_cat5)
+	ctrl.start_cable_routing(p_sw_eth)
+	ctrl.cancel_cable_routing()
+	_assert(ctrl.ism.current_state == InteractionStateMachine.State.CARRYING and ctrl.carried_cable == spawned_cat5, "Manual cancel leaves cable in hand")
 	ctrl.start_cable_routing(p_sw_eth)
 	_assert(ctrl.routing_start_port == p_sw_eth, "Started routing 0.5m Cat5e from tor_switch:eth_10g")
 	ctrl.global_position = p_sw_eth.global_position + Vector3(0.0, 0.0, 2.2)
@@ -114,8 +118,13 @@ func _run() -> void:
 	_assert(lab.graph.edges.size() == 2, "Disconnected 1 cable before reload")
 	_assert(ctrl.load_lab() == true and lab.graph.edges.size() == 3, "Loaded Cable Lab graph restored all 3 cables")
 
-	if FileAccess.file_exists(CableLabController.SAVE_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(CableLabController.SAVE_PATH))
+	_assert(not ctrl.history.can_undo(), "Load discards commands for the previous lab state")
+	var malformed := lab.graph.to_dict()
+	malformed.edges.append(malformed.edges[0])
+	_assert(BuildSerializer.save_snapshot(malformed, ctrl.save_path) == OK, "Create conflicting test connections")
+	_assert(not ctrl.load_lab() and lab.graph.edges.size() == 3 and p_srv_fib.is_occupied(), "Invalid lab topology leaves graph and visuals intact")
+	if FileAccess.file_exists(ctrl.save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(ctrl.save_path))
 
 	lab.queue_free()
 	_finish()

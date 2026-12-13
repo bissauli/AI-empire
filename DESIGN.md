@@ -101,3 +101,12 @@ Desktop PC cases, 1U/4U server chassis, and 42U server racks share **one unified
 ## Phase 6.2 · Inspect cable routing
 
 CableRoutingController keeps transient manual guides and an optional rack channel. CableRoutePlanner measures the world-space polyline and selects the shortest catalog entry accepted by ConnectionGraph. Preview, beacons and connection validation share this distance. Committed CableEdge.waypoints survive history and serialization. Guided visuals round the bends and constrain the spans. Free cables retain CablePhysicsSim.
+## Phase 6 · Foundation review 1
+
+The scene owns the room lifetime. RoomSnapshot captures the rack, each independent workbench hierarchy, loose coil IDs and poses, and the connection graph. The top-level container retains schema_version 1. room_version 2 adds bench and coils. Old rack-only saves rebuild missing starter inventory by catalog ID. Old saves cannot recover unrecorded loose builds. The current scenario requires its named starter actors.
+
+Decode builds temporary models and validates identity, slot compatibility and graph topology before live nodes are cleared. Cable reach is checked at placement, not inferred from serialized transforms. Save writes and verifies a sibling .tmp file before replacement. A missing target can be read from .previous after an interrupted rename. No command history or temporary hand state is serialized.
+
+The room checklist derives from the mounted server, its required GPU bay, power path and power state. Tutorial steps consume this state. Commands use stable cable IDs across the loose actor and graph edge representations. Tests inject separate save paths.
+
+Remaining review areas include room-specific assumptions in the controller, physical placement on irregular surfaces, electrical and thermal rules, and exported browser interaction.

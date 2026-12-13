@@ -80,16 +80,34 @@ func _run() -> void:
 	_assert(BuildInput.get_action_key_label(&"build_inspect") == "F", "Reset restores build_inspect label to F")
 	_assert(BuildInput.load_user_bindings(tmp_bind) == false, "Reset removed temp bindings file")
 
-	# 5. DiagnosticsPanel
+	# 5. Diagnostics and tutorial use the same live build, without writing player preferences.
 	var diag_before := vs.diagnostics_panel.refresh(vs.build_root, vs.connection_graph, [vs.server_actor.model])
 	_assert((diag_before["issues"] as Array).size() > 0, "DiagnosticsPanel reports issues before server is installed/wired")
-	vs.controller.install_actor_into_slot(vs.rack_actor, "u_9", vs.server_actor)
-	vs.controller._toggle_actor_panel(vs.server_actor)
-	vs.controller.install_actor_into_slot(vs.server_actor, "gpu_0", vs.gpu_actor)
-	vs.controller.connect_ports_with_cable(vs.wall_ports[0], vs.rack_actor.ports["rack_ac_in"], vs.cable_actors[0])
-	vs.controller.connect_ports_with_cable(vs.rack_actor.ports["rack_pdu_out_0"], vs.server_actor.ports["psu_ac_in"], vs.cable_actors[1])
-	vs.controller._toggle_actor_panel(vs.server_actor)
-	vs.controller._toggle_actor_power(vs.server_actor)
+	var tut := vs.tutorial_overlay
+	tut.bind_settings(null)
+	tut.start_tutorial(true)
+	_assert(tut.get_current_step() == 0, "Tutorial starts at step 0")
+	var ctrl := vs.controller
+	ctrl.held.pick_up_actor(vs.server_actor, ctrl.hold_point, ctrl.feel, ctrl, ctrl.ism)
+	_assert(ctrl.held.carried_actor == vs.server_actor and tut.get_current_step() == 1, "Picking up the server advances the tutorial")
+	ctrl.enter_inspect_actor(vs.rack_actor)
+	_assert(ctrl.ism.is_inspecting() and tut.get_current_step() == 2, "Inspecting the rack advances the tutorial")
+	_assert(ctrl.install_actor_into_slot(vs.rack_actor, "u_9", vs.server_actor).ok, "Install server in rack")
+	_assert(tut.get_current_step() == 3, "Mounting the server advances the tutorial")
+	_assert(ctrl.ism.current_state == InteractionStateMachine.State.INSPECTING and ctrl.carried_actor == null, "Mounting releases the hand while keeping Inspect")
+	ctrl._toggle_actor_panel(vs.server_actor)
+	_assert(ctrl.install_actor_into_slot(vs.server_actor, "gpu_0", vs.gpu_actor).ok, "Install GPU in server")
+	_assert(ctrl.connect_ports_with_cable(vs.wall_ports[0], vs.rack_actor.ports["rack_ac_in"], vs.cable_actors[0]).ok, "Connect wall to rack")
+	_assert(tut.get_current_step() == 3, "Wall connection alone cannot finish wiring")
+	_assert(ctrl.connect_ports_with_cable(vs.rack_actor.ports["rack_pdu_out_0"], vs.server_actor.ports["psu_ac_in"], vs.cable_actors[1]).ok, "Connect rack to server")
+	_assert(tut.get_current_step() == 4 and not tut.is_completed(), "Cabling advances to the power step")
+	ctrl._toggle_actor_panel(vs.server_actor)
+	ctrl._toggle_actor_power(vs.server_actor)
+	_assert(vs.server_actor.model.is_powered and tut.is_completed(), "Powering the server completes the tutorial")
+	_assert(ctrl._checklist_flags[3], "Power checklist follows startup")
+	ctrl._toggle_actor_power(vs.server_actor)
+	_assert(not ctrl._checklist_flags[3], "Checklist follows shutdown")
+	ctrl._toggle_actor_power(vs.server_actor)
 	for edge in vs.connection_graph.edges:
 		edge.min_bend_violated = false
 	var diag_after := vs.diagnostics_panel.refresh(vs.build_root, vs.connection_graph, [])
@@ -110,20 +128,7 @@ func _run() -> void:
 	if FileAccess.file_exists(tmp_prefs):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_prefs))
 
-	# 7. TutorialOverlay progression, skip & replay
-	var tut := vs.tutorial_overlay
-	tut.start_tutorial(true)
-	_assert(tut.get_current_step() == 0, "Tutorial starts at step 0")
-	GameEvents.part_picked_up.emit("server_node_4u_gpu", "s1")
-	_assert(tut.get_current_step() == 1, "Tutorial advances to step 1 on part_picked_up")
-	GameEvents.interaction_state_changed.emit(&"Idle", &"Inspecting")
-	_assert(tut.get_current_step() == 2, "Tutorial advances to step 2 on Inspecting")
-	GameEvents.slot_part_attached.emit("rack", "u_9", "server_node_4u_gpu")
-	_assert(tut.get_current_step() == 3, "Tutorial advances to step 3 on slot_part_attached")
-	GameEvents.cable_connected.emit("c1", "p1", "p2")
-	_assert(tut.get_current_step() == 4, "Tutorial advances to step 4 on cable_connected")
-	GameEvents.container_power_changed.emit("s1", true)
-	_assert(tut.is_completed(), "Tutorial completes on container_power_changed(true)")
+	# 7. Tutorial replay and skip
 	tut.replay_tutorial()
 	_assert(not tut.is_completed() and tut.get_current_step() == 0, "Tutorial replay resets to step 0")
 	tut.skip_tutorial()

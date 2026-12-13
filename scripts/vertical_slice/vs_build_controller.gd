@@ -1,6 +1,9 @@
 class_name VSBuildController
 extends CharacterBody3D
 
+signal build_progress_changed(mounted: bool, gpu: bool, wired: bool, powered: bool)
+
+var tutorial_server: VSPartActor
 const RAY_LENGTH := 4.0
 
 var feel: FeelConfig = null
@@ -8,7 +11,6 @@ var root_model: ContainerModel = null
 var connection_graph: ConnectionGraph = null
 var world_node: Node3D = null
 var hud: VSHUD = null
-var _cable_origin := Transform3D.IDENTITY
 var debug_overlay_open: bool = false
 
 var ism: InteractionStateMachine = InteractionStateMachine.new()
@@ -109,11 +111,13 @@ func set_debug_overlay_open(open: bool) -> void:
 
 func clear_transient_state() -> void:
 	cables.clear()
+	if hud != null: hud.set_cable_meter(false)
 	ghost.clear()
 	held.clear()
 	_hovered_port = null
 	_snapped_slot = null
 	_snapped_slot_result = null
+	tutorial_server = null
 	_actor_registry.clear()
 	history.clear()
 	ism.force_reset_to_idle()
@@ -211,7 +215,7 @@ func _room_primary_action() -> void:
 	var hit := targeting.sample_room_hit(rig.raycast)
 	if held.moving_actor != null:
 		if hit.is_colliding and hit.normal.y > 0.55 and ghost.is_valid:
-			move_actor_to(held.moving_actor, hit.point, Vector3(0.0, ghost.yaw_deg, 0.0))
+			move_actor_to(held.moving_actor, ghost.surface_position(held.moving_actor.part_data, hit.point), Vector3(0.0, ghost.yaw_deg, 0.0))
 			held.moving_actor = null; ghost.clear()
 			ism.transition_to(InteractionStateMachine.State.IDLE); _update_held_hud()
 		else:
@@ -237,7 +241,7 @@ func _room_primary_action() -> void:
 		return
 	if held.carried_actor != null:
 		if hit.is_colliding and hit.normal.y > 0.55 and ghost.is_valid:
-			var ppos := hit.point + (Vector3(0.0, held.carried_actor.part_data.bounds_size.y * 0.5, 0.0) if held.carried_actor.part_data.category == PartData.Category.GPU else Vector3.ZERO)
+			var ppos := ghost.surface_position(held.carried_actor.part_data, hit.point)
 			history.execute_command(BuildCommands.PlaceLooseActorCommand.new(held, world_node, held.carried_actor, ppos, Vector3(0.0, ghost.yaw_deg, 0.0)))
 			held.carried_actor = null; ghost.clear(); ism.transition_to(InteractionStateMachine.State.IDLE); _update_held_hud()
 			GameEvents.sfx_requested.emit(&"place_surface", ppos, true, 1.0)
@@ -273,9 +277,9 @@ func _try_enter_inspect_from_room() -> void:
 
 
 func enter_inspect_actor(actor: VSPartActor) -> void:
-	if actor == null or actor.model == null: return
+	if actor == null or actor.model == null or actor == held.carried_actor: return
 	var was_inspecting := ism.is_inspecting()
-	ism.enter_inspect(actor.model)
+	if not ism.enter_inspect(actor.model): return
 	rig.sync_mouse_mode(true, debug_overlay_open)
 	rig.set_inspect_active(true, not was_inspecting)
 	inspect_ctrl.enter_actor(actor, rig.inspect_camera, feel, self)
@@ -376,11 +380,8 @@ func _handle_cancel() -> void:
 		held.cancel_moving_actor(ism); ghost.clear(); _update_held_hud(); return
 	if cables.routing_start_port != null:
 		cables.cancel_routing(held.carried_cable, hud); ism.step_back(); _update_held_hud(); return
-	if ism.is_inspecting() and held.carried_actor != null and ism.current_state == InteractionStateMachine.State.CARRYING:
-		held.place_actor_immediate(held.carried_actor, world_node, held.carried_actor.model.world_position, held.carried_actor.model.world_rotation_deg)
-		held.carried_actor = null; ghost.clear(); ism.step_back(); _refresh_inspect_bench_strip(); _update_held_hud(); return
-	if ism.is_inspecting() and held.carried_cable != null:
-		_return_inspect_cable()
+	if held.carried_actor != null or held.carried_cable != null:
+		_return_held_item()
 		_refresh_inspect_bench_strip()
 		_update_held_hud()
 		return
@@ -411,14 +412,17 @@ func _handle_rotate() -> void:
 
 
 func install_actor_into_slot(host_actor: VSPartActor, slot_id: String, child_actor: VSPartActor) -> CompatibilityResult:
-	if host_actor == null or child_actor == null: return CompatibilityResult.fail("Missing host or child part.")
+	if host_actor == null or child_actor == null: return CompatibilityResult.fail(Loc.t("NOTIF_MISSING_HOST_CHILD"))
+	if not child_actor.is_loose or child_actor == host_actor:
+		return CompatibilityResult.fail(Loc.t("PART_ALREADY_INSTALLED"))
 	var res := history.execute_command(BuildCommands.InstallPartCommand.new(host_actor.model, slot_id, child_actor.model))
 	if res.ok:
+		held.stop_hand_motion()
 		host_actor.attach_child_actor(slot_id, child_actor, true)
-		if held.carried_actor == child_actor: held.carried_actor = null
+		if held.carried_actor == child_actor:
+			held.carried_actor = null
+			ism.transition_to(InteractionStateMachine.State.INSPECTING if ism.is_inspecting() else InteractionStateMachine.State.IDLE)
 		ghost.clear(); host_actor.set_slot_beacons_for_part(null, "")
-		if host_actor.part_data.is_rack(): _checklist_flags[0] = true
-		elif child_actor.part_data.category == PartData.Category.GPU: _checklist_flags[1] = true
 		_sync_checklist(); _refresh_inspect_bench_strip(); _update_held_hud()
 		var snd := child_actor.part_data.sound_profile.snap_event if child_actor.part_data.sound_profile != null else &"part_snap_medium"
 		GameEvents.sfx_requested.emit(snd, host_actor.global_position, true, 1.0); trigger_camera_kick(1.0, -1.0)
@@ -426,7 +430,7 @@ func install_actor_into_slot(host_actor: VSPartActor, slot_id: String, child_act
 
 
 func remove_slot_to_hand(host_actor: VSPartActor, slot_id: String) -> CompatibilityResult:
-	if host_actor == null: return CompatibilityResult.fail("No host container.")
+	if host_actor == null: return CompatibilityResult.fail(Loc.t("NOTIF_NO_HOST"))
 	var res := history.execute_command(BuildCommands.RemovePartCommand.new(host_actor.model, slot_id))
 	if not res.ok:
 		host_actor.play_error_shake(); _emit_error(res.reason); return res
@@ -434,7 +438,7 @@ func remove_slot_to_hand(host_actor: VSPartActor, slot_id: String) -> Compatibil
 	if detached != null:
 		ghost.yaw_deg = held.pick_up_actor(detached, rig.hold_point, feel, self, ism)
 		_refresh_inspect_bench_strip(); _update_held_hud()
-	_checklist_flags[4] = true; _sync_checklist()
+	_sync_checklist()
 	GameEvents.sfx_requested.emit(&"part_remove", host_actor.global_position, true, 1.0)
 	return res
 
@@ -467,6 +471,8 @@ func _toggle_actor_power(actor: VSPartActor) -> void:
 	if actor == null or actor.model == null: return
 	if actor.model.is_powered:
 		actor.model.set_powered(false); actor.sync_power_visual()
+		_sync_inspect_hud_controls()
+		_sync_checklist()
 		GameEvents.container_power_changed.emit(actor.model.instance_id, false)
 		GameEvents.sfx_requested.emit(&"power_off", actor.global_position, true, 1.0); return
 	var errors := CompatibilityEngine.diagnose_boot(actor.model, actor.is_container_energized())
@@ -475,13 +481,12 @@ func _toggle_actor_power(actor: VSPartActor) -> void:
 		GameEvents.container_power_changed.emit(actor.model.instance_id, true)
 		GameEvents.notification_pushed.emit(Loc.t("NOTIF_POWER_ON_SUCCESS", [actor.part_data.display_name]), "success")
 		GameEvents.sfx_requested.emit(&"power_on", actor.global_position, true, 1.0)
-		trigger_camera_kick(0.5, 1.0); _checklist_flags[3] = true; _sync_checklist()
+		trigger_camera_kick(0.5, 1.0); _sync_checklist()
 	else:
 		actor.play_error_shake(); _emit_error(errors[0])
 
 
 func _pick_up_loose_cable(cable: CLCableActor) -> void:
-	_cable_origin = cable.global_transform
 	ghost.yaw_deg = held.pick_up_cable(cable, rig.hold_point, feel, null if ism.is_inspecting() else self, ism, not ism.is_inspecting())
 	if ism.is_inspecting(): _refresh_inspect_bench_strip()
 	_update_held_hud()
@@ -501,9 +506,9 @@ func connect_ports_with_cable(port_a: CLPortNode, port_b: CLPortNode, cable_acto
 		if held.carried_cable == cable_actor: held.carried_cable = null
 		if ism.is_inspecting(): _refresh_inspect_bench_strip()
 		if hud != null: hud.set_cable_meter(false)
+		held.stop_hand_motion()
 		_update_held_hud(); GameEvents.sfx_requested.emit(&"cable_plug_in", port_b.global_position, true, 1.0)
 		trigger_camera_kick(0.6, -1.0)
-		if connection_graph != null and connection_graph.edges.size() >= 2: _checklist_flags[2] = true; _sync_checklist()
 	return res
 
 
@@ -516,16 +521,18 @@ func _unplug_port_into_hand(port: CLPortNode) -> void:
 
 func undo_last() -> void:
 	if cables.routing_start_port != null: _handle_cancel()
+	var restoring_part := history.peek_undo() is BuildCommands.RemovePartCommand
 	if history.undo():
-		_sync_visuals_from_models(); _checklist_flags[4] = true; _sync_checklist()
-		GameEvents.sfx_requested.emit(&"undo_redo", global_position, false, 0.95); GameEvents.notification_pushed.emit("Undid action", "info")
+		if restoring_part: _checklist_flags[4] = true
+		_sync_visuals_from_models()
+		GameEvents.sfx_requested.emit(&"undo_redo", global_position, false, 0.95); GameEvents.notification_pushed.emit(Loc.t("HISTORY_UNDO"), "info")
 
 
 func redo_last() -> void:
 	if cables.routing_start_port != null: _handle_cancel()
 	if history.redo():
 		_sync_visuals_from_models()
-		GameEvents.sfx_requested.emit(&"undo_redo", global_position, false, 1.05); GameEvents.notification_pushed.emit("Redid action", "info")
+		GameEvents.sfx_requested.emit(&"undo_redo", global_position, false, 1.05); GameEvents.notification_pushed.emit(Loc.t("HISTORY_REDO"), "info")
 
 
 func _sync_visuals_from_models() -> void:
@@ -542,7 +549,10 @@ func _sync_cables_from_graph() -> void:
 
 func _refresh_all_actors_power() -> void:
 	for act_v in _actor_registry.values():
-		if act_v is VSPartActor and is_instance_valid(act_v): (act_v as VSPartActor).refresh_downstream_power()
+		if is_instance_valid(act_v) and act_v is VSPartActor and act_v.parent_actor == null:
+			(act_v as VSPartActor).refresh_downstream_power()
+	_sync_checklist()
+	_sync_inspect_hud_controls()
 
 
 func _inspect_rack() -> VSPartActor:
@@ -552,20 +562,23 @@ func _inspect_rack() -> VSPartActor:
 	return actor
 
 
-func _return_inspect_cable() -> void:
-	held.place_cable_immediate(held.carried_cable, world_node, _cable_origin.origin, _cable_origin.basis.get_euler() * (180.0 / PI))
-	held.carried_cable = null
-	ism.transition_to(InteractionStateMachine.State.INSPECTING)
+func _return_held_item() -> void:
+	if held.carried_cable != null:
+		held.place_cable_immediate(held.carried_cable, world_node, held.cable_origin.origin, held.cable_origin.basis.get_euler() * (180.0 / PI))
+		held.carried_cable = null
+	elif held.carried_actor != null:
+		var model := held.carried_actor.model
+		held.place_actor_immediate(held.carried_actor, world_node, model.world_position, model.world_rotation_deg)
+		held.carried_actor = null
+	ghost.clear()
+	ism.transition_to(InteractionStateMachine.State.INSPECTING if ism.is_inspecting() else InteractionStateMachine.State.IDLE)
 
 
 func _on_hud_select_bench_part(item: Node3D) -> void:
 	if not is_instance_valid(item) or item.is_queued_for_deletion() or not ism.is_inspecting(): return
 	if item == held.carried_actor or item == held.carried_cable: return
 	if cables.routing_start_port != null: _handle_cancel()
-	if held.carried_cable != null: _return_inspect_cable()
-	if held.carried_actor != null:
-		held.place_actor_immediate(held.carried_actor, world_node, held.carried_actor.model.world_position, held.carried_actor.model.world_rotation_deg)
-		held.carried_actor = null
+	_return_held_item()
 	if item is CLCableActor:
 		_pick_up_loose_cable(item)
 		return
@@ -603,12 +616,16 @@ func is_idle_for_pause() -> bool:
 
 func _refresh_inspect_bench_strip() -> void:
 	if hud == null: return
+	hud.set_bench_parts(_get_bench_loose_actors(), held.carried_actor, _get_active_inspect_actor(), loose_coils(), held.carried_cable)
+
+
+func loose_coils() -> Array[CLCableActor]:
 	var coils: Array[CLCableActor] = []
 	for node in get_tree().get_nodes_in_group("cl_cable_actors"):
 		var coil := node as CLCableActor
 		if coil != null and coil.is_loose and coil != held.carried_cable and not coil.is_queued_for_deletion() and world_node.is_ancestor_of(coil):
 			coils.append(coil)
-	hud.set_bench_parts(_get_bench_loose_actors(), held.carried_actor, _get_active_inspect_actor(), coils, held.carried_cable)
+	return coils
 
 
 func _update_held_hud() -> void:
@@ -621,7 +638,15 @@ func _update_held_hud() -> void:
 
 
 func _sync_checklist() -> void:
-	if hud != null: hud.update_checklist(_checklist_flags)
+	if hud == null: return
+	var server := tutorial_server
+	var mounted := server != null and server.parent_actor != null and server.parent_actor.model == root_model
+	_checklist_flags[0] = mounted
+	_checklist_flags[1] = server != null and server.model.is_slot_occupied("gpu_0")
+	_checklist_flags[2] = mounted and server.parent_actor.is_container_energized() and server.is_container_energized()
+	_checklist_flags[3] = server != null and server.model.is_powered
+	hud.update_checklist(_checklist_flags)
+	build_progress_changed.emit(mounted, _checklist_flags[1], _checklist_flags[2], _checklist_flags[3])
 
 
 func trigger_camera_kick(strength_scale: float = 1.0, vertical_dir: float = -1.0) -> void:

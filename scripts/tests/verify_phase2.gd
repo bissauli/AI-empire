@@ -245,6 +245,15 @@ func _run() -> void:
 		_assert(history.redo(), "Redo step succeeded")
 	_assert(rack_u.is_slot_occupied("u_1") and rack_u.cables.size() == 1 and not chassis_u.is_slot_occupied("gpu_0"), "Full redo restores exact final state")
 
+	var retry := CommandHistory.new()
+	var host := ContainerModel.create("server_node_4u_gpu", "retry_host")
+	host.panel_open = true
+	_assert(retry.execute_command(BuildCommands.InstallPartCommand.new(host, "gpu_0", gpu_u)).ok and retry.undo(), "Prepare retryable GPU placement")
+	host.panel_open = false
+	_assert(not retry.redo() and retry.get_redo_count() == 1, "Blocked redo stays available")
+	host.panel_open = true
+	_assert(retry.redo() and host.is_slot_occupied("gpu_0"), "Redo succeeds once the blocker is resolved")
+
 	var trim_hist := CommandHistory.new()
 	trim_hist.max_depth = 3
 	var trim_chassis := ContainerModel.create("server_node_4u_gpu", "srv_trim")

@@ -84,12 +84,6 @@ func _connect_events() -> void:
 		GameEvents.part_picked_up.connect(_on_part_picked_up)
 	if not GameEvents.interaction_state_changed.is_connected(_on_state_changed):
 		GameEvents.interaction_state_changed.connect(_on_state_changed)
-	if not GameEvents.slot_part_attached.is_connected(_on_slot_attached):
-		GameEvents.slot_part_attached.connect(_on_slot_attached)
-	if not GameEvents.cable_connected.is_connected(_on_cable_connected):
-		GameEvents.cable_connected.connect(_on_cable_connected)
-	if not GameEvents.container_power_changed.is_connected(_on_power_changed):
-		GameEvents.container_power_changed.connect(_on_power_changed)
 	if not GameEvents.input_bindings_changed.is_connected(_refresh_step_ui):
 		GameEvents.input_bindings_changed.connect(_refresh_step_ui)
 
@@ -100,23 +94,19 @@ func _on_part_picked_up(_part_id: String, _instance_id: String) -> void:
 
 
 func _on_state_changed(_prev: StringName, new_state: StringName) -> void:
-	if _active and (_step == 0 or _step == 1) and new_state == &"Inspecting":
+	if _active and (_step == 0 or _step == 1) and new_state == InteractionStateMachine.state_name(InteractionStateMachine.State.INSPECTING):
 		_advance_to(2)
 
 
-func _on_slot_attached(_cid: String, _sid: String, _pid: String) -> void:
-	if _active and _step <= 2:
-		_advance_to(3)
-
-
-func _on_cable_connected(_cab: String, _from_p: String, _to_p: String) -> void:
-	if _active and _step <= 3:
-		_advance_to(4)
-
-
-func _on_power_changed(_cid: String, powered: bool) -> void:
-	if _active and _step <= 4 and powered:
+func sync_build(mounted: bool, gpu: bool, wired: bool, powered: bool) -> void:
+	if not _active:
+		return
+	if mounted and gpu and wired and powered:
 		_finish_tutorial()
+	elif mounted:
+		_advance_to(4 if gpu and wired else 3)
+	elif _step >= 3:
+		_advance_to(2)
 
 
 func _advance_to(next_step: int) -> void:
@@ -138,7 +128,10 @@ func _finish_tutorial() -> void:
 	if is_inside_tree():
 		var tw := create_tween()
 		tw.tween_interval(2.4)
-		tw.tween_callback(func() -> void: visible = false)
+		tw.tween_callback(func() -> void:
+			if not _active:
+				visible = false
+		)
 
 
 func _refresh_step_ui() -> void:

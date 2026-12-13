@@ -125,7 +125,7 @@ TUT_SKIP,Skip Tutorial
 TUT_STEP_0,"Look at the 4U Server on the workbench and press [%s] to pick it up, or aim at the Rack and press [%s] to Inspect."
 TUT_STEP_1,Aim at the 42U Rack or 4U Server and press [%s] to enter Inspect Mode.
 TUT_STEP_2,Select a part from the Bench Strip (or carry it) and [%s] click a glowing slot to install it.
-TUT_STEP_3,Pick up a power cable [%s] and click two compatible ports (Wall -> Rack -> Server) to connect power.
+TUT_STEP_3,Open the server lid and install a GPU in bay 1. Use [%s] to wire Wall -> Rack -> Server.
 TUT_STEP_4,Press [%s] on the Server's Power Button to boot it up!
 TUT_DONE,Tutorial complete! You're ready to build.
 NOTIF_OVERSTRETCH,Cable overstretched (> %.2fm) — unplugged back to hand.
@@ -137,10 +137,10 @@ NOTIF_AIM_PORT_OR_SURFACE,Aim at a port or a clear horizontal surface.
 NOTIF_PORT_OCCUPIED,%s is already occupied.
 NOTIF_POWER_ON_SUCCESS,%s powered ON!
 NOTIF_NO_CABLE_HELD,No cable in hand to connect.
-NOTIF_SAVED_RACK,Saved rack layout!
+NOTIF_SAVED_RACK,Saved room layout!
 NOTIF_SAVE_FAILED,Save failed (%d)
 NOTIF_NO_SAVE_FOUND,No saved rack found yet (press F5 to save first).
-NOTIF_LOADED_RACK,Loaded saved rack layout!
+NOTIF_LOADED_RACK,Loaded room layout!
 ACT_move_forward,Move Forward
 ACT_move_back,Move Backward
 ACT_move_left,Strafe Left
@@ -171,3 +171,15 @@ ROUTE_OFF,OFF
 ROUTE_PICK,Shortest fit · %s
 ROUTE_NONE,No compatible length in catalog
 ROUTE_BAD_START,Choose a free port that fits this cable.
+ROOM_INVALID,Invalid or unsupported save. Your room is unchanged.
+ROOM_HANDS_FULL,Place the held item or cancel the move before saving.
+PART_ALREADY_INSTALLED,This part is already installed or would create a loop.
+PLACE_UNSUPPORTED,This part cannot be placed on a surface.
+PLACE_BLOCKED,Blocked by %s.
+HISTORY_UNDO,Undid action
+HISTORY_REDO,Redid action
+ROOM_RESET,Room reset to starting layout.
+ROOM_RECOVERED,Returned %s to the workbench.
+LAB_SAVED,Cable Lab connections saved.
+LAB_LOADED,Cable Lab connections restored.
+LAB_LOAD_ERROR,No valid Cable Lab save found.

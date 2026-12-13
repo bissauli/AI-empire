@@ -62,7 +62,7 @@ func transition_to(next_state: State, context: Dictionary = {}) -> bool:
 
 
 func enter_inspect(container: ContainerModel) -> bool:
-	if container == null:
+	if container == null or not can_transition(current_state, State.INSPECTING):
 		return false
 	if inspect_stack.is_empty() or inspect_stack[inspect_stack.size() - 1] != container:
 		inspect_stack.append(container)

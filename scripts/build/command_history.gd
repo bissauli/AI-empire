@@ -50,7 +50,12 @@ func redo() -> bool:
 		_undo_stack.append(cmd)
 		_emit_changed()
 		return true
+	_redo_stack.append(cmd)
 	return false
+
+
+func peek_undo() -> BuildCommand:
+	return _undo_stack.back() if not _undo_stack.is_empty() else null
 
 
 func can_undo() -> bool:

@@ -4,10 +4,18 @@ extends RefCounted
 signal held_state_changed()
 
 var carried_actor: VSPartActor = null
+var cable_origin := Transform3D.IDENTITY
 var carried_cable: CLCableActor = null
 var moving_actor: VSPartActor = null
 var hovered_actor: VSPartActor = null
 var hovered_cable: CLCableActor = null
+var _lift: Tween
+var _rotation: Tween
+
+
+func stop_hand_motion() -> void:
+	if _lift != null and _lift.is_valid(): _lift.kill()
+	if _rotation != null and _rotation.is_valid(): _rotation.kill()
 
 
 func update_hover(next_actor: VSPartActor, next_cable: CLCableActor, emit_sfx: bool = true) -> void:
@@ -39,6 +47,7 @@ func pick_up_actor(
 ) -> float:
 	if actor == null or not actor.is_loose:
 		return 0.0
+	stop_hand_motion()
 	carried_actor = actor
 	var yaw := actor.rotation_degrees.y
 	actor.set_hovered(false)
@@ -51,11 +60,13 @@ func pick_up_actor(
 		actor.position = Vector3(0.0, -0.10, 0.08)
 		var lift_dur := feel.pickup_lift_duration_s if feel != null else 0.10
 		var tw := host.create_tween()
+		_lift = tw
 		tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		tw.tween_property(actor, "position", Vector3.ZERO, lift_dur)
 	else:
 		actor.position = Vector3.ZERO
 	ism.transition_to(InteractionStateMachine.State.CARRYING, {"actor": actor})
+	GameEvents.part_picked_up.emit(actor.model.part_id, actor.model.instance_id)
 	var snd := actor.part_data.sound_profile.pickup_event if actor.part_data.sound_profile != null else &"pickup_medium"
 	var sfx_pos := host.global_position if host != null else Vector3.ZERO
 	GameEvents.sfx_requested.emit(snd, sfx_pos, false, 1.0)
@@ -66,6 +77,7 @@ func pick_up_actor(
 func place_actor_immediate(actor: VSPartActor, world: Node3D, world_pos: Vector3, rot_deg: Vector3) -> void:
 	if actor == null:
 		return
+	stop_hand_motion()
 	if actor.get_parent() != world and world != null:
 		actor.reparent(world)
 	actor.global_position = world_pos
@@ -89,6 +101,8 @@ func pick_up_cable(
 ) -> float:
 	if cable == null or not cable.is_loose:
 		return 0.0
+	stop_hand_motion()
+	cable_origin = cable.global_transform
 	carried_cable = cable
 	var yaw := cable.rotation_degrees.y
 	cable.set_hovered(false)
@@ -101,6 +115,7 @@ func pick_up_cable(
 		cable.position = Vector3(0.0, -0.08, 0.06)
 		var lift_dur := feel.pickup_lift_duration_s if feel != null else 0.10
 		var tw := host.create_tween()
+		_lift = tw
 		tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		tw.tween_property(cable, "position", Vector3.ZERO, lift_dur)
 	else:
@@ -116,6 +131,7 @@ func pick_up_cable(
 func place_cable_immediate(cable: CLCableActor, world: Node3D, world_pos: Vector3, rot_deg: Vector3) -> void:
 	if cable == null:
 		return
+	stop_hand_motion()
 	if cable.get_parent() != world and world != null:
 		cable.reparent(world)
 	cable.global_position = world_pos
@@ -151,12 +167,15 @@ func cancel_moving_actor(ism: InteractionStateMachine) -> void:
 
 
 func apply_rotate_tween(step_deg: float, feel: FeelConfig, host: Node) -> void:
+	if _rotation != null and _rotation.is_valid(): _rotation.kill()
 	var dur := feel.rotate_ease_duration_s if feel != null else 0.08
 	if carried_actor != null and is_instance_valid(carried_actor) and host != null:
 		var tw := host.create_tween()
+		_rotation = tw
 		tw.tween_property(carried_actor, "rotation_degrees:y", carried_actor.rotation_degrees.y + step_deg, dur)
 	elif carried_cable != null and is_instance_valid(carried_cable) and host != null:
 		var tw_c := host.create_tween()
+		_rotation = tw_c
 		tw_c.tween_property(carried_cable, "rotation_degrees:y", carried_cable.rotation_degrees.y + step_deg, dur)
 
 
@@ -188,11 +207,13 @@ func sync_actors_from_models(actor_registry: Dictionary, world_node: Node3D) -> 
 				var child_act := actor_registry.get(expected_child.instance_id) as VSPartActor
 				if child_act != null:
 					if carried_actor == child_act:
+						stop_hand_motion()
 						carried_actor = null
 					act.attach_child_actor(sid, child_act, false)
 
 
 func clear() -> void:
+	stop_hand_motion()
 	carried_actor = null
 	carried_cable = null
 	moving_actor = null

@@ -78,16 +78,55 @@ static func from_json(json_text: String) -> ContainerModel:
 	return deserialize_container(parsed as Dictionary)
 
 
-static func save_to_file(model: ContainerModel, path: String) -> Error:
-	var f := FileAccess.open(path, FileAccess.WRITE)
-	if f == null:
+# Publish only a verified sibling file. On Windows a rename over an existing
+# file may delete the destination first, so keep a recoverable previous save.
+static func save_snapshot(data: Dictionary, path: String) -> Error:
+	if path.is_empty() or path.get_file().is_empty():
+		return ERR_INVALID_PARAMETER
+	var target := ProjectSettings.globalize_path(path)
+	var temp := target + ".tmp"
+	var previous := target + ".previous"
+	var payload := JSON.stringify(data, "\t")
+	var file := FileAccess.open(temp, FileAccess.WRITE)
+	if file == null:
 		return FileAccess.get_open_error()
-	f.store_string(to_json(model))
-	f.close()
+	file.store_string(payload)
+	file.flush()
+	var err := file.get_error()
+	file.close()
+	if err != OK or FileAccess.get_file_as_string(temp) != payload:
+		DirAccess.remove_absolute(temp)
+		return ERR_FILE_CANT_WRITE
+
+	if FileAccess.file_exists(target):
+		err = DirAccess.rename_absolute(target, previous)
+		if err != OK:
+			DirAccess.remove_absolute(temp)
+			return err
+	err = DirAccess.rename_absolute(temp, target)
+	if err != OK:
+		if FileAccess.file_exists(previous):
+			DirAccess.rename_absolute(previous, target)
+		DirAccess.remove_absolute(temp)
+		return err
+	if FileAccess.file_exists(previous):
+		DirAccess.remove_absolute(previous)
 	return OK
 
 
+static func _read_path(path: String) -> String:
+	# Recover a save interrupted between the two renames.
+	if not FileAccess.file_exists(path) and FileAccess.file_exists(path + ".previous"):
+		return path + ".previous"
+	return path
+
+
+static func save_to_file(model: ContainerModel, path: String) -> Error:
+	return save_snapshot(serialize_container(model), path)
+
+
 static func load_from_file(path: String) -> ContainerModel:
+	path = _read_path(path)
 	if not FileAccess.file_exists(path):
 		return null
 	var f := FileAccess.open(path, FileAccess.READ)
@@ -120,26 +159,49 @@ static func deserialize_connection_graph(data: Dictionary, target_graph: Connect
 
 
 static func save_graph_to_file(graph: ConnectionGraph, path: String) -> Error:
-	var f := FileAccess.open(path, FileAccess.WRITE)
-	if f == null:
-		return FileAccess.get_open_error()
-	f.store_string(JSON.stringify(serialize_connection_graph(graph), "\t"))
-	f.close()
-	return OK
+	return save_snapshot(serialize_connection_graph(graph), path)
+
+
+static func valid_vector(value: Variant) -> bool:
+	if not value is Array or value.size() != 3:
+		return false
+	for number in value:
+		if not (number is float or number is int) or not is_finite(float(number)):
+			return false
+	return true
+
+
+# Validate against the target port catalog without changing live ports on failure.
+static func restore_graph(data: Dictionary, target: ConnectionGraph) -> bool:
+	if target == null or data.get("schema_version", SCHEMA_VERSION) != SCHEMA_VERSION or not data.get("edges") is Array:
+		return false
+	var probe := ConnectionGraph.new()
+	for value in target.ports.values():
+		var port := value as ConnectionGraph.PortNode
+		probe.register_port(port.container_id, port.port_id, port.port_data)
+	for record in data.edges:
+		if not record is Dictionary or not record.get("waypoints", []) is Array:
+			return false
+		for key in ["cable_id", "cable_data_id", "from_container_id", "from_port_id", "to_container_id", "to_port_id"]:
+			if not record.get(key) is String or record[key].is_empty():
+				return false
+		var length: Variant = record.get("actual_length_m", 0)
+		if not (length is int or length is float) or not is_finite(float(length)) or length < 0:
+			return false
+		for point in record.get("waypoints", []):
+			if not valid_vector(point):
+				return false
+		var edge := ConnectionGraph.CableEdge.from_dict(record)
+		var cable := PartRegistry.get_cable_data(edge.cable_data_id)
+		# Actual distance depends on the spawned 3D anchors. Validate topology here.
+		if cable == null or not probe.connect_cable(edge, cable, 0.0).ok:
+			return false
+	target.from_dict(probe.to_dict())
+	return true
 
 
 static func load_graph_from_file(path: String, target_graph: ConnectionGraph) -> bool:
-	if target_graph == null or not FileAccess.file_exists(path):
-		return false
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null:
-		return false
-	var parsed: Variant = JSON.parse_string(f.get_as_text())
-	f.close()
-	if not (parsed is Dictionary):
-		return false
-	deserialize_connection_graph(parsed as Dictionary, target_graph)
-	return true
+	return restore_graph(load_build_dict_from_file(path), target_graph)
 
 
 static func serialize_build_state(model: ContainerModel, graph: ConnectionGraph = null) -> Dictionary:
@@ -150,15 +212,11 @@ static func serialize_build_state(model: ContainerModel, graph: ConnectionGraph 
 
 
 static func save_build_to_file(model: ContainerModel, graph: ConnectionGraph, path: String) -> Error:
-	var f := FileAccess.open(path, FileAccess.WRITE)
-	if f == null:
-		return FileAccess.get_open_error()
-	f.store_string(JSON.stringify(serialize_build_state(model, graph), "\t"))
-	f.close()
-	return OK
+	return save_snapshot(serialize_build_state(model, graph), path)
 
 
 static func load_build_dict_from_file(path: String) -> Dictionary:
+	path = _read_path(path)
 	if not FileAccess.file_exists(path):
 		return {}
 	var f := FileAccess.open(path, FileAccess.READ)

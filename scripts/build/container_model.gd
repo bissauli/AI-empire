@@ -129,6 +129,8 @@ func get_free_u_count() -> int:
 func install_part(slot_id: String, child: ContainerModel) -> CompatibilityResult:
 	if child == null:
 		return CompatibilityResult.fail("No part provided to install.")
+	if find_instance(child.instance_id) != null or child.find_instance(instance_id) != null:
+		return CompatibilityResult.fail(Loc.t("PART_ALREADY_INSTALLED"))
 	var child_data := child.get_part_data()
 	var check := CompatibilityEngine.can_install_in_slot(self, slot_id, child_data)
 	if not check.ok:

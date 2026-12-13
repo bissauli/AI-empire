@@ -67,3 +67,8 @@ All notable changes to the AI Empire build loop and architecture are documented 
 ## Phase 6.2 · Cables and Inspect
 
 Added Inspect port beacons, loose cable filtering and selection, required route length, shortest compatible catalog suggestions, manual guides and rear rack channels. Extended verify_cables_unified with Inspect, history and saved route checks.
+## Phase 6 · Foundation review 1
+
+- Added versioned room snapshots, legacy cable inventory recovery, verified writes and validation before scene replacement.
+- Isolated test saves. Added real action coverage for tutorial, undo, redo, cancellation, interrupted saves, nested loose builds and malformed graphs.
+- Unified horizontal placement, stopped stale grab animations, preserved cable identity through history and aligned tutorial progress with the active server.

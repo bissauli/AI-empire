@@ -168,7 +168,7 @@ func connect_ports(
 	var end := port_b.get_plug_global_position()
 	var points := route_points(start, end)
 	var dist := Planner.length_m(start, end, points)
-	var cid := "%s_%d" % [id_prefix, _next_cable_uid]
+	var cid := cable_actor.instance_id if spawn_dropped_coils else "%s_%d" % [id_prefix, _next_cable_uid]
 	while graph.get_edge_by_id(cid) != null:
 		_next_cable_uid += 1
 		cid = "%s_%d" % [id_prefix, _next_cable_uid]
@@ -209,7 +209,7 @@ func unplug_port(port: CLPortNode) -> CLCableActor:
 	var spawned: CLCableActor = null
 	if cdata != null and world_node != null:
 		spawned = CLCableActor.new()
-		spawned.setup(cdata)
+		spawned.setup(cdata, cab_id)
 		world_node.add_child(spawned)
 		if spawn_dropped_coils:
 			dropped_cable_actors[cab_id] = spawned
@@ -226,7 +226,9 @@ func sync_visuals_from_graph(carried_cable: CLCableActor = null) -> bool:
 	for e in graph.edges:
 		active_ids[e.cable_id] = true
 		if dropped_cable_actors.has(e.cable_id):
-			var drop_act := dropped_cable_actors[e.cable_id] as CLCableActor
+			var drop_act: CLCableActor = null
+			if is_instance_valid(dropped_cable_actors[e.cable_id]):
+				drop_act = dropped_cable_actors[e.cable_id] as CLCableActor
 			dropped_cable_actors.erase(e.cable_id)
 			if drop_act != null and is_instance_valid(drop_act):
 				if carried_cable == drop_act:
@@ -261,7 +263,7 @@ func sync_visuals_from_graph(carried_cable: CLCableActor = null) -> bool:
 				vis.detach_and_free()
 				if spawn_dropped_coils and not dropped_cable_actors.has(cid) and world_node != null and cdata != null:
 					var drop_act := CLCableActor.new()
-					drop_act.setup(cdata, "drop_" + cid)
+					drop_act.setup(cdata, cid)
 					drop_act.position = drop_pos
 					world_node.add_child(drop_act)
 					dropped_cable_actors[cid] = drop_act
@@ -281,10 +283,14 @@ func clear() -> void:
 	if routing_preview != null and is_instance_valid(routing_preview):
 		routing_preview.queue_free()
 	routing_preview = null
+	clear_visuals()
+	dropped_cable_actors.clear()
+	port_registry.clear()
+
+
+func clear_visuals() -> void:
 	for cv_v in cable_visuals.values():
 		var cv := cv_v as CLCableVisual
 		if cv != null and is_instance_valid(cv):
 			cv.detach_and_free()
 	cable_visuals.clear()
-	dropped_cable_actors.clear()
-	port_registry.clear()

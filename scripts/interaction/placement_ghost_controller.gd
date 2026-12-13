@@ -7,10 +7,16 @@ var invalid_reason: String = ""
 
 var _ghost: Node3D = null
 var _ghost_id: String = ""
+var _has_material := false
 
 
 func has_ghost() -> bool:
 	return _ghost != null and is_instance_valid(_ghost)
+
+
+static func surface_position(part: PartData, point: Vector3) -> Vector3:
+	# Translate the authored lower bound onto the hit plane, regardless of category.
+	return point + Vector3.UP * (part.bounds_size.y * 0.5 - part.bounds_offset.y)
 
 
 func update_part_surface_ghost(world: Node3D, space: PhysicsDirectSpaceState3D, actor: VSPartActor, hit_pos: Vector3) -> void:
@@ -24,21 +30,14 @@ func update_part_surface_ghost(world: Node3D, space: PhysicsDirectSpaceState3D, 
 		if world != null:
 			world.add_child(_ghost)
 
-	var placed_pos := hit_pos
-	if actor.part_data.category == PartData.Category.GPU:
-		placed_pos.y += actor.part_data.bounds_size.y * 0.5
+	var placed_pos := surface_position(actor.part_data, hit_pos)
 	_ghost.global_position = placed_pos
 	_ghost.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
 	_ghost.visible = true
 
 	var check := _check_surface_clearance(space, actor, placed_pos)
-	is_valid = check.ok
 	invalid_reason = check.reason
-	VSGreyboxMesh.apply_ghost_material(
-		_ghost,
-		Color(0.22, 0.96, 0.52) if is_valid else Color(0.98, 0.24, 0.24),
-		0.45
-	)
+	_set_validity(check.ok, 0.45)
 
 
 func update_cable_surface_ghost(world: Node3D, cable_actor: CLCableActor, hit_pos: Vector3) -> void:
@@ -60,9 +59,8 @@ func update_cable_surface_ghost(world: Node3D, cable_actor: CLCableActor, hit_po
 	_ghost.global_position = hit_pos
 	_ghost.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
 	_ghost.visible = true
-	is_valid = true
 	invalid_reason = ""
-	VSGreyboxMesh.apply_ghost_material(_ghost, Color(0.22, 0.96, 0.52), 0.45)
+	_set_validity(true, 0.45)
 
 
 func update_slot_ghost(world: Node3D, slot: BuildSlot, pd: PartData, valid: bool, feel: FeelConfig, delta: float = 0.016) -> void:
@@ -82,11 +80,18 @@ func update_slot_ghost(world: Node3D, slot: BuildSlot, pd: PartData, valid: bool
 		var pull_speed := 12.0 + assist * 26.0
 		_ghost.global_transform = _ghost.global_transform.interpolate_with(target_tf, clampf(delta * pull_speed, 0.0, 1.0))
 	_ghost.visible = true
+	_set_validity(valid, 0.48)
+
+
+func _set_validity(valid: bool, alpha: float) -> void:
+	if _has_material and is_valid == valid:
+		return
+	_has_material = true
 	is_valid = valid
 	VSGreyboxMesh.apply_ghost_material(
 		_ghost,
 		Color(0.22, 0.96, 0.52) if valid else Color(0.98, 0.24, 0.24),
-		0.48
+		alpha
 	)
 
 
@@ -104,6 +109,7 @@ func clear() -> void:
 	if _ghost != null and is_instance_valid(_ghost):
 		_ghost.queue_free()
 	_ghost = null
+	_has_material = false
 	_ghost_id = ""
 	is_valid = false
 	invalid_reason = ""
@@ -111,17 +117,15 @@ func clear() -> void:
 
 func _check_surface_clearance(space: PhysicsDirectSpaceState3D, actor: VSPartActor, world_pos: Vector3) -> CompatibilityResult:
 	if not actor.part_data.placeable_on_surface:
-		return CompatibilityResult.fail("Cannot place this on a surface.")
+		return CompatibilityResult.fail(Loc.t("PLACE_UNSUPPORTED"))
 	if space == null:
 		return CompatibilityResult.success()
 	var shape := BoxShape3D.new()
 	shape.size = actor.part_data.bounds_size * 0.88
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = shape
-	query.transform = Transform3D(
-		Basis.from_euler(Vector3(0.0, deg_to_rad(yaw_deg), 0.0)),
-		world_pos + actor.part_data.bounds_offset + Vector3(0.0, 0.015, 0.0)
-	)
+	var basis := Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	query.transform = Transform3D(basis, world_pos + basis * actor.part_data.bounds_offset)
 	query.collision_mask = 2
 	var hits := space.intersect_shape(query, 4)
 	for h in hits:
@@ -130,6 +134,6 @@ func _check_surface_clearance(space: PhysicsDirectSpaceState3D, actor: VSPartAct
 			continue
 		if collider != null and collider.has_meta("vs_actor"):
 			var other := collider.get_meta("vs_actor") as VSPartActor
-			if other != null and other != actor:
-				return CompatibilityResult.fail("Blocked by %s." % other.part_data.display_name)
+			if other != null and other != actor and not actor.is_ancestor_of(other):
+				return CompatibilityResult.fail(Loc.t("PLACE_BLOCKED", [other.part_data.display_name]))
 	return CompatibilityResult.success()

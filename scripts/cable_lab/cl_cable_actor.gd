@@ -16,7 +16,7 @@ func _ready() -> void:
 
 func setup(p_cable_data: CableData, p_instance_id: String = "") -> void:
 	cable_data = p_cable_data
-	instance_id = p_instance_id if not p_instance_id.is_empty() else ("loose_%s_%d" % [p_cable_data.id, Time.get_ticks_usec() % 100000])
+	instance_id = p_instance_id if not p_instance_id.is_empty() else ("loose_%s_%d" % [p_cable_data.id, get_instance_id()])
 	name = "CableActor_" + instance_id
 	_build_visual()
 	_build_collider()

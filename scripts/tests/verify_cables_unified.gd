@@ -33,6 +33,7 @@ func _run() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 
+	vs.save_path = "user://verify_cables_room.json"
 	var ctrl := vs.controller
 	var rack := vs.rack_actor
 	var srv := vs.server_actor
@@ -158,8 +159,31 @@ func _run() -> void:
 	_assert(all_match, "Reloaded edges preserve endpoints, cable data and all route guides")
 	_assert(vs.controller._cable_visuals.size() == 2 and vs.server_actor.is_container_energized(), "Reloaded scene spawned 2 CLCableVisuals & energized server")
 
-	if FileAccess.file_exists(VerticalSliceScene.SAVE_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(VerticalSliceScene.SAVE_PATH))
+	# The same physical cable must survive an actor -> edge -> actor round trip.
+	vs.reset_room()
+	await get_tree().process_frame
+	var original := vs.cable_actors[0]
+	var initial := original.global_position
+	var moved := initial + Vector3.RIGHT * 0.12
+	var original_id := original.instance_id
+	ctrl._pick_up_loose_cable(original)
+	var placement := BuildCommands.PlaceLooseCableCommand.new(ctrl.held, vs, original, moved, Vector3.ZERO)
+	_assert(ctrl.history.execute_command(placement).ok, "Place coil at a new bench position")
+	ctrl.carried_cable = null
+	_assert(ctrl.connect_ports_with_cable(vs.wall_ports[0], vs.rack_actor.ports["rack_ac_in"], original).ok, "Convert moved coil to an edge")
+	await get_tree().process_frame
+	ctrl.undo_last()
+	ctrl.undo_last()
+	var returned := ctrl._dropped_cable_actors.get(original_id) as CLCableActor
+	_assert(returned != null and returned.global_position.is_equal_approx(initial), "Undo restores exact coil and pre-grab position")
+	ctrl.redo_last()
+	_assert(returned != null and returned.global_position.is_equal_approx(moved), "Redo moves replacement coil")
+	ctrl.redo_last()
+	await get_tree().process_frame
+	_assert(vs.connection_graph.edges.size() == 1 and ctrl.loose_coils().size() == 1, "Redo consumes exactly one coil")
+
+	if FileAccess.file_exists(vs.save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(vs.save_path))
 
 	vs.queue_free()
 	_finish()

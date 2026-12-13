@@ -374,6 +374,7 @@ class PlaceLooseActorCommand extends BuildCommand:
 
 class PlaceLooseCableCommand extends BuildCommand:
 	var cable_actor: CLCableActor
+	var _instance_id: String
 	var world_node: Node3D
 	var held: HeldItemController
 	var target_pos: Vector3
@@ -383,19 +384,34 @@ class PlaceLooseCableCommand extends BuildCommand:
 
 	func _init(p_held: HeldItemController, p_world: Node3D, p_cable: CLCableActor, p_pos: Vector3, p_rot: Vector3) -> void:
 		held = p_held; world_node = p_world; cable_actor = p_cable; target_pos = p_pos; target_rot_deg = p_rot
+		if cable_actor != null:
+			_instance_id = cable_actor.instance_id
+			var origin := held.cable_origin if held != null and held.carried_cable == cable_actor else cable_actor.global_transform
+			_prev_pos = origin.origin
+			_prev_rot_deg = origin.basis.get_euler() * (180.0 / PI)
 		var cd := cable_actor.cable_data if cable_actor != null else null
 		label = "Place %s" % (cd.display_name if cd != null else "Cable")
 
 	func execute() -> CompatibilityResult:
-		if held == null or cable_actor == null:
+		if held == null or not _resolve_coil():
 			return CompatibilityResult.fail("Missing cable to place.")
-		_prev_pos = cable_actor.global_position
-		_prev_rot_deg = cable_actor.rotation_degrees
 		held.place_cable_immediate(cable_actor, world_node, target_pos, target_rot_deg)
 		return CompatibilityResult.success()
 
 	func undo() -> bool:
-		if held == null or cable_actor == null:
+		if held == null or not _resolve_coil():
 			return false
 		held.place_cable_immediate(cable_actor, world_node, _prev_pos, _prev_rot_deg)
 		return true
+
+	# Connecting consumes the coil node. Undoing it restores a new node with the same ID.
+	func _resolve_coil() -> bool:
+		if is_instance_valid(cable_actor) and not cable_actor.is_queued_for_deletion():
+			return true
+		if not is_instance_valid(world_node) or not world_node.is_inside_tree():
+			return false
+		for node in world_node.get_tree().get_nodes_in_group("cl_cable_actors"):
+			if node is CLCableActor and not node.is_queued_for_deletion() and world_node.is_ancestor_of(node) and node.instance_id == _instance_id:
+				cable_actor = node
+				return true
+		return false
