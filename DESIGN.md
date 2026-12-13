@@ -25,7 +25,7 @@ Existing prototype scenes and gameplay layers ([scenes/main.tscn](scenes/main.ts
 
 ### Phase 3 Task Breakdown
 - **Task 3.1 (Done):** Playable grey-box vertical slice (`scenes/vertical_slice.tscn`) with `VSGreyboxMesh`, `VSCablePort`, `VSCableVisual`, `VSPartActor`, `VSHUD`, `VSBuildController`, and headless `verify_vertical_slice.tscn`.
-- **Task 3.2 (Next):** Placeholder procedural audio (`VSAudioController`), `F3` live feel-tweak overlay (`VSDebugOverlay`), and quick Save/Load test hotkeys.
+- **Task 3.2 (Done — Ready for Playtest Approval):** Fixed loose 4U server pickup/bench strip, added realistic dropped cables on wired move + clean Undo, added Inspect Lid/Power buttons & smooth magnetic pull, added `F3` live feel-tuning panel (`VSDebugOverlay`), and wired `F5`/`F9` 3D Save/Load + `F1` Reset (audio deferred to Phase 5 per user request).
 
 ### Recursive `Container → Slot → Part` Model
 Desktop PC cases, 1U/4U server chassis, and 42U server racks share **one unified recursive architecture**:

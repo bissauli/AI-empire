@@ -97,8 +97,8 @@ func _build_slots() -> void:
 		return
 	var slot_ids: Array[String] = []
 	if part_data.is_rack():
-		# Create clean 4U-stepped rack bays (U1, U5, U9, ..., U37) plus any occupied anchor
-		for u in range(1, part_data.rack_unit_capacity - 2, 4):
+		# Create clean 2U-stepped rack bays (U1, U3, U5, ..., U39)
+		for u in range(1, part_data.rack_unit_capacity - 1, 2):
 			slot_ids.append(ContainerModel.make_rack_slot_id(u))
 	else:
 		slot_ids = model.get_all_slot_ids()
@@ -123,8 +123,8 @@ func _build_slots() -> void:
 		var pcol := CollisionShape3D.new()
 		var pbox := BoxShape3D.new()
 		if part_data.is_rack():
-			pbox.size = Vector3(0.46, part_data.rack_u_height_m * 3.8, 0.72)
-			pcol.position = Vector3(0.0, part_data.rack_u_height_m * 1.9, 0.0)
+			pbox.size = Vector3(0.46, part_data.rack_u_height_m * 1.9, 0.72)
+			pcol.position = Vector3(0.0, part_data.rack_u_height_m * 0.95, 0.0)
 		else:
 			pbox.size = Vector3(0.14, 0.08, 0.30)
 		pcol.shape = pbox
@@ -260,6 +260,14 @@ func detach_child_actor(slot_id: String, world_parent: Node3D, world_pos: Vector
 			if c is CollisionShape3D:
 				(c as CollisionShape3D).disabled = false
 	return child_actor
+
+
+func detach_all_children_recursive(world_parent: Node3D) -> void:
+	for sid_v in child_actors.keys().duplicate():
+		var child := child_actors[sid_v] as VSPartActor
+		if child != null:
+			child.detach_all_children_recursive(world_parent)
+			detach_child_actor(str(sid_v), world_parent, global_position)
 
 
 func sync_panel_visual(animate: bool = true) -> void:

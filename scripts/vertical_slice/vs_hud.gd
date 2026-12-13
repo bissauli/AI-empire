@@ -10,6 +10,8 @@ var _held_lbl: Label = null
 
 var _inspect_top_bar: PanelContainer = null
 var _inspect_title_lbl: Label = null
+var _panel_btn: Button = null
+var _power_btn: Button = null
 var _inspect_bottom_bar: PanelContainer = null
 var _inspect_tray_box: HBoxContainer = null
 var _cursor_pill: PanelContainer = null
@@ -30,6 +32,8 @@ var _on_undo: Callable = Callable()
 var _on_redo: Callable = Callable()
 var _on_back: Callable = Callable()
 var _on_select_bench_part: Callable = Callable()
+var _on_toggle_panel: Callable = Callable()
+var _on_toggle_power: Callable = Callable()
 
 
 func _ready() -> void:
@@ -50,6 +54,20 @@ func bind_callbacks(
 	_on_redo = p_redo
 	_on_back = p_back
 	_on_select_bench_part = p_select_part
+
+
+func bind_inspect_actions(p_toggle_panel: Callable, p_toggle_power: Callable) -> void:
+	_on_toggle_panel = p_toggle_panel
+	_on_toggle_power = p_toggle_power
+
+
+func update_inspect_controls(has_panel: bool, panel_open: bool, can_power: bool, is_powered: bool) -> void:
+	if _panel_btn != null:
+		_panel_btn.visible = has_panel
+		_panel_btn.text = "Close Lid" if panel_open else "Open Lid"
+	if _power_btn != null:
+		_power_btn.visible = can_power
+		_power_btn.text = "Power Off" if is_powered else "Power On"
 
 
 func _process(_delta: float) -> void:
@@ -281,6 +299,24 @@ func _build_ui() -> void:
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_h.add_child(sp)
 
+	_panel_btn = Button.new()
+	_panel_btn.text = "Open Lid"
+	_panel_btn.visible = false
+	_panel_btn.pressed.connect(func() -> void:
+		if _on_toggle_panel.is_valid():
+			_on_toggle_panel.call()
+	)
+	top_h.add_child(_panel_btn)
+
+	_power_btn = Button.new()
+	_power_btn.text = "Power On"
+	_power_btn.visible = false
+	_power_btn.pressed.connect(func() -> void:
+		if _on_toggle_power.is_valid():
+			_on_toggle_power.call()
+	)
+	top_h.add_child(_power_btn)
+
 	var undo_btn := Button.new()
 	undo_btn.text = "Undo [Ctrl+Z]"
 	undo_btn.pressed.connect(func() -> void:
@@ -395,6 +431,25 @@ func _build_ui() -> void:
 	_toast_box.alignment = BoxContainer.ALIGNMENT_END
 	_toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	br.add_child(_toast_box)
+
+	# 8. Subtle Top-Right Hotkey Hint
+	var tr := MarginContainer.new()
+	tr.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	tr.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	tr.add_theme_constant_override("margin_right", 14)
+	tr.add_theme_constant_override("margin_top", 60)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(tr)
+
+	var hint_pill := _make_panel(Color(0.06, 0.08, 0.12, 0.72))
+	hint_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.add_child(hint_pill)
+
+	var hint_lbl := Label.new()
+	hint_lbl.text = "[F3] Tune Feel  |  [F5] Save  |  [F9] Load  |  [F1] Reset"
+	hint_lbl.add_theme_font_size_override("font_size", 11)
+	hint_lbl.add_theme_color_override("font_color", Color(0.65, 0.78, 0.90))
+	hint_pill.add_child(hint_lbl)
 
 
 func _make_panel(bg: Color) -> PanelContainer:

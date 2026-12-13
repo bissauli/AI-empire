@@ -40,9 +40,10 @@ func _run() -> void:
 	var srv := vs.server_actor
 	var gpu := vs.gpu_actor
 
-	# 1. Enter Inspect on Rack & mount 4U Server into U9
+	# 1. Enter Inspect on Rack, verify 4U server appears in Bench Parts strip, & mount into U9
 	ctrl.enter_inspect_actor(rack)
 	_assert(ctrl.ism.is_inspecting() and ctrl.ism.get_active_inspect_container() == rack.model, "Entered Inspect Mode on Rack")
+	_assert(ctrl._get_bench_loose_actors().has(srv), "4U Server appears in Inspect Bench Parts strip")
 	var res_srv := ctrl.install_actor_into_slot(rack, "u_9", srv)
 	_assert(res_srv.ok and not srv.is_loose and srv.parent_actor == rack, "Installed 4U Server into Rack U9")
 
@@ -72,12 +73,13 @@ func _run() -> void:
 	ctrl._toggle_actor_power(srv)
 	_assert(srv.model.is_powered == true, "Server powered ON cleanly")
 
-	# 5. Wired container move disconnects cables + Undo restores them (FS-4.6)
+	# 5. Wired container move drops recoverable loose cables + Undo cleans them up & restores real cables
 	_assert(rack.has_connected_cables() == true, "Rack reports has_connected_cables() == true")
 	ctrl.move_actor_to(rack, Vector3(-0.5, 0.0, -1.5), Vector3.ZERO)
 	_assert(vs.build_root.cables.is_empty(), "Moving wired rack disconnected cables")
+	_assert(ctrl._dropped_cable_actors.size() == 2, "Wired move dropped 2 recoverable loose coiled cables")
 	ctrl.undo_last()
-	_assert(vs.build_root.cables.size() == 2, "Undo move restored both cables")
+	_assert(vs.build_root.cables.size() == 2 and ctrl._dropped_cable_actors.is_empty(), "Undo move cleaned up dropped cables & restored 2 real cables")
 
 	# 6. Remove GPU & Undo
 	var rem_res := ctrl.remove_slot_to_hand(srv, "gpu_0")
@@ -89,6 +91,25 @@ func _run() -> void:
 	ctrl._handle_cancel()
 	ctrl._handle_cancel()
 	_assert(not ctrl.ism.is_inspecting() and ctrl.ism.current_state == InteractionStateMachine.State.IDLE, "Unwound nested Inspect back to IDLE")
+
+	# 8. Task 3.2: Debug Overlay (F3) & Real 3D Save / Reset / Reload (F5/F1/F9)
+	_assert(vs.debug_overlay != null, "VSDebugOverlay exists")
+	vs.debug_overlay.toggle_overlay()
+	_assert(vs.debug_overlay.visible and ctrl.debug_overlay_open, "Debug overlay opens & pauses controller input")
+	vs.debug_overlay.toggle_overlay()
+	_assert(not vs.debug_overlay.visible and not ctrl.debug_overlay_open, "Debug overlay closes cleanly")
+
+	_assert(vs.save_rack() == OK, "Saved 3D rack layout via BuildSerializer")
+	vs.reset_room()
+	await get_tree().process_frame
+	_assert(vs.rack_actor.model.get_used_u_count() == 0 and vs.build_root.cables.is_empty(), "Reset room cleared rack & cables")
+	_assert(vs.load_rack() == true, "Loaded saved 3D rack layout")
+	await get_tree().process_frame
+	_assert(vs.rack_actor.model.get_used_u_count() == 4, "Reloaded rack restored 4U occupancy")
+	_assert(vs.server_actor.model.panel_open and vs.server_actor.model.is_slot_occupied("gpu_0"), "Reloaded server restored open lid & GPU")
+	_assert(vs.build_root.cables.size() == 2 and vs.server_actor.is_container_energized(), "Reloaded rack restored 2 cables & energized server")
+	if FileAccess.file_exists(VerticalSliceScene.SAVE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(VerticalSliceScene.SAVE_PATH))
 
 	vs.queue_free()
 	_finish()

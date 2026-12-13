@@ -48,8 +48,10 @@ var _cam_blend_tween: Tween = null
 var _actor_registry: Dictionary = {} # instance_id (String) -> VSPartActor
 var _cable_visuals: Dictionary = {}  # cable_id (String) -> VSCableVisual
 var _port_registry: Dictionary = {}  # "instance_id:connector_id" -> VSCablePort
+var _dropped_cable_actors: Dictionary = {} # cable_id (String) -> VSPartActor
 var _next_cable_uid: int = 1
 var _checklist_flags: Array[bool] = [false, false, false, false, false]
+var debug_overlay_open: bool = false
 
 
 ## Undoable command for placing a loose actor onto a world surface.
@@ -110,6 +112,43 @@ func setup(p_world: Node3D, p_root_model: ContainerModel, p_hud: VSHUD, p_feel: 
 			func() -> void: _handle_cancel(),
 			func(act: VSPartActor) -> void: _on_hud_select_bench_part(act)
 		)
+		hud.bind_inspect_actions(
+			func() -> void: _toggle_active_inspect_panel(),
+			func() -> void: _toggle_active_inspect_power()
+		)
+
+
+func set_debug_overlay_open(open: bool) -> void:
+	debug_overlay_open = open
+	if open:
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	else:
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE if ism.is_inspecting() else Input.MOUSE_MODE_CAPTURED)
+
+
+func clear_transient_state() -> void:
+	_cancel_cable_routing()
+	_clear_placement_ghost()
+	carried_actor = null
+	moving_actor = null
+	_hovered_actor = null
+	_hovered_port = null
+	_snapped_slot = null
+	_snapped_slot_result = null
+	for cv_v in _cable_visuals.values():
+		var cv := cv_v as VSCableVisual
+		if cv != null and is_instance_valid(cv):
+			cv.detach_ports()
+	_cable_visuals.clear()
+	_dropped_cable_actors.clear()
+	_actor_registry.clear()
+	_port_registry.clear()
+	history.clear()
+	ism.force_reset_to_idle()
+	_exit_inspect_to_room()
+	_checklist_flags = [false, false, false, false, false]
+	_sync_checklist()
+	_update_held_hud()
 
 
 func register_actor(actor: VSPartActor) -> void:
@@ -180,6 +219,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"build_redo"):
 		redo_last()
 		get_viewport().set_input_as_handled()
+		return
+
+	if debug_overlay_open:
 		return
 
 	if ism.is_inspecting():
@@ -285,6 +327,11 @@ func _handle_inspect_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if debug_overlay_open:
+		velocity = Vector3.ZERO
+		move_and_slide()
+		return
+
 	if ism.is_inspecting():
 		velocity = Vector3.ZERO
 		move_and_slide()
@@ -503,8 +550,16 @@ func _update_room_hud_prompt(col: Object, port: VSCablePort, actor: VSPartActor,
 		else:
 			prompt = "%s (%s)" % [port.connector_def.display_name, "ENERGIZED" if port.is_energized() else "Unpowered"]
 	elif actor != null:
-		if actor.part_data.is_container:
-			prompt = "[F] Inspect / Build %s  |  [X] Pick Up & Move" % actor.part_data.display_name
+		if actor.part_data.is_rack():
+			prompt = "[F] Inspect / Build %s  |  [X] Move Rack" % actor.part_data.display_name
+			if actor.has_connected_cables():
+				warn = "Warning: Picking up now will disconnect plugged-in cables."
+		elif actor.part_data.is_container and actor.is_loose:
+			prompt = "[LMB] Pick up %s  |  [F] Inspect Inside  |  [X] Move" % actor.part_data.display_name
+			if actor.has_connected_cables():
+				warn = "Warning: Picking up now will disconnect plugged-in cables."
+		elif actor.part_data.is_container:
+			prompt = "[F] Inspect Inside %s  |  [X] Move" % actor.part_data.display_name
 			if actor.has_connected_cables():
 				warn = "Warning: Picking up now will disconnect plugged-in cables."
 		else:
@@ -580,7 +635,12 @@ func _room_primary_action() -> void:
 		if pan != null:
 			_toggle_actor_panel(pan)
 		return
-	if _hovered_actor != null and _hovered_actor.is_loose and not _hovered_actor.part_data.is_container:
+	if _hovered_actor != null and _hovered_actor.is_loose and not _hovered_actor.part_data.is_rack():
+		if _hovered_actor.has_connected_cables():
+			# Realistic cable unplug when picking up a wired loose server via LMB
+			var cmd := BuildCommands.MoveContainerCommand.new(_hovered_actor.model, _hovered_actor.global_position, _hovered_actor.rotation_degrees, root_model)
+			history.execute_command(cmd)
+			_sync_cables_from_model()
 		_pick_up_loose_actor(_hovered_actor)
 
 
@@ -635,6 +695,7 @@ func enter_inspect_actor(actor: VSPartActor) -> void:
 	if hud != null:
 		hud.set_inspect_mode(true, actor.part_data.display_name)
 		_refresh_inspect_bench_strip()
+		_sync_inspect_hud_controls()
 	_update_held_hud()
 
 
@@ -698,14 +759,15 @@ func _update_inspect_mode(delta: float) -> void:
 		var target_tf := _compute_inspect_camera_transform(actor)
 		inspect_camera.global_transform = inspect_camera.global_transform.interpolate_with(target_tf, clampf(delta * 14.0, 0.0, 1.0))
 
-	_update_inspect_hover_and_snap(actor)
+	_update_inspect_hover_and_snap(actor, delta)
 
 
-func _update_inspect_hover_and_snap(actor: VSPartActor) -> void:
+func _update_inspect_hover_and_snap(actor: VSPartActor, delta: float = 0.016) -> void:
 	_snapped_slot = null
 	_snapped_slot_result = null
 	_hovered_port = null
-	_clear_placement_ghost()
+	if carried_actor == null or carried_actor.part_data.is_cable():
+		_clear_placement_ghost()
 
 	var mouse_pos := get_viewport().get_mouse_position()
 	var origin := inspect_camera.project_ray_origin(mouse_pos)
@@ -737,7 +799,7 @@ func _update_inspect_hover_and_snap(actor: VSPartActor) -> void:
 			_snapped_slot = best_slot
 			_snapped_slot_result = CompatibilityEngine.can_install_in_slot(actor.model, best_slot.slot_id, carried_actor.part_data)
 			actor.set_slot_beacons_for_part(carried_actor.part_data, best_slot.slot_id)
-			_show_slot_ghost(best_slot, carried_actor.part_data, _snapped_slot_result.ok)
+			_show_slot_ghost(best_slot, carried_actor.part_data, _snapped_slot_result.ok, delta)
 			if hud != null:
 				if _snapped_slot_result.ok:
 					hud.set_cursor_tooltip("[+] [LMB] Install %s into %s" % [carried_actor.part_data.display_name, best_slot.display_name], false)
@@ -745,6 +807,7 @@ func _update_inspect_hover_and_snap(actor: VSPartActor) -> void:
 					hud.set_cursor_tooltip("[!] " + _snapped_slot_result.reason, true)
 			return
 		else:
+			_clear_placement_ghost()
 			actor.set_slot_beacons_for_part(carried_actor.part_data, "")
 			if hud != null:
 				hud.set_cursor_tooltip("Aim at a highlighted slot on %s" % actor.part_data.display_name, false)
@@ -796,14 +859,20 @@ func _update_inspect_hover_and_snap(actor: VSPartActor) -> void:
 		hud.set_cursor_tooltip("", false)
 
 
-func _show_slot_ghost(slot: BuildSlot, pd: PartData, is_valid: bool) -> void:
-	if _placement_ghost == null or _placement_ghost_id != ("slot_" + pd.id):
+func _show_slot_ghost(slot: BuildSlot, pd: PartData, is_valid: bool, delta: float = 0.016) -> void:
+	var target_tf := slot.get_snap_global_transform()
+	var is_new := _placement_ghost == null or _placement_ghost_id != ("slot_" + pd.id)
+	if is_new:
 		_clear_placement_ghost()
 		_placement_ghost_id = "slot_" + pd.id
 		_placement_ghost = VSGreyboxMesh.build_part_visual(pd)
 		if world_node != null:
 			world_node.add_child(_placement_ghost)
-	_placement_ghost.global_transform = slot.get_snap_global_transform()
+		var pull_offset := Vector3(0.0, 0.08, 0.14)
+		_placement_ghost.global_transform = Transform3D(target_tf.basis, target_tf.origin + pull_offset)
+	else:
+		var pull_speed := 12.0 + feel.rotation_assist_strength * 26.0
+		_placement_ghost.global_transform = _placement_ghost.global_transform.interpolate_with(target_tf, clampf(delta * pull_speed, 0.0, 1.0))
 	_placement_ghost.visible = true
 	VSGreyboxMesh.apply_ghost_material(
 		_placement_ghost,
@@ -914,6 +983,8 @@ func _handle_cancel() -> void:
 			_blend_inspect_camera(active_a)
 			if hud != null:
 				hud.set_inspect_mode(true, active_a.part_data.display_name)
+			_refresh_inspect_bench_strip()
+			_sync_inspect_hud_controls()
 	_update_held_hud()
 
 
@@ -1033,7 +1104,38 @@ func _toggle_actor_panel(actor: VSPartActor) -> void:
 	var cmd := BuildCommands.TogglePanelCommand.new(actor.model, not actor.model.panel_open)
 	history.execute_command(cmd)
 	actor.sync_panel_visual(true)
+	_sync_inspect_hud_controls()
 	GameEvents.sfx_requested.emit(&"panel_slide", actor.global_position, true, 1.0)
+
+
+func _toggle_active_inspect_panel() -> void:
+	var active_m := ism.get_active_inspect_container()
+	var act := _actor_registry.get(active_m.instance_id) as VSPartActor if active_m != null else null
+	if act != null and act.part_data.has_access_panel:
+		_toggle_actor_panel(act)
+
+
+func _toggle_active_inspect_power() -> void:
+	var active_m := ism.get_active_inspect_container()
+	var act := _actor_registry.get(active_m.instance_id) as VSPartActor if active_m != null else null
+	if act != null and act.part_data.category == PartData.Category.CHASSIS:
+		_toggle_actor_power(act)
+
+
+func _sync_inspect_hud_controls() -> void:
+	if hud == null:
+		return
+	var active_m := ism.get_active_inspect_container()
+	var act := _actor_registry.get(active_m.instance_id) as VSPartActor if active_m != null else null
+	if act == null or act.part_data == null:
+		hud.update_inspect_controls(false, false, false, false)
+		return
+	hud.update_inspect_controls(
+		act.part_data.has_access_panel,
+		act.model.panel_open,
+		act.part_data.category == PartData.Category.CHASSIS,
+		act.model.is_powered
+	)
 
 
 func _toggle_actor_power(actor: VSPartActor) -> void:
@@ -1050,6 +1152,7 @@ func _toggle_actor_power(actor: VSPartActor) -> void:
 	if errors.is_empty():
 		actor.model.set_powered(true)
 		actor.sync_power_visual()
+		_sync_inspect_hud_controls()
 		GameEvents.container_power_changed.emit(actor.model.instance_id, true)
 		GameEvents.notification_pushed.emit("%s powered ON!" % actor.part_data.display_name, "success")
 		GameEvents.sfx_requested.emit(&"power_on", actor.global_position, true, 1.0)
@@ -1137,16 +1240,18 @@ func _unplug_port_into_hand(port: VSCablePort) -> void:
 		return
 	var cab := port.connected_cable as VSCableVisual
 	var pid := cab.part_id
-	var cmd := BuildCommands.DisconnectCableCommand.new(root_model, cab.cable_id)
+	var cab_id := cab.cable_id
+	var cmd := BuildCommands.DisconnectCableCommand.new(root_model, cab_id)
 	var res := history.execute_command(cmd)
 	if res.ok:
-		_sync_cables_from_model()
 		var new_model := ContainerModel.create(pid)
 		var new_actor := VSPartActor.new()
 		new_actor.setup(new_model, feel, true)
 		if world_node != null:
 			world_node.add_child(new_actor)
 		register_actor(new_actor)
+		_dropped_cable_actors[cab_id] = new_actor
+		_sync_cables_from_model()
 		_pick_up_loose_actor(new_actor)
 		GameEvents.sfx_requested.emit(&"cable_unplug", port.global_position, true, 1.0)
 
@@ -1196,6 +1301,7 @@ func _sync_visuals_from_models() -> void:
 	if carried_actor == null and moving_actor == null and ism.current_state == InteractionStateMachine.State.CARRYING:
 		ism.transition_to(InteractionStateMachine.State.INSPECTING if ism.is_inspecting() else InteractionStateMachine.State.IDLE)
 	_refresh_inspect_bench_strip()
+	_sync_inspect_hud_controls()
 	_update_held_hud()
 
 
@@ -1205,6 +1311,15 @@ func _sync_cables_from_model() -> void:
 	var active_ids := {}
 	for c in root_model.cables:
 		active_ids[c.cable_id] = true
+		# If a dropped loose cable actor was spawned for this cable_id, clean it up on Undo/reconnect
+		if _dropped_cable_actors.has(c.cable_id):
+			var drop_act := _dropped_cable_actors[c.cable_id] as VSPartActor
+			_dropped_cable_actors.erase(c.cable_id)
+			if drop_act != null and is_instance_valid(drop_act):
+				if carried_actor == drop_act:
+					carried_actor = null
+				_actor_registry.erase(drop_act.model.instance_id)
+				drop_act.queue_free()
 		if not _cable_visuals.has(c.cable_id):
 			var pa := _port_registry.get("%s:%s" % [c.from_container_id, c.from_connector_id]) as VSCablePort
 			var pb := _port_registry.get("%s:%s" % [c.to_container_id, c.to_connector_id]) as VSCablePort
@@ -1225,7 +1340,22 @@ func _sync_cables_from_model() -> void:
 		var vis := _cable_visuals[cid] as VSCableVisual
 		_cable_visuals.erase(cid)
 		if vis != null and is_instance_valid(vis):
+			var drop_pos := Vector3(0.0, 0.02, -1.2)
+			if vis.port_a != null and not vis.port_a.is_root_source:
+				drop_pos = vis.port_a.global_position
+			elif vis.port_b != null:
+				drop_pos = vis.port_b.global_position
+			drop_pos.y = maxf(0.02, drop_pos.y - 0.18)
+			var pid := vis.part_id
 			vis.detach_ports()
+			if not _dropped_cable_actors.has(cid) and world_node != null:
+				var drop_m := ContainerModel.create(pid)
+				drop_m.world_position = drop_pos
+				var drop_act := VSPartActor.new()
+				drop_act.setup(drop_m, feel, true)
+				world_node.add_child(drop_act)
+				register_actor(drop_act)
+				_dropped_cable_actors[cid] = drop_act
 
 
 func _on_hud_select_bench_part(act: VSPartActor) -> void:
@@ -1240,17 +1370,23 @@ func _on_hud_select_bench_part(act: VSPartActor) -> void:
 	_pick_up_loose_actor(act)
 
 
-func _refresh_inspect_bench_strip() -> void:
-	if hud == null:
-		return
+func _get_bench_loose_actors() -> Array[VSPartActor]:
+	var active_m := ism.get_active_inspect_container()
+	var active_act := _actor_registry.get(active_m.instance_id) as VSPartActor if active_m != null else null
 	var loose: Array[VSPartActor] = []
 	if carried_actor != null and not carried_actor.part_data.is_cable():
 		loose.append(carried_actor)
 	for act_v in _actor_registry.values():
 		var act := act_v as VSPartActor
-		if act != null and is_instance_valid(act) and act.is_loose and act != carried_actor and not act.part_data.is_container and not act.part_data.is_cable():
+		if act != null and is_instance_valid(act) and act.is_loose and act != carried_actor and act != active_act and not act.part_data.is_rack() and not act.part_data.is_cable():
 			loose.append(act)
-	hud.set_bench_parts(loose, carried_actor)
+	return loose
+
+
+func _refresh_inspect_bench_strip() -> void:
+	if hud == null:
+		return
+	hud.set_bench_parts(_get_bench_loose_actors(), carried_actor)
 
 
 func _update_held_hud() -> void:

@@ -1,10 +1,13 @@
 class_name VerticalSliceScene
 extends Node3D
 
+const SAVE_PATH: String = "user://vertical_slice_save.json"
+
 var feel: FeelConfig = null
 var build_root: ContainerModel = null
 var controller: VSBuildController = null
 var hud: VSHUD = null
+var debug_overlay: VSDebugOverlay = null
 
 var wall_ports: Array[VSCablePort] = []
 var rack_actor: VSPartActor = null
@@ -19,7 +22,6 @@ func _ready() -> void:
 	feel = ResourceLoader.load("res://resources/config/default_feel_config.tres") as FeelConfig
 	if feel == null:
 		feel = FeelConfig.new()
-	build_root = ContainerModel.create("vs_world_root", "vs_world_root")
 
 	_build_environment()
 	_build_room_geometry()
@@ -31,12 +33,133 @@ func _ready() -> void:
 	controller = VSBuildController.new()
 	controller.position = Vector3(0.0, 0.05, 1.8)
 	add_child(controller)
-	controller.setup(self, build_root, hud, feel)
-
-	for i in range(wall_ports.size()):
-		controller.register_root_port("wall_pillar", "wall_ac_%d" % i, wall_ports[i])
 
 	_spawn_vertical_slice_hardware()
+	build_root = rack_actor.model
+	controller.setup(self, build_root, hud, feel)
+	_register_all_actors()
+
+	debug_overlay = VSDebugOverlay.new()
+	add_child(debug_overlay)
+	debug_overlay.setup(
+		feel,
+		controller,
+		rack_actor,
+		func() -> void: save_rack(),
+		func() -> void: load_rack(),
+		func() -> void: reset_room()
+	)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"toggle_debug"):
+		if debug_overlay != null:
+			debug_overlay.toggle_overlay()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
+		match (event as InputEventKey).keycode:
+			KEY_F1:
+				reset_room()
+				get_viewport().set_input_as_handled()
+			KEY_F5:
+				save_rack()
+				get_viewport().set_input_as_handled()
+			KEY_F9:
+				load_rack()
+				get_viewport().set_input_as_handled()
+
+
+func _register_all_actors() -> void:
+	for i in range(wall_ports.size()):
+		controller.register_root_port("wall_pillar", "wall_ac_%d" % i, wall_ports[i])
+	for act_v in get_tree().get_nodes_in_group("vs_part_actors"):
+		if act_v is VSPartActor:
+			controller.register_actor(act_v as VSPartActor)
+
+
+func save_rack() -> Error:
+	if rack_actor == null or rack_actor.model == null:
+		return ERR_UNAVAILABLE
+	var err := BuildSerializer.save_to_file(rack_actor.model, SAVE_PATH)
+	if err == OK:
+		GameEvents.notification_pushed.emit("Saved rack layout!", "success")
+	else:
+		GameEvents.notification_pushed.emit("Save failed (%d)" % err, "error")
+	return err
+
+
+func load_rack() -> bool:
+	var reloaded := BuildSerializer.load_from_file(SAVE_PATH)
+	if reloaded == null:
+		GameEvents.notification_pushed.emit("No saved rack found yet (press F5 to save first).", "warning")
+		return false
+
+	_clear_spawned_actors()
+	rack_actor = _spawn_actor_from_model(reloaded, true)
+	build_root = rack_actor.model
+	controller.setup(self, build_root, hud, feel)
+	_register_all_actors()
+
+	# Spawn any loose bench parts not already inside the reloaded rack
+	if reloaded.find_instance("vs_server_1") == null:
+		server_actor = _spawn_actor("server_node_4u_gpu", "vs_server_1", Vector3(0.75, 0.80, -1.5), Vector3.ZERO)
+	else:
+		server_actor = controller._actor_registry.get("vs_server_1") as VSPartActor
+
+	if reloaded.find_instance("vs_gpu_1") == null:
+		gpu_actor = _spawn_actor("gpu_varro_apex40", "vs_gpu_1", Vector3(1.38, 0.83, -1.5), Vector3.ZERO)
+	else:
+		gpu_actor = controller._actor_registry.get("vs_gpu_1") as VSPartActor
+
+	if reloaded.cables.size() < 2:
+		for i in range(2 - reloaded.cables.size()):
+			cable_actors.append(_spawn_actor("cable_power_std", "vs_cable_%d" % (i + 1), Vector3(1.85, 0.80, -1.68 + float(i) * 0.36), Vector3.ZERO))
+
+	controller._sync_cables_from_model()
+	if debug_overlay != null:
+		debug_overlay.set_rack_actor(rack_actor)
+	GameEvents.notification_pushed.emit("Loaded saved rack layout!", "success")
+	return true
+
+
+func reset_room() -> void:
+	_clear_spawned_actors()
+	_spawn_vertical_slice_hardware()
+	build_root = rack_actor.model
+	controller.setup(self, build_root, hud, feel)
+	_register_all_actors()
+	if debug_overlay != null:
+		debug_overlay.set_rack_actor(rack_actor)
+	GameEvents.notification_pushed.emit("Room reset to starting layout.", "info")
+
+
+func _clear_spawned_actors() -> void:
+	if controller != null:
+		controller.clear_transient_state()
+	for act_v in get_tree().get_nodes_in_group("vs_part_actors"):
+		var act := act_v as VSPartActor
+		if act != null and is_instance_valid(act):
+			act.remove_from_group("vs_part_actors")
+			act.queue_free()
+	rack_actor = null
+	server_actor = null
+	gpu_actor = null
+	cable_actors.clear()
+
+
+func _spawn_actor_from_model(m: ContainerModel, is_loose: bool) -> VSPartActor:
+	var act := VSPartActor.new()
+	act.setup(m, feel, is_loose)
+	add_child(act)
+	controller.register_actor(act)
+	for sid_v in m.installed_slots.keys():
+		var sid := str(sid_v)
+		var child_m := m.installed_slots[sid] as ContainerModel
+		if child_m != null:
+			var child_act := _spawn_actor_from_model(child_m, false)
+			act.attach_child_actor(sid, child_act, false)
+	return act
 
 
 func _process(_delta: float) -> void:
