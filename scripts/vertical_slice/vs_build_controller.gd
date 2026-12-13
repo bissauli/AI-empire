@@ -536,9 +536,11 @@ func _update_room_hud_prompt(col: Object, port: VSCablePort, actor: VSPartActor,
 	# Empty hands
 	if col != null and col.has_meta("vs_power_actor"):
 		var pa := col.get_meta("vs_power_actor") as VSPartActor
-		if pa != null:
+		if pa != null and (not pa.is_loose or pa.has_connected_cables()):
 			prompt = "[LMB] Power %s  |  [F] Inspect" % ("OFF" if pa.model.is_powered else "ON")
-	elif col != null and col.has_meta("vs_panel_actor"):
+			hud.set_room_prompt(prompt, warn)
+			return
+	if col != null and col.has_meta("vs_panel_actor"):
 		var pan := col.get_meta("vs_panel_actor") as VSPartActor
 		if pan != null:
 			prompt = "[LMB] Open Lid  |  [F] Inspect  |  [X] Move"
@@ -627,21 +629,29 @@ func _room_primary_action() -> void:
 	# 5. Empty hands interactions
 	if col != null and col.has_meta("vs_power_actor"):
 		var pa := col.get_meta("vs_power_actor") as VSPartActor
-		if pa != null:
+		if pa != null and (not pa.is_loose or pa.has_connected_cables()):
 			_toggle_actor_power(pa)
-		return
+			return
 	if col != null and col.has_meta("vs_panel_actor"):
 		var pan := col.get_meta("vs_panel_actor") as VSPartActor
 		if pan != null:
 			_toggle_actor_panel(pan)
 		return
-	if _hovered_actor != null and _hovered_actor.is_loose and not _hovered_actor.part_data.is_rack():
-		if _hovered_actor.has_connected_cables():
+	var target_actor := _hovered_actor
+	if target_actor == null and col != null:
+		if col.has_meta("vs_actor"):
+			target_actor = col.get_meta("vs_actor") as VSPartActor
+		elif col.has_meta("vs_power_actor"):
+			target_actor = col.get_meta("vs_power_actor") as VSPartActor
+		elif col.has_meta("vs_panel_actor"):
+			target_actor = col.get_meta("vs_panel_actor") as VSPartActor
+	if target_actor != null and target_actor.is_loose and not target_actor.part_data.is_rack():
+		if target_actor.has_connected_cables():
 			# Realistic cable unplug when picking up a wired loose server via LMB
-			var cmd := BuildCommands.MoveContainerCommand.new(_hovered_actor.model, _hovered_actor.global_position, _hovered_actor.rotation_degrees, root_model)
+			var cmd := BuildCommands.MoveContainerCommand.new(target_actor.model, target_actor.global_position, target_actor.rotation_degrees, root_model)
 			history.execute_command(cmd)
 			_sync_cables_from_model()
-		_pick_up_loose_actor(_hovered_actor)
+		_pick_up_loose_actor(target_actor)
 
 
 func _room_remove_or_pickup_container() -> void:
@@ -969,6 +979,15 @@ func _handle_cancel() -> void:
 	if routing_start_port != null:
 		_cancel_cable_routing()
 		ism.step_back()
+		_update_held_hud()
+		return
+
+	if ism.is_inspecting() and carried_actor != null and ism.current_state == InteractionStateMachine.State.CARRYING:
+		_place_actor_on_surface_immediate(carried_actor, carried_actor.model.world_position, carried_actor.model.world_rotation_deg)
+		carried_actor = null
+		_clear_placement_ghost()
+		ism.step_back()
+		_refresh_inspect_bench_strip()
 		_update_held_hud()
 		return
 

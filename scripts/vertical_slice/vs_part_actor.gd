@@ -170,7 +170,7 @@ func _build_panel_and_power_pickers() -> void:
 	if part_data.has_access_panel and _access_panel_node != null:
 		panel_picker = StaticBody3D.new()
 		panel_picker.name = "AccessPanelPicker"
-		panel_picker.collision_layer = 8 | 2
+		panel_picker.collision_layer = 8
 		panel_picker.collision_mask = 0
 		panel_picker.set_meta("vs_panel_actor", self)
 		var col := CollisionShape3D.new()
@@ -346,6 +346,15 @@ func set_colliders_enabled(enabled: bool) -> void:
 			for c in port.get_children():
 				if c is CollisionShape3D:
 					(c as CollisionShape3D).disabled = not enabled
+	if power_btn_picker != null:
+		for c in power_btn_picker.get_children():
+			if c is CollisionShape3D:
+				(c as CollisionShape3D).disabled = not enabled
+	if panel_picker != null:
+		var enable_panel := enabled and (model == null or not model.panel_open)
+		for c in panel_picker.get_children():
+			if c is CollisionShape3D:
+				(c as CollisionShape3D).disabled = not enable_panel
 
 
 func set_slot_beacons_for_part(carried_part: PartData, highlighted_slot_id: String = "") -> void:

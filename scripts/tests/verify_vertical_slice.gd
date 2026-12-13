@@ -39,6 +39,46 @@ func _run() -> void:
 	var rack := vs.rack_actor
 	var srv := vs.server_actor
 	var gpu := vs.gpu_actor
+	var cab0 := vs.cable_actors[0]
+
+	# 0. Room Mode LMB click-to-pickup & click-to-place tests (device matching + collider layers)
+	for dev_id in [0, 1, 2]:
+		var mb := InputEventMouseButton.new()
+		mb.button_index = MOUSE_BUTTON_LEFT
+		mb.pressed = true
+		mb.device = dev_id
+		_assert(mb.is_action_pressed(&"build_primary"), "LMB InputEventMouseButton (device=%d) matches build_primary" % dev_id)
+
+	# Aim from standing eye height at loose 4U Server, GPU, and Power Cable
+	var bench_items := [
+		{"actor": srv, "target_pos": srv.global_position + Vector3(0.0, 0.12, 0.0), "place_pos": srv.global_position, "name": "4U Server"},
+		{"actor": gpu, "target_pos": gpu.global_position, "place_pos": gpu.global_position, "name": "Apex 40 GPU"},
+		{"actor": cab0, "target_pos": cab0.global_position + Vector3(0.0, 0.03, 0.0), "place_pos": cab0.global_position, "name": "Power Cable"}
+	]
+	for item in bench_items:
+		var act := item["actor"] as VSPartActor
+		var tpos := item["target_pos"] as Vector3
+		var ppos := item["place_pos"] as Vector3
+		var iname := str(item["name"])
+		ctrl.global_position = Vector3(tpos.x, 0.0, tpos.z + 1.15)
+		ctrl.rotation = Vector3.ZERO
+		ctrl.head.rotation = Vector3.ZERO
+		ctrl.room_camera.look_at(tpos, Vector3.UP)
+		await get_tree().physics_frame
+		ctrl.raycast.force_raycast_update()
+		ctrl._update_room_targeting()
+		var hit_col := ctrl.raycast.get_collider()
+		_assert(hit_col == act.body, "Room raycast hits %s body (not lid/other)" % iname)
+		ctrl._room_primary_action()
+		_assert(ctrl.carried_actor == act, "LMB picked up %s into hand" % iname)
+
+		# Aim down at workbench surface to place it back
+		ctrl.room_camera.look_at(ppos, Vector3.UP)
+		await get_tree().physics_frame
+		ctrl.raycast.force_raycast_update()
+		ctrl._update_room_targeting()
+		ctrl._room_primary_action()
+		_assert(ctrl.carried_actor == null and act.is_loose, "LMB placed %s back onto workbench" % iname)
 
 	# 1. Enter Inspect on Rack, verify 4U server appears in Bench Parts strip, & mount into U9
 	ctrl.enter_inspect_actor(rack)

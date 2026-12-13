@@ -71,6 +71,7 @@ static func _ensure_key(
 			if ek.physical_keycode == keycode and ek.ctrl_pressed == ctrl and ek.shift_pressed == shift:
 				return
 	var ev := InputEventKey.new()
+	ev.device = -1
 	ev.physical_keycode = keycode
 	ev.ctrl_pressed = ctrl
 	ev.shift_pressed = shift
@@ -84,5 +85,6 @@ static func _ensure_mouse(action: StringName, button: MouseButton) -> void:
 		if existing is InputEventMouseButton and (existing as InputEventMouseButton).button_index == button:
 			return
 	var ev := InputEventMouseButton.new()
+	ev.device = -1
 	ev.button_index = button
 	InputMap.action_add_event(action, ev)
