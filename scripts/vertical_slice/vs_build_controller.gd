@@ -73,7 +73,7 @@ func _ready() -> void:
 	inspect_ctrl.preset_requested.connect(set_inspect_view_preset)
 	cables.overstretch_unplugged.connect(func(max_len_m: float) -> void:
 		_update_held_hud()
-		_emit_error("Cable overstretched (> %.2fm) — unplugged back to hand." % max_len_m)
+		_emit_error(Loc.t("NOTIF_OVERSTRETCH", [max_len_m]))
 	)
 	cables.visuals_synced.connect(_refresh_all_actors_power)
 
@@ -208,7 +208,7 @@ func _room_primary_action() -> void:
 			held.moving_actor = null; ghost.clear()
 			ism.transition_to(InteractionStateMachine.State.IDLE); _update_held_hud()
 		else:
-			_emit_error(ghost.invalid_reason if not ghost.invalid_reason.is_empty() else "Aim at a clear floor or workbench surface.")
+			_emit_error(ghost.invalid_reason if not ghost.invalid_reason.is_empty() else Loc.t("NOTIF_AIM_CLEAR_SURFACE"))
 		return
 	if cables.routing_start_port != null and held.carried_cable != null:
 		var target := _hovered_port if _hovered_port != null else (hit.actor.get_best_open_port_for_cable(held.carried_cable.cable_data, cables.routing_start_port) if hit.actor != null else null)
@@ -218,7 +218,7 @@ func _room_primary_action() -> void:
 			return
 	if held.carried_cable != null:
 		if _hovered_port != null:
-			if _hovered_port.is_occupied(): _emit_error("%s is already occupied." % _hovered_port.port_data.display_name)
+			if _hovered_port.is_occupied(): _emit_error(Loc.t("NOTIF_PORT_OCCUPIED", [_hovered_port.port_data.display_name]))
 			else: _start_cable_routing(_hovered_port)
 			return
 		if hit.is_colliding and hit.normal.y > 0.55 and ghost.is_valid:
@@ -226,7 +226,7 @@ func _room_primary_action() -> void:
 			held.carried_cable = null; ghost.clear(); ism.transition_to(InteractionStateMachine.State.IDLE); _update_held_hud()
 			GameEvents.sfx_requested.emit(&"place_surface", hit.point, true, 1.0)
 		else:
-			_emit_error("Aim at a port or a clear horizontal surface.")
+			_emit_error(Loc.t("NOTIF_AIM_PORT_OR_SURFACE"))
 		return
 	if held.carried_actor != null:
 		if hit.is_colliding and hit.normal.y > 0.55 and ghost.is_valid:
@@ -235,7 +235,7 @@ func _room_primary_action() -> void:
 			held.carried_actor = null; ghost.clear(); ism.transition_to(InteractionStateMachine.State.IDLE); _update_held_hud()
 			GameEvents.sfx_requested.emit(&"place_surface", ppos, true, 1.0)
 		else:
-			_emit_error(ghost.invalid_reason if not ghost.invalid_reason.is_empty() else "Aim at a clear floor or workbench surface.")
+			_emit_error(ghost.invalid_reason if not ghost.invalid_reason.is_empty() else Loc.t("NOTIF_AIM_CLEAR_SURFACE"))
 		return
 	if hit.collider != null and hit.collider.has_meta("vs_power_actor"):
 		var pa := hit.collider.get_meta("vs_power_actor") as VSPartActor
@@ -314,7 +314,7 @@ func _inspect_primary_action() -> void:
 			var res := install_actor_into_slot(actor, _snapped_slot.slot_id, held.carried_actor)
 			if not res.ok: actor.play_error_shake(); _emit_error(res.reason)
 			return
-		_emit_error("Aim at a valid slot on %s." % actor.part_data.display_name); return
+		_emit_error(Loc.t("NOTIF_AIM_VALID_SLOT", [actor.part_data.display_name])); return
 	if held.carried_cable != null and _hovered_port != null:
 		if cables.routing_start_port == null: _start_cable_routing(_hovered_port)
 		else:
@@ -445,7 +445,7 @@ func _toggle_actor_power(actor: VSPartActor) -> void:
 	if errors.is_empty():
 		actor.model.set_powered(true); actor.sync_power_visual(); actor.play_power_boot_sequence(); _sync_inspect_hud_controls()
 		GameEvents.container_power_changed.emit(actor.model.instance_id, true)
-		GameEvents.notification_pushed.emit("%s powered ON!" % actor.part_data.display_name, "success")
+		GameEvents.notification_pushed.emit(Loc.t("NOTIF_POWER_ON_SUCCESS", [actor.part_data.display_name]), "success")
 		GameEvents.sfx_requested.emit(&"power_on", actor.global_position, true, 1.0)
 		trigger_camera_kick(0.5, 1.0); _checklist_flags[3] = true; _sync_checklist()
 	else:
@@ -540,8 +540,12 @@ func _sync_inspect_hud_controls() -> void:
 	else: hud.update_inspect_controls(act.part_data.has_access_panel, act.model.panel_open, act.part_data.category == PartData.Category.CHASSIS, act.model.is_powered)
 
 
+func is_idle_for_pause() -> bool:
+	return not ism.is_inspecting() and not held.is_carrying_anything() and cables.routing_start_port == null
+
+
 func _refresh_inspect_bench_strip() -> void:
-	if hud != null: hud.set_bench_parts(_get_bench_loose_actors(), held.carried_actor)
+	if hud != null: hud.set_bench_parts(_get_bench_loose_actors(), held.carried_actor, _get_active_inspect_actor())
 
 
 func _update_held_hud() -> void:

@@ -20,6 +20,10 @@ var _is_overstretched: bool = false
 var _is_bend_bad: bool = false
 
 
+func is_bend_violated() -> bool:
+	return _is_bend_bad
+
+
 func _exit_tree() -> void:
 	_unregister_active_sim()
 

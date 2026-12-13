@@ -99,7 +99,9 @@ func update_preview_and_tension(
 
 	routing_preview.update_endpoints(start_pos, end_pos, true, dist > max_len)
 	if hud != null:
-		hud.set_cable_meter(true, dist, max_len, hovered_port != null and dist <= max_len)
+		var tension := clampf(dist / maxf(max_len, 0.05), 0.0, 1.25)
+		var bend_bad := routing_preview.is_bend_violated()
+		hud.set_cable_meter(true, dist, max_len, hovered_port != null and dist <= max_len, cable_actor.cable_data.display_name, bend_bad, tension)
 	return false
 
 

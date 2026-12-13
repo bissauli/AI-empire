@@ -9,6 +9,10 @@ var connection_graph: ConnectionGraph = ConnectionGraph.new()
 var controller: VSBuildController = null
 var hud: VSHUD = null
 var debug_overlay: VSDebugOverlay = null
+var diagnostics_panel: DiagnosticsPanel = null
+var pause_menu: PauseMenu = null
+var tutorial_overlay: TutorialOverlay = null
+var settings: PlayerSettings = PlayerSettings.new()
 var vfx_director: VSVFXDirector = null
 var world_env: WorldEnvironment = null
 
@@ -35,7 +39,7 @@ func _ready() -> void:
 	vfx_director.feel = feel
 	add_child(vfx_director)
 
-	hud = VSHUD.new()
+	hud = VSHUD.create_instance()
 	add_child(hud)
 
 	controller = VSBuildController.new()
@@ -46,6 +50,10 @@ func _ready() -> void:
 	build_root = rack_actor.model
 	controller.setup(self, build_root, hud, feel, connection_graph)
 	_register_all_actors()
+	hud.bind_extra_actions(func() -> void: toggle_diagnostics())
+
+	settings.load_settings()
+	settings.apply_to_scene(get_tree(), feel)
 
 	debug_overlay = VSDebugOverlay.new()
 	add_child(debug_overlay)
@@ -58,15 +66,87 @@ func _ready() -> void:
 		func() -> void: reset_room()
 	)
 
+	diagnostics_panel = DiagnosticsPanel.create_instance()
+	add_child(diagnostics_panel)
+	diagnostics_panel.closed.connect(_sync_overlay_state)
+
+	pause_menu = PauseMenu.create_instance()
+	add_child(pause_menu)
+	pause_menu.setup(feel, settings, {
+		"diagnostics": func() -> void: toggle_diagnostics(),
+		"save": func() -> void: save_rack(),
+		"load": func() -> void: load_rack(),
+		"reset": func() -> void: reset_room()
+	})
+	pause_menu.closed.connect(_sync_overlay_state)
+	pause_menu.replay_tutorial_requested.connect(func() -> void:
+		if tutorial_overlay != null:
+			tutorial_overlay.replay_tutorial()
+	)
+
+	tutorial_overlay = TutorialOverlay.create_instance()
+	add_child(tutorial_overlay)
+	tutorial_overlay.bind_settings(settings)
+	tutorial_overlay.start_tutorial(false)
+
+
+func _is_any_overlay_open() -> bool:
+	return (debug_overlay != null and debug_overlay.visible) or (diagnostics_panel != null and diagnostics_panel.visible) or (pause_menu != null and pause_menu.visible)
+
+
+func _sync_overlay_state() -> void:
+	if controller != null:
+		controller.set_debug_overlay_open(_is_any_overlay_open())
+
+
+func toggle_diagnostics() -> void:
+	if diagnostics_panel == null:
+		return
+	var extra: Array[ContainerModel] = []
+	for act_v in get_tree().get_nodes_in_group("vs_part_actors"):
+		if act_v is VSPartActor and (act_v as VSPartActor).model != null:
+			extra.append((act_v as VSPartActor).model)
+	diagnostics_panel.refresh(build_root, connection_graph, extra)
+	diagnostics_panel.toggle_panel()
+	_sync_overlay_state()
+
+
+func toggle_pause() -> void:
+	if pause_menu == null:
+		return
+	if diagnostics_panel != null and diagnostics_panel.visible:
+		diagnostics_panel.close_panel()
+	pause_menu.toggle_menu()
+	_sync_overlay_state()
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"toggle_debug"):
 		if debug_overlay != null:
 			debug_overlay.toggle_overlay()
+			_sync_overlay_state()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed(&"toggle_diagnostics"):
+		toggle_diagnostics()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed(&"toggle_pause"):
+		toggle_pause()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		match (event as InputEventKey).keycode:
+			KEY_ESCAPE:
+				if diagnostics_panel != null and diagnostics_panel.visible:
+					diagnostics_panel.close_panel()
+					get_viewport().set_input_as_handled()
+				elif pause_menu != null and pause_menu.visible:
+					pause_menu.close_menu()
+					get_viewport().set_input_as_handled()
+				elif controller != null and controller.is_idle_for_pause() and not _is_any_overlay_open():
+					toggle_pause()
+					get_viewport().set_input_as_handled()
 			KEY_F1:
 				reset_room()
 				get_viewport().set_input_as_handled()

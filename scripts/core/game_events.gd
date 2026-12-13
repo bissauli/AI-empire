@@ -52,3 +52,7 @@ signal command_history_changed(can_undo: bool, can_redo: bool, undo_label: Strin
 signal sfx_requested(event_name: StringName, world_pos: Vector3, is_spatial: bool, pitch_scale: float)
 @warning_ignore("unused_signal")
 signal vfx_requested(event_name: StringName, world_pos: Vector3, color: Color)
+@warning_ignore("unused_signal")
+signal input_bindings_changed()
+@warning_ignore("unused_signal")
+signal ui_settings_changed()

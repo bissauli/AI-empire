@@ -49,7 +49,7 @@ Repository guide for AI coding agents and contributors working on **ai-empire-we
 
 ## 4. How to Run Tests
 
-Run all 8 headless verification suites in Windows PowerShell 5.1 (no `&&`/`||`, check `$LASTEXITCODE`):
+Run all 9 headless verification suites in Windows PowerShell 5.1 (no `&&`/`||`, check `$LASTEXITCODE`):
 
 ```powershell
 $godot = 'C:\Users\nahuel\Desktop\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe'
@@ -62,7 +62,8 @@ $suites = @(
   'scenes/verify_phase5b_physics.tscn',
   'scenes/verify_vertical_slice.tscn',
   'scenes/verify_asset_integration.tscn',
-  'scenes/verify_cables_unified.tscn'
+  'scenes/verify_cables_unified.tscn',
+  'scenes/verify_step5_ui.tscn'
 )
 foreach ($s in $suites) {
   & $godot --headless --path $proj $s

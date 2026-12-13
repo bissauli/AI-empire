@@ -1,0 +1,162 @@
+keys,en
+HUD_CAPTURE_HINT,Click anywhere to look around & build
+HUD_HOTKEY_BAR,[%s] Feel  |  [%s] Diag  |  [F5] Save  |  [F9] Load  |  [%s] Menu
+HUD_CHECKLIST_HEADER,BUILD LOOP  [%s] Toggle
+CHECK_STEP_0,Mount 4U Server in Rack ([%s] Rack)
+CHECK_STEP_1,Open Lid & Install GPU ([%s] Server)
+CHECK_STEP_2,Plug AC Power (Wall -> Rack -> Server)
+CHECK_STEP_3,Power On Server ([%s] Button)
+CHECK_STEP_4,Remove Part & Undo ([%s] / [%s])
+INSPECT_TITLE_FMT,INSPECT: %s
+INSPECT_PRESET_FRONT,[%s] Front
+INSPECT_PRESET_INTERIOR,[%s] Interior
+INSPECT_PRESET_REAR,[%s] Rear
+INSPECT_PRESET_TOP,[%s] Top
+INSPECT_OPEN_LID,Open Lid
+INSPECT_CLOSE_LID,Close Lid
+INSPECT_POWER_ON,Power On
+INSPECT_POWER_OFF,Power Off
+INSPECT_DIAGNOSTICS,Diag [%s]
+INSPECT_UNDO,Undo [%s]
+INSPECT_REDO,Redo [%s]
+INSPECT_BACK,Back [%s]
+INSPECT_ORBIT_HINT,RMB-Drag: Orbit  |  W/S: Height  |  Scroll: Zoom
+TRAY_TITLE,BENCH PARTS:
+TRAY_SEARCH_PLACEHOLDER,Search parts...
+TRAY_CAT_ALL,All
+TRAY_CAT_CHASSIS,Chassis
+TRAY_CAT_GPU,GPU
+TRAY_CAT_COOLING,Cooling
+TRAY_CAT_CABLE,Cable
+TRAY_COMPATIBLE_ONLY,Compatible Only
+TRAY_EMPTY,No loose parts on workbench.
+TRAY_NO_MATCH,No parts match the current filter.
+CABLE_METER_TITLE,CABLE: %s
+CABLE_METER_LEN_FMT,Used %.2fm  |  Left %.2fm  (Max %.2fm)
+CABLE_STATUS_TOO_FAR,TOO FAR! (> max length)
+CABLE_STATUS_BEND,TIGHT BEND!
+CABLE_STATUS_READY,READY — [%s] Plug
+CABLE_STATUS_ROUTING,[%s] Cancel
+PROMPT_MOVE_PLACE,[%s] Place %s here  |  [%s] Rotate  |  [%s] Cancel
+PROMPT_MOVE_AIM,Aim at floor or workbench to place %s  |  [%s] Cancel
+PROMPT_ROUTE_PLUG,[%s] Plug into %s (%.2fm / %.2fm)  |  [%s] Cancel
+PROMPT_ROUTE_AIM,Aim at a glowing port [%s]  |  [%s] Return cable to hand
+PROMPT_CABLE_PORT_OCC,%s occupied  |  [%s] Unplug
+PROMPT_CABLE_PORT_START,[%s] Start %s from %s  |  [%s] Place
+PROMPT_PLACE_SURFACE,[%s] Place %s here  |  [%s] Rotate
+PROMPT_POWER_TOGGLE,[%s] Power %s  |  [%s] Inspect
+PROMPT_PANEL_TOGGLE,[%s] Open Lid  |  [%s] Inspect  |  [%s] Move
+PROMPT_PICKUP_CABLE,[%s] Pick up %s (%.2fm)
+PROMPT_RACK_HOVER,[%s] Inspect / Build %s  |  [%s] Move Rack
+PROMPT_CONTAINER_LOOSE,[%s] Pick up %s  |  [%s] Inspect Inside  |  [%s] Move
+PROMPT_CONTAINER_MOUNTED,[%s] Inspect Inside %s  |  [%s] Move
+PROMPT_PICKUP_PART,[%s] Pick up %s
+PROMPT_DISPENSER_BUY,[%s] Buy %s ($%d)
+PROMPT_PORT_ROOM,%s  |  [%s] Unplug Cable
+PROMPT_PORT_CL,%s  |  [%s] Close-Up
+PROMPT_STATION_CL,[%s] Close-Up Inspect %s
+WARN_WIRED_MOVE,Warning: Picking up now will disconnect plugged-in cables.
+HELD_MOVING,Moving: %s  |  [%s] Place  [%s] Rotate  [%s] Cancel
+HELD_ROUTING,Routing %s from %s  |  [%s] Return to hand
+HELD_CARRYING_CABLE,Carrying: %s (%.2fm)  |  [%s] Plug / Place  [%s] Rotate  [%s] Undo
+HELD_CARRYING_PART,Carrying: %s  |  [%s] Place / Install  [%s] Rotate  [%s] Undo
+HELD_CL_IDLE,[%s] Quick Cable Catalog  |  [%s] Close-Up Port Inspect  |  [%s] Tune Feel
+TIP_INSTALL_SLOT,[+] [%s] Install %s into %s
+TIP_AIM_SLOT,Aim at a highlighted slot on %s
+TIP_PORT_CONNECT,[%s] %s %s
+TIP_PORT_UNPLUG,[%s / %s] Unplug %s
+TIP_REMOVE_PART,[%s] Remove %s
+TIP_REMOVE_CONTAINER,[%s] Remove %s  |  [%s] Inspect Inside
+TIP_POWER_ON,ON
+TIP_POWER_OFF,OFF
+TIP_STATE_ENERGIZED,Energized
+TIP_STATE_UNPOWERED,Unpowered
+TIP_STATE_LINK_UP,Link UP (%.1f Gbps)
+TIP_STATE_OCCUPIED,Occupied
+TIP_STATE_OPEN,Open
+TIP_STATE_DUST_CAP,Dust Cap Installed
+TIP_STATE_LID_OPEN,Lid Open
+TIP_STATE_LID_CLOSED,Lid Closed
+TIP_STATE_INSTALLED,Installed
+TIP_STATE_LOOSE,Loose
+CAT_TITLE,QUICK CABLE CATALOG [%s]
+CAT_BALANCE_FMT,Balance: $%.0f
+CAT_BUY_FMT,Buy $%d
+CAT_FILTER_ALL,All
+CAT_FILTER_POWER,AC Power
+CAT_FILTER_COPPER,Copper
+CAT_FILTER_FIBER,Fiber
+CAT_FILTER_INTERNAL,Internal
+DIAG_TITLE,SYSTEM DIAGNOSTICS
+DIAG_CLOSE,Close [%s]
+DIAG_POWER_HEADER,Power & Electrical
+DIAG_THERMAL_HEADER,Thermal & Cooling
+DIAG_ISSUES_HEADER,Issues (What's Wrong & Where)
+DIAG_CONNECTIONS_HEADER,Active Connections (%d)
+DIAG_ALL_NOMINAL,All systems nominal — ready to run.
+DIAG_THERMAL_NOMINAL,Nominal
+DIAG_THERMAL_WARM,Warm
+DIAG_THERMAL_HOT,Overheating
+DIAG_NO_CONNECTIONS,No active cable connections.
+MENU_TITLE,PAUSE & SETTINGS
+MENU_TAB_GAME,Game
+MENU_TAB_OPTIONS,Options
+MENU_TAB_CONTROLS,Controls
+MENU_RESUME,Resume
+MENU_DIAGNOSTICS,Open Diagnostics
+MENU_SAVE,Save Layout (F5)
+MENU_LOAD,Load Layout (F9)
+MENU_RESET,Reset Room (F1)
+MENU_REPLAY_TUTORIAL,Replay Tutorial
+MENU_SWITCH_VS,Switch to Vertical Slice
+MENU_SWITCH_CL,Switch to Cable Lab
+MENU_SWITCH_DP,Switch to Dev Palace
+OPT_SENSITIVITY,Mouse Sensitivity
+OPT_QUALITY,Graphics Quality (Web / Desktop)
+OPT_QUALITY_LOW,Low (WebGL 2 Safe)
+OPT_QUALITY_MED,Medium
+OPT_QUALITY_HIGH,High
+OPT_VOLUME,Master Volume (Audio deferred to Step 9)
+OPT_LANGUAGE,Language: English
+CTRL_RESET_DEFAULTS,Reset Default Controls
+CTRL_LISTENING,Press key... [Esc cancel]
+TUT_TITLE,BUILD TUTORIAL (%d / %d)
+TUT_SKIP,Skip Tutorial
+TUT_STEP_0,"Look at the 4U Server on the workbench and press [%s] to pick it up, or aim at the Rack and press [%s] to Inspect."
+TUT_STEP_1,Aim at the 42U Rack or 4U Server and press [%s] to enter Inspect Mode.
+TUT_STEP_2,Select a part from the Bench Strip (or carry it) and [%s] click a glowing slot to install it.
+TUT_STEP_3,Pick up a power cable [%s] and click two compatible ports (Wall -> Rack -> Server) to connect power.
+TUT_STEP_4,Press [%s] on the Server's Power Button to boot it up!
+TUT_DONE,Tutorial complete! You're ready to build.
+NOTIF_OVERSTRETCH,Cable overstretched (> %.2fm) — unplugged back to hand.
+NOTIF_MISSING_HOST_CHILD,Missing host or child part.
+NOTIF_NO_HOST,No host container.
+NOTIF_AIM_VALID_SLOT,Aim at a valid slot on %s.
+NOTIF_AIM_CLEAR_SURFACE,Aim at a clear floor or workbench surface.
+NOTIF_AIM_PORT_OR_SURFACE,Aim at a port or a clear horizontal surface.
+NOTIF_PORT_OCCUPIED,%s is already occupied.
+NOTIF_POWER_ON_SUCCESS,%s powered ON!
+NOTIF_NO_CABLE_HELD,No cable in hand to connect.
+NOTIF_SAVED_RACK,Saved rack layout!
+NOTIF_SAVE_FAILED,Save failed (%d)
+NOTIF_NO_SAVE_FOUND,No saved rack found yet (press F5 to save first).
+NOTIF_LOADED_RACK,Loaded saved rack layout!
+ACT_move_forward,Move Forward
+ACT_move_back,Move Backward
+ACT_move_left,Strafe Left
+ACT_move_right,Strafe Right
+ACT_sprint,Sprint
+ACT_build_inspect,Inspect / Build Mode
+ACT_build_remove,Move / Unplug
+ACT_build_rotate,Rotate Part
+ACT_build_undo,Undo
+ACT_build_redo,Redo
+ACT_view_preset_1,Camera Preset 1 (Front)
+ACT_view_preset_2,Camera Preset 2 (Interior)
+ACT_view_preset_3,Camera Preset 3 (Rear)
+ACT_view_preset_4,Camera Preset 4 (Top)
+ACT_toggle_tray,Quick Cable Catalog
+ACT_toggle_diagnostics,System Diagnostics
+ACT_toggle_help,Toggle Checklist
+ACT_toggle_debug,Feel Debug Panel
+ACT_toggle_pause,Pause / Options Menu

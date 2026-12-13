@@ -63,7 +63,7 @@ func _ready() -> void:
 	inspect_ctrl.focus_or_exit_requested.connect(_handle_cancel)
 	cables.overstretch_unplugged.connect(func(max_len_m: float) -> void:
 		_update_held_hud()
-		_emit_error("Cable overstretched (> %.2fm) — unplugged back to hand." % max_len_m)
+		_emit_error(Loc.t("NOTIF_OVERSTRETCH", [max_len_m]))
 	)
 
 
@@ -324,6 +324,10 @@ func load_lab() -> bool:
 
 func _sync_visuals_from_graph() -> void:
 	if cables.sync_visuals_from_graph(held.carried_cable): held.carried_cable = null
+
+
+func is_idle_for_pause() -> bool:
+	return not ism.is_inspecting() and not held.is_carrying_anything() and cables.routing_start_port == null
 
 
 func _update_held_hud() -> void:

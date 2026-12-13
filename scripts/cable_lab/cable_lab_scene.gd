@@ -6,6 +6,9 @@ var graph: ConnectionGraph = ConnectionGraph.new()
 var controller: CableLabController = null
 var hud: VSHUD = null
 var debug_overlay: VSDebugOverlay = null
+var diagnostics_panel: DiagnosticsPanel = null
+var pause_menu: PauseMenu = null
+var settings: PlayerSettings = PlayerSettings.new()
 var vfx_director: VSVFXDirector = null
 var dispenser: CLCableDispenser = null
 var world_env: WorldEnvironment = null
@@ -26,7 +29,7 @@ func _ready() -> void:
 	vfx_director.feel = feel
 	add_child(vfx_director)
 
-	hud = VSHUD.new()
+	hud = VSHUD.create_instance()
 	add_child(hud)
 
 	_build_stations()
@@ -36,6 +39,9 @@ func _ready() -> void:
 	controller.position = Vector3(0.0, 0.05, 2.0)
 	add_child(controller)
 	controller.setup(self, graph, hud, dispenser, feel)
+
+	settings.load_settings()
+	settings.apply_to_scene(get_tree(), feel)
 
 	debug_overlay = VSDebugOverlay.new()
 	add_child(debug_overlay)
@@ -47,20 +53,75 @@ func _ready() -> void:
 		func() -> void: controller.load_lab(),
 		func() -> void: reset_lab()
 	)
-	if debug_overlay != null:
-		# Redirect toggle_overlay controller pause to CableLabController cleanly
-		pass
+
+	diagnostics_panel = DiagnosticsPanel.create_instance()
+	add_child(diagnostics_panel)
+	diagnostics_panel.closed.connect(_sync_overlay_state)
+
+	pause_menu = PauseMenu.create_instance()
+	add_child(pause_menu)
+	pause_menu.setup(feel, settings, {
+		"diagnostics": func() -> void: toggle_diagnostics(),
+		"save": func() -> void: controller.save_lab(),
+		"load": func() -> void: controller.load_lab(),
+		"reset": func() -> void: reset_lab()
+	})
+	pause_menu.closed.connect(_sync_overlay_state)
+
+
+func _is_any_overlay_open() -> bool:
+	return (debug_overlay != null and debug_overlay.visible) or (diagnostics_panel != null and diagnostics_panel.visible) or (pause_menu != null and pause_menu.visible)
+
+
+func _sync_overlay_state() -> void:
+	if controller != null:
+		controller.set_debug_overlay_open(_is_any_overlay_open())
+
+
+func toggle_diagnostics() -> void:
+	if diagnostics_panel == null:
+		return
+	diagnostics_panel.refresh(null, graph, [])
+	diagnostics_panel.toggle_panel()
+	_sync_overlay_state()
+
+
+func toggle_pause() -> void:
+	if pause_menu == null:
+		return
+	if diagnostics_panel != null and diagnostics_panel.visible:
+		diagnostics_panel.close_panel()
+	pause_menu.toggle_menu()
+	_sync_overlay_state()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"toggle_debug"):
 		if debug_overlay != null:
 			debug_overlay.toggle_overlay()
-			controller.set_debug_overlay_open(debug_overlay.visible)
+			_sync_overlay_state()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed(&"toggle_diagnostics"):
+		toggle_diagnostics()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed(&"toggle_pause"):
+		toggle_pause()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		match (event as InputEventKey).keycode:
+			KEY_ESCAPE:
+				if diagnostics_panel != null and diagnostics_panel.visible:
+					diagnostics_panel.close_panel()
+					get_viewport().set_input_as_handled()
+				elif pause_menu != null and pause_menu.visible:
+					pause_menu.close_menu()
+					get_viewport().set_input_as_handled()
+				elif controller != null and controller.is_idle_for_pause() and not _is_any_overlay_open():
+					toggle_pause()
+					get_viewport().set_input_as_handled()
 			KEY_F1:
 				reset_lab()
 				get_viewport().set_input_as_handled()

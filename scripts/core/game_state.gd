@@ -34,6 +34,7 @@ var ollama_model: String = "llama3.2"
 var _income_tick_accum: float = 0.0
 
 func _ready() -> void:
+	Loc.ensure_loaded()
 	_ensure_input_actions()
 
 func _process(delta: float) -> void:
