@@ -18,7 +18,6 @@ config/icon="res://icon.svg"
 [autoload]
 
 GameEvents="*res://scripts/core/game_events.gd"
-PartCatalog="*res://scripts/core/part_catalog.gd"
 GameState="*res://scripts/core/game_state.gd"
 PartRegistry="*res://scripts/build/part_registry.gd"
 

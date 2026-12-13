@@ -11,8 +11,8 @@
 
 Before expanding gameplay (economy, AI training progression, contracts, or "Build an AI Dog Go Brrr" meta-loop), the **physical PC & server-rack building layer** must be rock-solid, data-driven, and tactile.
 
-**Legacy / Frozen Systems Policy:**  
-Existing prototype scenes and gameplay layers ([scenes/main.tscn](scenes/main.tscn), `GarageWorld`, `AIEmpireOS`, `scripts/ai/*`) remain frozen and compiling while we build and prove the new core build architecture in a dedicated vertical-slice scene (`Phase 2–3`) and migrate once the build gate passes.
+**Legacy Archive Policy:**  
+The pre-Phase-6 prototype (`main.tscn`, `GarageWorld`, `PCRig`, `HardwareItem`, `AIEmpireOS`, `PartCatalog`, `scripts/ai/*`, `scripts/hardware/*`, `scripts/ui/*`, `scripts/player/*`, `scripts/sim/*`) has been archived on branch `legacy-prototype` (from tag `pre-phase-6`) and removed from `phase-6-refactor-ui` so the active codebase remains clean and lean for WebGL 2.
 
 ---
 
@@ -50,6 +50,7 @@ Existing prototype scenes and gameplay layers ([scenes/main.tscn](scenes/main.ts
 - **Block E + F (Done — Physical Cables, Interaction & Dispenser Verified):** Added `CablePhysicsSim` (true `1u = 1m` length, slack, bend-radius check, sleep), `CableMaterialCache`, `CLPortNode` (link/activity LEDs, dust caps, English tooltips), `CLCableActor` (length-scaled coil + keyed plugs), `CLCableVisual` (LOD + active-sim cap), `CLCableDispenser` (charges `GameState.money` & spawns coiled cables), and `cable_lab.tscn` with over-stretch auto-unplug, `F` close-up inspect, `Tab` Quick Catalog, `F3` live sliders, `Ctrl+Z`/`Ctrl+Y`, and `F5`/`F9` (`verify_phase5b_physics.tscn`, `TOTAL FAILURES: 0`).
 - **Phase 6 Step 1 (Done — Unified Cable System):** Migrated `vertical_slice.tscn`, `VSPartActor`, and `VSBuildController` onto `ConnectionGraph` + `CLPortNode` + `CablePhysicsSim` + `CLCableActor` + `CLCableVisual`, wired `PortData` onto `ConnectorDef` / `.tres` parts, extended `MoveContainerCommand` and `BuildSerializer` for `ConnectionGraph` round-trip, added pull-to-unplug safety, deleted `VSCablePort` and `VSCableVisual`, and verified all 8 suites (`verify_cables_unified.tscn`, `TOTAL FAILURES: 0`).
 - **Phase 6 Step 2 (Done — Componentized Interaction Layer):** Extracted 8 shared single-responsibility components under `scripts/interaction/` (`CameraRig`, `RoomMovement`, `TargetingService`, `PlacementGhostController`, `InspectModeController`, `HeldItemController`, `CableRoutingController`, `HudPresenter`) plus `CLQuickCatalogUI`, reducing `VSBuildController` (1477 → 562 lines) and `CableLabController` (855 → 336 lines) to thin orchestrators with zero duplicated interaction logic and 8/8 suites green.
+- **Phase 6 Step 3 (Done — Legacy Cleanup, Modern Dev Palace & `AGENTS.md`):** Archived the old prototype to branch `legacy-prototype` (`pre-phase-6`), removed all legacy scripts/scenes and the `PartCatalog` autoload from `phase-6-refactor-ui`, rebuilt `dev_palace.gd` on the active `CameraRig`/`RoomMovement`/`PartRegistry`/`PartAssetLoader`/`LabPropDresser` stack with zero legacy dependencies, and added `AGENTS.md` at the repo root.
 
 ### Recursive `Container → Slot → Part` Model
 Desktop PC cases, 1U/4U server chassis, and 42U server racks share **one unified recursive architecture**:
