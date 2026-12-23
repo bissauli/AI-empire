@@ -21,7 +21,8 @@
   `PORT_*` nodes are connectors (Y points out along the cable), `SLOT_*` nodes are seats.
 - Do not edit the generated `.glb` files by hand: change `build_parts.py` and rebuild.
 - Use only the recordings in `assets/audio/` for sound; do not replace them with generated ones.
-- One project, two editions: check `Edition.is_demo()` (export feature `demo`, or `-- --demo`).
+- This branch is the browser demo (`Edition.is_demo()`: export feature `demo`, or `-- --demo`). The
+  downloadable game is `main`. Shared work goes there first, then `git merge main` here.
 - Shaders and effects first seen during play belong in `Build3D.warm_up`, or a browser stalls.
 - Never `git add -A`: there are untracked local assets under `assets/ui` and `assets/props`.
 

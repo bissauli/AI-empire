@@ -18,14 +18,10 @@ power it, train small real AI models on it, pass their exams, earn money and upg
 
 Controls: WASD, Shift, mouse, wheel to zoom, left click to use, right click to put a part back, Esc.
 
-## Editions
+## This branch
 
-| Export preset | What it is |
-| --- | --- |
-| Web Demo | Build one computer at the bench, train one AI, take its exam. `build/web/index.html` |
-| Windows | The whole game: every part, shop, heat, breaker and the server rack. `build/windows/ai-empire.exe` |
-
-Both come from the same project. To try the demo from the editor binary, add `-- --demo`.
+The short browser demo: build one computer, train one AI, take its exam. Export preset "Web Demo",
+to `build/web/index.html`. The downloadable game is in `main`.
 
 ## Sound
 
