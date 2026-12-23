@@ -2,11 +2,13 @@ class_name Quality
 extends Node
 ## Keeps the browser build smooth: after a slow stretch it lowers the image quality one step. If that
 ## does not raise the frame rate, the graphics card was not the limit (a capped or throttled
-## browser), so the step is undone and nothing else is tried.
+## browser), so the step is undone. After a calm stretch it tries the better image again, because
+## the slowness may have come from something else running on the computer.
 
 const TARGET := 50.0
 const GAIN := 1.12 ## How much faster a lower level has to be to stay.
 const WINDOW := 2.0
+const CALM := 4 ## Windows without a change before a better image is tried.
 const LEVELS: Array[Dictionary] = [
 	{"msaa": Viewport.MSAA_2X, "scale": 1.0, "shadows": true},
 	{"msaa": Viewport.MSAA_DISABLED, "scale": 0.8, "shadows": true},
@@ -16,6 +18,9 @@ const LEVELS: Array[Dictionary] = [
 var level := 0
 var settled := false
 var _before := 0.0 ## Frame rate at the previous level, while its replacement is on trial.
+var _raising := false ## The level on trial is a better image, not a faster one.
+var _retries := 2
+var _calm := 0
 var _time := -4.0 ## Loading and shader compilation do not count.
 var _frames := 0
 
@@ -42,15 +47,30 @@ func _process(delta: float) -> void:
 
 ## Decides on the next level from the frame rate just measured.
 func observe(fps: float) -> void:
-	if _before > 0.0 and fps < _before * GAIN:
+	var before := _before
+	_before = 0.0
+	if before > 0.0 and _raising:
+		if fps < TARGET and fps * GAIN < before:
+			_retries -= 1
+			apply(level + 1)
+		return
+	if before > 0.0 and fps < before * GAIN:
 		settled = true
-		_before = 0.0
 		apply(level - 1)
 		return
-	_before = 0.0
 	if not settled and fps < TARGET and level < LEVELS.size() - 1:
-		_before = fps
-		apply(level + 1)
+		_try(level + 1, fps)
+		return
+	_calm += 1
+	if level > 0 and _retries > 0 and _calm >= CALM:
+		_try(level - 1, fps)
+
+
+func _try(p_level: int, fps: float) -> void:
+	_raising = p_level < level
+	_before = fps
+	_calm = 0
+	apply(p_level)
 
 
 func apply(p_level: int) -> void:

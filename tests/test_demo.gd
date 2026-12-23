@@ -55,6 +55,15 @@ func _check_quality() -> void:
 			quality.observe(machine[1][quality.level])
 		check(quality.level == machine[2], "%s: quality level %d" % [machine[0], quality.level])
 		quality.free()
+	# Another program slows the computer for a while: the full image must come back afterwards.
+	var recovering := Quality.new()
+	for fps: float in [20.0, 30.0, 40.0]:
+		recovering.observe(fps)
+	check(recovering.level > 0, "a slow stretch lowers the quality")
+	for i in 20:
+		recovering.observe(144.0)
+	check(recovering.level == 0, "quality returns once the computer is free, is level %d" % recovering.level)
+	recovering.free()
 
 
 ## Without mouse capture the cursor aims, so a part away from the centre of the view is reachable.
