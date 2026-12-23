@@ -20,11 +20,6 @@ const DISPLAY := {
 	"psu": [Vector3(0, 28, 0), 0.0], "fan": [Vector3(-6, 0, 0), 0.0], "accel": [Vector3(0, 90, 0), 0.0],
 	"switch": [Vector3.ZERO, 0.0], "node": [Vector3.ZERO, 0.0],
 }
-## The demo lays its parts out around the test bench instead: category or id -> [x, z] on the bench.
-const BENCH_SPOTS := {
-	"mobo": [0.72, -2.2], "cpu": [-0.5, -2.32], "cooler": [-0.53, -2.12], "ram": [-0.78, -2.2], "ssd": [-0.78, -2.05],
-	"gpu_verdant_v60": [0.2, -2.68], "gpu_cinder_c900": [0.68, -2.68], "psu": [-0.74, -2.47],
-}
 const OUTLET := Vector3(-0.6, 1.05, -3.0)
 
 var sim: GameSim
@@ -52,19 +47,17 @@ func setup(p_sim: GameSim) -> void:
 	_build_room()
 	_build_bench()
 	_build_return_spot()
-	if not sim.demo:
-		_build_shelf()
+	_build_shelf()
 	_build_desk()
 	add_child(_fans)
 	add_child(_shelf)
 	add_child(marker)
-	if not sim.demo:
-		_build_extras()
-		rack = RackView.new()
-		rack.position = RACK_AT
-		rack.rotation_degrees.y = 90.0
-		add_child(rack)
-		rack.setup(sim)
+	_build_extras()
+	rack = RackView.new()
+	rack.position = RACK_AT
+	rack.rotation_degrees.y = 90.0
+	add_child(rack)
+	rack.setup(sim)
 
 
 func _process(delta: float) -> void:
@@ -139,7 +132,7 @@ func _build_room() -> void:
 	lamp.light_color = Color("fff1da")
 	add_child(lamp)
 	var back_lamp := OmniLight3D.new()
-	back_lamp.position = Vector3(-0.4 if not sim.demo else 1.2, 2.5, 0.6)
+	back_lamp.position = Vector3(-0.4, 2.5, 0.6)
 	back_lamp.omni_range = 5.0
 	back_lamp.light_energy = 0.8
 	back_lamp.light_color = Color("e8f0ff")
@@ -203,7 +196,7 @@ func _build_bench() -> void:
 	add_child(outlet_spot)
 
 
-## Heat and power management, which the demo leaves out.
+## Heat and power management.
 func _build_extras() -> void:
 	Build3D.label(self, "GARAGE DOOR", Vector3(1.75, 1.55, 2.98), 0.07).rotation_degrees.y = 180.0
 	Build3D.box(self, Vector3(0.16, 0.2, 0.06), Vector3(1.75, 1.3, 2.97), Color("e0a526"))
@@ -230,12 +223,12 @@ func _build_shelf() -> void:
 	Build3D.label(self, "PARTS SHELF", Vector3(SHELF_X, 2.1, SHELF_Z), 0.1).rotation_degrees.y = 90.0
 
 
-## With a part in hand the whole shelf front, or the demo's bench top, is one big target.
+## With a part in hand the whole shelf front is one big target.
 func _build_return_spot() -> void:
-	return_spot = Hotspot.make(Vector3(1.9, 0.012, 0.84) if sim.demo else Vector3(0.08, 1.9, SHELF_LENGTH),
+	return_spot = Hotspot.make(Vector3(0.08, 1.9, SHELF_LENGTH),
 		func() -> String: return "" if sim.held == "" else "Put %s back" % PartDB.display_name(sim.held),
 		func() -> String: return sim.shelve())
-	return_spot.position = Vector3(0, BENCH_TOP, -2.38) if sim.demo else Vector3(SHELF_X + 0.28, 0.95, SHELF_Z)
+	return_spot.position = Vector3(SHELF_X + 0.28, 0.95, SHELF_Z)
 	add_child(return_spot)
 
 
@@ -306,11 +299,9 @@ func _refresh_shelf() -> void:
 	var pallet: Array[Array] = []
 	for id: String in counts:
 		var holder := Node3D.new()
-		holder.rotation_degrees.y = 0.0 if sim.demo else 90.0
+		holder.rotation_degrees.y = 90.0
 		_shelf.add_child(holder)
 		var pose: Array = DISPLAY[PartDB.category(id)]
-		if sim.demo and PartDB.category(id) in ["mobo", "cpu", "ssd"]:
-			pose = [Vector3.ZERO, pose[1]] # Flat on the bench.
 		var node := Build3D.part(holder, id)
 		node.basis = Basis.from_euler(pose[0] * PI / 180.0) * Basis(Vector3.UP, deg_to_rad(pose[1]))
 		Build3D.set_lit(node, false)
@@ -318,11 +309,6 @@ func _refresh_shelf() -> void:
 		var box := Build3D.bounds(holder)
 		var center := box.get_center()
 		node.position -= Vector3(center.x, box.position.y, center.z)
-		if sim.demo:
-			var place: Array = BENCH_SPOTS.get(id, BENCH_SPOTS.get(PartDB.category(id), [0.0, -2.68]))
-			holder.position = Vector3(place[0], BENCH_TOP + 0.001, place[1])
-			_add_shelf_spot(id, int(counts[id]), holder, box.size)
-			continue
 		if PartDB.category(id) == "node":
 			pallet.append([id, holder, box.size])
 			continue
@@ -355,13 +341,7 @@ func _add_shelf_spot(id: String, amount: int, holder: Node3D, size: Vector3) -> 
 	for suffix: String in [" GPU", " CPU", " RAM", " SSD", " PSU", " Board", " Cooler", " Fan", " Card"]:
 		short = short.trim_suffix(suffix)
 	var tag := Build3D.label(holder, short + ("  x%d" % amount if amount > 1 else ""), Vector3.ZERO, 0.021)
-	if sim.demo:
-		# Tilted toward the player's eyes.
-		tag.modulate = Color.WHITE
-		tag.pixel_size *= 1.35
-		tag.position = Vector3(0, 0.012, size.z * 0.5 + 0.02)
-		tag.rotation_degrees.x = -50.0
-	elif holder.position.y < 0.1:
+	if holder.position.y < 0.1:
 		tag.position = Vector3(0, size.y + 0.03, size.z * 0.5 + 0.03)
 	else:
 		tag.position = Vector3(0, -0.015, SHELF_X + 0.228 - holder.position.x)

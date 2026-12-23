@@ -11,11 +11,6 @@ const STARTER: Array[String] = [
 	"mobo_plinth_b1", "cpu_scrap_core", "cooler_stock", "ram_tally_4",
 	"ssd_burrow_250", "gpu_varro_spark", "psu_hearth_300",
 ]
-## The web demo hands over a finished-looking build and a choice of graphics card.
-const DEMO_KIT: Array[String] = [
-	"mobo_cinder_x6", "cpu_cinder_6", "cooler_cinder_halo", "ram_quill_24",
-	"ssd_burrow_nvme", "gpu_verdant_v60", "gpu_cinder_c900", "psu_anvil_850",
-]
 const AMBIENT := 20.0
 const THROTTLE_AT := 70.0
 const SHUTDOWN_AT := 98.0
@@ -26,8 +21,6 @@ const COOLING_UNIT := {"price": 2500.0, "watts": 900.0, "cooling": 700.0}
 const GRADES: Array[String] = ["F", "D", "C", "B", "A", "S"]
 const PAY_FACTOR: Array[float] = [0.0, 0.1, 0.25, 0.5, 0.75, 1.0]
 const MAX_STEPS_PER_TICK := 12
-const DEMO_PACE := 0.35 ## The demo learns slowly enough to watch,
-const DEMO_LOSS := 1.5 ## and stops by itself once the answers are learnt, not guessed.
 ## slot -> checklist label, in the order that always works.
 const BUILD_ORDER := {
 	"mobo": "Motherboard", "cpu": "Processor", "cooler": "Cooler", "ram0": "Memory",
@@ -39,7 +32,6 @@ var inventory: Array[String] = STARTER.duplicate()
 var held := ""
 var rig := Rig.new()
 var rack := Rack.new()
-var demo := false
 var plugged := false
 var powered := false
 var tripped := false
@@ -55,13 +47,6 @@ var best: Dictionary = {} ## model id -> best exam score (0..5)
 
 var _training_debt := 0.0
 var _practice := [-1, 0] ## [model and step it was measured at, score]
-
-
-static func new_demo() -> GameSim:
-	var sim := GameSim.new()
-	sim.demo = true
-	sim.inventory = DEMO_KIT.duplicate()
-	return sim
 
 
 # --- Derived values ---
@@ -339,15 +324,12 @@ func tick(delta: float) -> void:
 	if not powered:
 		return
 	if training and training_blocker() == "":
-		_training_debt += compute("tf") * model().pace * throttle() * delta * (DEMO_PACE if demo else 1.0)
+		_training_debt += compute("tf") * model().pace * throttle() * delta
 		var count := mini(int(_training_debt), MAX_STEPS_PER_TICK)
 		if count > 0:
 			# Cap the backlog so a slow frame never snowballs.
 			_training_debt = minf(_training_debt - count, float(MAX_STEPS_PER_TICK))
 			model().train(count, clampf((temperature - THROTTLE_AT) / 30.0, 0.0, 0.6))
-			if demo and model().loss < DEMO_LOSS and practice_score() == AIModel.EXAM_SIZE:
-				training = false
-				changed.emit()
 
 
 ## Exam questions the active AI would get right now.
@@ -390,9 +372,7 @@ func guide() -> Dictionary:
 			if PartDB.category(id) == kind:
 				var reason := rig.can_install(slot, id)
 				if reason == "":
-					if demo and slot == "gpu0":
-						return _hint("Pick a graphics card: Verdant or Cinder, both work.", "part:" + id)
-					return _hint("Pick up the %s." % PartDB.display_name(id) if demo else "Take the %s from the shelf." % PartDB.display_name(id), "part:" + id)
+					return _hint("Take the %s from the shelf." % PartDB.display_name(id), "part:" + id)
 				wrong = reason
 		if powered:
 			return _hint("Turn the rig off to add the %s." % str(BUILD_ORDER[slot]).to_lower(), "power")
@@ -404,8 +384,6 @@ func guide() -> Dictionary:
 		return _hint(problem if problem != "" else "Press the power button.", "computer" if problem != "" else "power")
 	if best.get("autocomplete", 0) == 0:
 		return _hint("Go to the computer: train your first AI and test it.", "computer")
-	if demo:
-		return _hint("Your AI works. Try swapping the graphics card!", "")
 	if best.get("maze", 0) < AIModel.EXAM_SIZE:
 		return _hint("Earn money, upgrade, and get an S on Gen 3.", "")
 	return _guide_rack()
@@ -516,8 +494,6 @@ static func from_dict(data: Variant) -> GameSim:
 # --- Internals ---
 
 func _tick_thermals(delta: float) -> void:
-	if demo:
-		return
 	var heat := rack.total("heat") + (rig.total("heat") if powered else 0.0)
 	var cooling := box_fans * float(BOX_FAN.cooling) if not tripped else 0.0
 	if cooling_unit and not tripped:

@@ -127,9 +127,8 @@ func update(sim: GameSim, prompt: String, captured: bool, aim: Vector2) -> void:
 
 func _update_status(sim: GameSim) -> void:
 	var lines: Array[String] = []
-	if not sim.demo:
-		lines.append("$%s   +$%s/min" % [_thousands(sim.money), _thousands(sim.earning())])
-		lines.append("Room %.0f °C    Power %d / %d W" % [sim.temperature, int(sim.circuit_load()), int(sim.circuit_limit())])
+	lines.append("$%s   +$%s/min" % [_thousands(sim.money), _thousands(sim.earning())])
+	lines.append("Room %.0f °C    Power %d / %d W" % [sim.temperature, int(sim.circuit_load()), int(sim.circuit_limit())])
 	if sim.compute("tf") > 0.0:
 		lines.append("Compute %.1f TF    Memory %d GB" % [sim.compute("tf"), int(sim.compute("ram"))])
 	if sim.training:
@@ -226,7 +225,7 @@ static func box_style(color: Color = Color(0.05, 0.065, 0.08, 0.78)) -> StyleBox
 	return style
 
 
-## Buttons that look like buttons, shared by the computer, the pause menu and the demo card.
+## Buttons that look like buttons, shared by the computer and the pause menu.
 static func button_theme() -> Theme:
 	var theme := Theme.new()
 	for state: Array in [["normal", "25343f"], ["hover", "34495a"], ["pressed", "1d5f7d"], ["hover_pressed", "24708f"], ["disabled", "171f26"]]:

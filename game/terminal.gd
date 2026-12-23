@@ -1,6 +1,6 @@
 class_name Terminal
 extends CanvasLayer
-## The in-game computer: training lab, exams and, outside the demo, the shop.
+## The in-game computer: training lab, exams and the shop.
 
 signal closed
 signal failed(reason: String)
@@ -56,10 +56,7 @@ func setup(p_sim: GameSim) -> void:
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 10)
 	_build_lab()
-	if sim.demo:
-		tabs.tabs_visible = false
-	else:
-		_build_shop()
+	_build_shop()
 	visible = false
 
 
@@ -86,11 +83,7 @@ func refresh() -> void:
 		var button := _models.get_child(i) as Button
 		var model := sim.models[i]
 		button.button_pressed = i == sim.active_model
-		if sim.demo:
-			button.disabled = i > 0
-			button.text = "%s\n%s" % [model.title, "In the full game" if i > 0 else "Best grade: " + GameSim.GRADES[int(sim.best.get(model.id, 0))]]
-		else:
-			button.text = "%s\nNeeds %d GB · %.1f TF\nBest grade %s · pays up to $%.0f/min" % [model.title, int(model.required_ram), model.required_tf, GameSim.GRADES[int(sim.best.get(model.id, 0))], model.max_income]
+		button.text = "%s\nNeeds %d GB · %.1f TF\nBest grade %s · pays up to $%.0f/min" % [model.title, int(model.required_ram), model.required_tf, GameSim.GRADES[int(sim.best.get(model.id, 0))], model.max_income]
 	_refresh_live()
 
 
@@ -103,7 +96,7 @@ func _process(delta: float) -> void:
 
 
 func _refresh_money() -> void:
-	_money.text = "Training lab" if sim.demo else "Money $%.0f    Earning $%.0f/min" % [sim.money, sim.earning()]
+	_money.text = "Money $%.0f    Earning $%.0f/min" % [sim.money, sim.earning()]
 
 
 func _build_lab() -> void:
@@ -142,10 +135,7 @@ func _build_lab() -> void:
 	_train = _button("1. Start training", func() -> void: _report(sim.set_training(not sim.training)))
 	actions.add_child(_train)
 	_test = _button("", func() -> void:
-		if _finished():
-			close()
-		else:
-			_exam())
+		_exam())
 	actions.add_child(_test)
 	for button: Button in actions.get_children():
 		button.custom_minimum_size = Vector2(210, 46)
@@ -224,15 +214,13 @@ func _refresh_live() -> void:
 	var blocker := sim.training_blocker()
 	_train.text = "1. Stop training" if sim.training else "1. Start training"
 	_score.value = sim.practice_score()
-	var ready_for_exam := _score.value == AIModel.EXAM_SIZE and not (sim.demo and sim.training)
-	_test.text = "3. Finish" if _finished() else "2. Take the exam"
+	var ready_for_exam := _score.value == AIModel.EXAM_SIZE
+	_test.text = "2. Take the exam"
 	Hud.set_primary(_train, not ready_for_exam and not sim.training and blocker == "")
 	Hud.set_primary(_test, ready_for_exam)
 	var advice := "Press Start training and watch it learn."
 	if blocker != "":
 		advice = "Cannot train: " + blocker
-	elif _finished():
-		advice = "Your first AI passed its exam!"
 	elif ready_for_exam:
 		advice = "It gets every question right. Take the exam!"
 	elif sim.training:
@@ -241,11 +229,6 @@ func _refresh_live() -> void:
 	_status.add_theme_color_override("font_color", Hud.BAD if blocker != "" else Hud.GOOD if ready_for_exam else Hud.INK)
 	_preview.text = "What it does now:\n\n" + model.preview()
 	_graph.queue_redraw()
-
-
-## The demo is over once the first AI has a perfect exam.
-func _finished() -> bool:
-	return sim.demo and int(sim.best.get(sim.model().id, 0)) == AIModel.EXAM_SIZE
 
 
 func _draw_graph() -> void:

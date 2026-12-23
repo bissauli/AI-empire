@@ -1,49 +1,19 @@
 extends "res://tests/scene_suite.gd"
-## Plays the web demo doing only what the on-screen marker says, then swaps the graphics card.
-
-const STANDS := {"computer": DESK}
+## Aiming without mouse capture, and the automatic image quality.
 
 
 func run_in_tree(p_tree: SceneTree) -> int:
 	tree = p_tree
 	_check_quality()
-	Edition.forced = true
 	_clear_saves()
 	await _spawn()
-	check(main.sim.demo and main.garage.rack == null and main.garage.breaker_spot == null, "the demo leaves out the rack and the breaker")
-	var clicks := 0
-	while not main.terminal.visible and clicks < 30:
-		var target: String = main.sim.guide().target
-		await _use(main.garage.marker.target, STANDS.get(target.get_slice(":", 0), BENCH), target)
-		clicks += 1
-	check(main.terminal.visible, "the marker leads to the computer")
-	print("demo: %d clicks from start to the computer" % clicks)
-	main.terminal._train.pressed.emit()
-	var seconds := 0.0
-	while main.sim.training and seconds < 120.0:
-		main.sim.tick(0.05)
-		seconds += 0.05
-	main.terminal._refresh_live()
-	print("demo: first AI ready after %.1f seconds of training" % seconds)
-	main.terminal._test.pressed.emit()
-	check(int(main.sim.best.get("autocomplete", 0)) == AIModel.EXAM_SIZE, "the first AI passes")
-	main.terminal._test.pressed.emit()
-	check(not main.terminal.visible, "the last button closes the computer")
-	check(main.card.visible, "the closing card appears")
-	main.card.visible = false
-	main.card.resumed.emit()
-	await _use(main.garage.bench.power_spot, BENCH, "power off")
+	for part: Array in [["mobo_plinth_b1", "mobo"], ["cpu_scrap_core", "cpu"], ["cooler_stock", "cooler"]]:
+		check(main.sim.take(part[0]) + main.sim.install(part[1]) == "", part[0] + " is installed")
+	await _frames(4)
 	await _check_free_look()
-	var other := "gpu_cinder_c900" if main.sim.rig.part_in("gpu0") == "gpu_verdant_v60" else "gpu_verdant_v60"
-	await _use(main.garage.shelf_spots[other], BENCH, "other card")
-	await _use(main.garage.bench.spots["gpu0"], BENCH, "swap cards")
-	await _use(main.garage.return_spot, BENCH, "shelve the first card")
-	await _use(main.garage.bench.power_spot, BENCH, "power on again")
-	check(main.sim.powered and main.sim.rig.part_in("gpu0") == other, "the demo runs with either card")
-	main.save()
-	check(not FileAccess.file_exists(save_path), "the demo writes no save")
 	main.queue_free()
 	await _frames()
+	_clear_saves()
 	return failures
 
 
@@ -96,7 +66,7 @@ func _check_free_look() -> void:
 	check(player.rotation.y < yaw, "the right edge turns the view right")
 	player.look_toward(Vector3(0.0, 0.8, -2.3))
 	# A click that lands before the next frame must act on what is under it, not on the last target.
-	for expected: String in ["cooler_cinder_halo", ""]:
+	for expected: String in ["cooler_stock", ""]:
 		move.position = Vector2(640, 4)
 		move.button_mask = 0
 		tree.root.push_input(move, true)

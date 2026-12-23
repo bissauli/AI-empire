@@ -177,9 +177,9 @@ func _rack() -> void:
 	check(GameSim.from_dict(old) == null, "cards without a server are rejected")
 
 
-## Doing only what the guide says must finish the demo build and the starter build.
+## Doing only what the guide says must finish the starter build.
 func _guided() -> void:
-	for sim: GameSim in [GameSim.new(), GameSim.new_demo()]:
+	for sim: GameSim in [GameSim.new()]:
 		for step in 40:
 			var target: String = sim.guide().target
 			var id := target.get_slice(":", 1)

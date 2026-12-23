@@ -15,11 +15,9 @@ var player := Player.new()
 var hud := Hud.new()
 var terminal: Terminal
 var pause := PauseMenu.new()
-var card := DemoCard.new()
 var quality := Quality.new()
 var _focus: Hotspot
 var _focus_node: Node3D
-var _card_shown := false
 var _autosave := AUTOSAVE_SECONDS
 var _held_shown := ""
 var _dirty := false
@@ -32,20 +30,11 @@ func _ready() -> void:
 	add_child(player)
 	add_child(hud)
 	add_child(pause)
-	add_child(card)
 	add_child(quality)
 	add_child(Sfx.new())
-	card.resumed.connect(_capture)
-	card.restarted.connect(_new_game)
 	pause.resumed.connect(_capture)
 	pause.new_game_requested.connect(_new_game)
 	pause.sensitivity_changed.connect(func(value: float) -> void: player.sensitivity = value)
-	if Edition.is_demo():
-		# The demo is a few minutes long and always starts fresh.
-		_start(GameSim.new_demo())
-		Build3D.warm_up(garage, player.camera, sim.inventory)
-		pause.slider.set_value_no_signal(player.sensitivity)
-		return
 	var data: Variant = SaveStore.read(save_path)
 	var loaded := GameSim.from_dict(data)
 	if loaded != null:
@@ -67,7 +56,6 @@ func _start(p_sim: GameSim) -> void:
 	sim = p_sim
 	_focus = null
 	_focus_node = null
-	_card_shown = false
 	garage = Garage.new()
 	add_child(garage)
 	garage.setup(sim)
@@ -80,10 +68,9 @@ func _start(p_sim: GameSim) -> void:
 		Sfx.play("error"))
 	garage.terminal_requested.connect(_open_terminal)
 	sim.changed.connect(func() -> void: _dirty = true)
-	# The demo opens at the bench, with every part in view.
-	player.position = Vector3(0, 0.02, -1.35 if sim.demo else -0.4)
+	player.position = Vector3(0, 0.02, -0.4)
 	player.rotation = Vector3.ZERO
-	player.camera.rotation = Vector3(-0.72 if sim.demo else -0.45, 0, 0)
+	player.camera.rotation = Vector3(-0.45, 0, 0)
 	_held_shown = ""
 	for child in player.hand.get_children():
 		child.queue_free()
@@ -91,7 +78,7 @@ func _start(p_sim: GameSim) -> void:
 
 
 func _process(delta: float) -> void:
-	if pause.visible or card.visible:
+	if pause.visible:
 		return
 	sim.tick(delta)
 	_check_lock(delta)
@@ -120,7 +107,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			save()
 		get_viewport().set_input_as_handled()
 		return
-	if pause.visible or terminal.visible or card.visible or not event is InputEventMouseButton:
+	if pause.visible or terminal.visible or not event is InputEventMouseButton:
 		return
 	if player.free_look and event.button_index == MOUSE_BUTTON_LEFT:
 		# The button also turns the view, so a click counts when it is released in place.
@@ -199,8 +186,6 @@ func _set_focus(spot: Hotspot) -> void:
 
 func save() -> void:
 	_autosave = AUTOSAVE_SECONDS
-	if sim.demo:
-		return
 	if not SaveStore.write(save_path, sim, player.sensitivity):
 		hud.toast("Could not save the game.")
 
@@ -265,17 +250,12 @@ func _open_terminal() -> void:
 
 func _on_terminal_closed() -> void:
 	hud.set_overlay_hidden(false)
-	if sim.demo and not _card_shown and int(sim.best.get("autocomplete", 0)) > 0:
-		_card_shown = true
-		card.visible = true
-		Sfx.play("done", 0.0)
-		return
 	_capture()
 	save()
 
 
 func _new_game() -> void:
-	_start(GameSim.new_demo() if Edition.is_demo() else GameSim.new())
+	_start(GameSim.new())
 	pause.close()
 	save()
 

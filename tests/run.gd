@@ -2,7 +2,7 @@ extends SceneTree
 ## godot --headless --path . --script res://tests/run.gd [-- suite ...]
 ## Suites share nothing, so run.ps1 starts one process for each.
 
-const SUITES: Array[String] = ["sim", "parts", "game", "rack", "demo"]
+const SUITES: Array[String] = ["sim", "parts", "game", "rack", "controls"]
 
 
 func _initialize() -> void:
