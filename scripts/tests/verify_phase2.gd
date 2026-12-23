@@ -16,7 +16,34 @@ func _assert(cond: bool, label: String) -> void:
 		_failures += 1
 
 
+func _verify_session_state() -> void:
+	var initial := GameState.money
+	GameState.money = 20.0
+	var changes: Array[float] = []
+	var record := func(amount: float) -> void: changes.append(amount)
+	GameEvents.money_changed.connect(record)
+
+	for invalid in [-1.0, INF, -INF, NAN]:
+		_assert(not GameState.spend_money(invalid), "Reject invalid purchase amount %s" % str(invalid))
+		GameState.add_money(invalid)
+		GameState.money = invalid
+	_assert(not GameState.spend_money(21.0), "Reject purchases above the balance")
+	GameState.money = 20.0
+	GameState.add_money(0.0)
+	_assert(GameState.money == 20.0 and changes.is_empty(), "Invalid or unchanged balances emit no events")
+	_assert(GameState.spend_money(5.0) and GameState.money == 15.0, "Purchase debits the exact price")
+	GameState.add_money(2.0)
+	_assert(GameState.money == 17.0 and changes == [15.0, 17.0], "Each debit and credit emits the new balance once")
+	GameEvents.money_changed.disconnect(record)
+	GameState.money = initial
+	_assert(GameState.money == initial, "Restore session balance")
+
+	for action in [&"interact", &"drop", &"rotate_part", &"build_mode", &"move_rig"]:
+		_assert(not InputMap.has_action(action), "Retired action %s stays unregistered" % action)
+
+
 func _run() -> void:
+	_verify_session_state()
 	# 1. PartRegistry autoload & .tres auto-discovery
 	_assert(PartRegistry != null, "PartRegistry autoload exists")
 	_assert(PartRegistry.count() >= 4, "PartRegistry auto-loaded >= 4 parts (got %d)" % PartRegistry.count())

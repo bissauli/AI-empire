@@ -4,6 +4,8 @@
 
 ---
 
+The workshop uses the existing lab workbench and power panel props. Its server and GPU load through `PartAssetLoader` using the visuals selected by their `PartData` definitions.
+
 ## 1. Units, Orientation & Transforms
 
 - **Scale:** `1 Blender unit = 1 meter` (Scene Units = Metric, Unit Scale = `1.0`).

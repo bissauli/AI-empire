@@ -62,10 +62,11 @@ static var _loaded_user_bindings: bool = false
 
 
 static func ensure_default_actions() -> void:
+	if _loaded_user_bindings:
+		return
+	_loaded_user_bindings = true
 	_apply_default_events()
-	if not _loaded_user_bindings:
-		_loaded_user_bindings = true
-		load_user_bindings(BINDINGS_PATH)
+	load_user_bindings(BINDINGS_PATH)
 
 
 static func _apply_default_events() -> void:
@@ -109,25 +110,30 @@ static func rebind_action_key(
 	alt: bool = false,
 	path: String = BINDINGS_PATH
 ) -> void:
-	if not InputMap.has_action(action):
-		InputMap.add_action(action)
-	var preserved_mouse: Array[InputEvent] = []
-	for ev in InputMap.action_get_events(action):
-		if not (ev is InputEventKey):
-			preserved_mouse.append(ev)
-	InputMap.action_erase_events(action)
-	for mev in preserved_mouse:
-		InputMap.action_add_event(action, mev)
-	var kev := InputEventKey.new()
-	kev.device = -1
-	kev.physical_keycode = keycode
-	kev.ctrl_pressed = ctrl
-	kev.shift_pressed = shift
-	kev.alt_pressed = alt
-	InputMap.action_add_event(action, kev)
+	if keycode == KEY_NONE:
+		return
+	_apply_primary_key(action, keycode, ctrl, shift, alt)
 	save_user_bindings(path)
 	if GameEvents != null:
 		GameEvents.input_bindings_changed.emit()
+
+
+# The config stores only the first keyboard shortcut for each action.
+# Keep mouse/controller events and the remaining shortcuts in their original order.
+static func _apply_primary_key(action: StringName, keycode: Key, ctrl: bool, shift: bool, alt: bool) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	var events := InputMap.action_get_events(action)
+	InputMap.action_erase_events(action)
+	var replaced := false
+	for event in events:
+		if event is InputEventKey and not replaced:
+			_ensure_key(action, keycode, ctrl, shift, alt)
+			replaced = true
+		elif not InputMap.action_has_event(action, event):
+			InputMap.action_add_event(action, event)
+	if not replaced:
+		_ensure_key(action, keycode, ctrl, shift, alt)
 
 
 static func save_user_bindings(path: String = BINDINGS_PATH) -> Error:
@@ -163,22 +169,7 @@ static func load_user_bindings(path: String = BINDINGS_PATH) -> bool:
 		var ctrl := bool(cfg.get_value(sec, "ctrl", false))
 		var shift := bool(cfg.get_value(sec, "shift", false))
 		var alt := bool(cfg.get_value(sec, "alt", false))
-		if not InputMap.has_action(action):
-			InputMap.add_action(action)
-		var preserved: Array[InputEvent] = []
-		for ev in InputMap.action_get_events(action):
-			if not (ev is InputEventKey):
-				preserved.append(ev)
-		InputMap.action_erase_events(action)
-		for mev in preserved:
-			InputMap.action_add_event(action, mev)
-		var kev := InputEventKey.new()
-		kev.device = -1
-		kev.physical_keycode = kc_int as Key
-		kev.ctrl_pressed = ctrl
-		kev.shift_pressed = shift
-		kev.alt_pressed = alt
-		InputMap.action_add_event(action, kev)
+		_apply_primary_key(action, kc_int as Key, ctrl, shift, alt)
 	return true
 
 

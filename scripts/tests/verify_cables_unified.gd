@@ -1,5 +1,7 @@
 extends Node
 
+const PlacementCommands = preload("res://scripts/interaction/placement_commands.gd")
+
 var _failures: int = 0
 var _lines: Array[String] = []
 
@@ -167,7 +169,7 @@ func _run() -> void:
 	var moved := initial + Vector3.RIGHT * 0.12
 	var original_id := original.instance_id
 	ctrl._pick_up_loose_cable(original)
-	var placement := BuildCommands.PlaceLooseCableCommand.new(ctrl.held, vs, original, moved, Vector3.ZERO)
+	var placement := PlacementCommands.PlaceLooseCableCommand.new(ctrl.held, vs, original, moved, Vector3.ZERO)
 	_assert(ctrl.history.execute_command(placement).ok, "Place coil at a new bench position")
 	ctrl.carried_cable = null
 	_assert(ctrl.connect_ports_with_cable(vs.wall_ports[0], vs.rack_actor.ports["rack_ac_in"], original).ok, "Convert moved coil to an edge")

@@ -16,6 +16,21 @@ func _assert(cond: bool, label: String) -> void:
 		_failures += 1
 
 
+func _has_key(action: StringName, code: Key, ctrl: bool = false, shift: bool = false) -> bool:
+	for event in InputMap.action_get_events(action):
+		if event is InputEventKey:
+			var key := event as InputEventKey
+			var actual := key.physical_keycode if key.physical_keycode != KEY_NONE else key.keycode
+			if actual == code and key.ctrl_pressed == ctrl and key.shift_pressed == shift and not key.alt_pressed:
+				return true
+	return false
+
+
+func _check_custom_bindings(stage: String) -> void:
+	_assert(_has_key(&"build_inspect", KEY_G) and not _has_key(&"build_inspect", KEY_F), "Custom Inspect binding survives " + stage)
+	_assert(_has_key(&"build_redo", KEY_Z, true, true), "Secondary Ctrl+Shift+Z redo survives " + stage)
+
+
 func _run() -> void:
 	# 1. Localization
 	Loc.ensure_loaded()
@@ -76,9 +91,31 @@ func _run() -> void:
 	_assert(BuildInput.get_action_key_label(&"build_inspect") == "F", "Default build_inspect label is F")
 	BuildInput.rebind_action_key(&"build_inspect", KEY_G, false, false, false, tmp_bind)
 	_assert(BuildInput.get_action_key_label(&"build_inspect") == "G", "Rebound build_inspect label is G")
+	BuildInput.ensure_default_actions()
+	_check_custom_bindings("initialization")
+	_assert(BuildInput.load_user_bindings(tmp_bind), "Reload saved bindings")
+	_check_custom_bindings("bindings reload")
 	BuildInput.reset_to_defaults(tmp_bind)
 	_assert(BuildInput.get_action_key_label(&"build_inspect") == "F", "Reset restores build_inspect label to F")
 	_assert(BuildInput.load_user_bindings(tmp_bind) == false, "Reset removed temp bindings file")
+
+	# Traverse the real tray button signal and both cancel transitions.
+	var ctrl := vs.controller
+	ctrl.enter_inspect_actor(vs.rack_actor)
+	var coil := vs.cable_actors[0]
+	vs.hud.set_tray_filter(coil.cable_data.id, "cable", false)
+	var tray := vs.hud.get_node("Root/InspectBottomBar/VBox/Scroll/InspectTrayBox") as HBoxContainer
+	var button := tray.get_child(0) as Button if tray.get_child_count() == 1 else null
+	_assert(button != null, "Cable search renders a single selectable button")
+	if button != null:
+		button.pressed.emit()
+	_assert(ctrl.carried_cable == coil, "Pressing the cable button picks up the matching coil")
+	ctrl._handle_cancel()
+	_assert(ctrl.carried_cable == null and ctrl.ism.is_inspecting(), "First cancel returns the coil and stays in Inspect")
+	ctrl._handle_cancel()
+	_assert(not ctrl.ism.is_inspecting() and ctrl.ism.current_state == InteractionStateMachine.State.IDLE, "Second cancel returns to idle")
+	_assert(tray.get_child_count() == 0 and vs.hud.get_visible_bench_part_ids().is_empty(), "Leaving Inspect clears all tray entries")
+	vs.hud.set_tray_filter("", "all", false)
 
 	# 5. Diagnostics and tutorial use the same live build, without writing player preferences.
 	var diag_before := vs.diagnostics_panel.refresh(vs.build_root, vs.connection_graph, [vs.server_actor.model])
@@ -87,7 +124,6 @@ func _run() -> void:
 	tut.bind_settings(null)
 	tut.start_tutorial(true)
 	_assert(tut.get_current_step() == 0, "Tutorial starts at step 0")
-	var ctrl := vs.controller
 	ctrl.held.pick_up_actor(vs.server_actor, ctrl.hold_point, ctrl.feel, ctrl, ctrl.ism)
 	_assert(ctrl.held.carried_actor == vs.server_actor and tut.get_current_step() == 1, "Picking up the server advances the tutorial")
 	ctrl.enter_inspect_actor(vs.rack_actor)

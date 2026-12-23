@@ -7,6 +7,10 @@
 
 ---
 
+## Workshop prototype
+
+The startup scene follows one server from assembly through a timed training job and a single payment to the session balance. It uses the existing build commands, boot diagnostics and connection graph.
+
 ## 1. Strategic Scope & Gate
 
 Before expanding gameplay (economy, AI training progression, contracts, or "Build an AI Dog Go Brrr" meta-loop), the **physical PC & server-rack building layer** must be rock-solid, data-driven, and tactile.

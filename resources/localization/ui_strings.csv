@@ -183,3 +183,9 @@ ROOM_RECOVERED,Returned %s to the workbench.
 LAB_SAVED,Cable Lab connections saved.
 LAB_LOADED,Cable Lab connections restored.
 LAB_LOAD_ERROR,No valid Cable Lab save found.
+TOAST_INFO,[INFO]
+TOAST_OK,[OK]
+TOAST_WARN,[WARN]
+TOAST_ERR,[ERR]
+CMD_PLACE,Place %s
+CMD_PLACE_UNAVAILABLE,The item or its destination is no longer available.

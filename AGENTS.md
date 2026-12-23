@@ -20,7 +20,8 @@ Repository guide for AI coding agents and contributors working on **ai-empire-we
   - `CameraRig`, `RoomMovement`, `TargetingService`, `PlacementGhostController`, `InspectModeController`, `HeldItemController`, `CableRoutingController`, `HudPresenter`.
   - Components communicate via callbacks/signals and `InteractionStateMachine` — **no cross-references between components**.
 - **Active Playable Scenes (`scenes/`):**
-  - `scenes/vertical_slice.tscn` (`run/main_scene`) — main build loop room (`VerticalSliceScene` + `VSBuildController` + `VSPartActor` + `VSHUD` + `VSDebugOverlay` + `VSVFXDirector`).
+  - `scenes/workshop_v2.tscn` (`run/main_scene`) — guided server assembly and first training contract.
+  - `scenes/vertical_slice.tscn` — first-person build loop room (`VerticalSliceScene` + `VSBuildController` + `VSPartActor` + `VSHUD` + `VSDebugOverlay` + `VSVFXDirector`).
   - `scenes/cable_lab.tscn` — cable & port sandbox (`CableLabScene` + `CableLabController`).
   - `scenes/dev_palace.tscn` — clean active asset & prop showcase (`DevPalace`).
 - **Environment Dressing (`scripts/world/`):**

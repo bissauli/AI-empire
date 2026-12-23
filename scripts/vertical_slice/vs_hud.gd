@@ -36,12 +36,7 @@ var _redo_btn: Button = null
 var _back_btn: Button = null
 
 var _inspect_bottom_bar: PanelContainer = null
-var _bench_title_lbl: Label = null
-var _search_edit: LineEdit = null
-var _cat_buttons: Dictionary = {}
-var _compat_toggle: CheckButton = null
-var _orbit_hint_lbl: Label = null
-var _inspect_tray_box: HBoxContainer = null
+var _tray := preload("res://scripts/ui/inspect_tray.gd").new()
 
 var _cursor_pill: PanelContainer = null
 var _cursor_pill_lbl: Label = null
@@ -61,18 +56,6 @@ var _checklist_visible: bool = true
 var _checklist_flags: Array[bool] = [false, false, false, false, false]
 var _panel_open: bool = false
 var _is_powered: bool = false
-
-var _cached_bench_cables: Array[CLCableActor] = []
-var _cached_held_cable: CLCableActor = null
-var _cached_bench_actors: Array[VSPartActor] = []
-var _cached_selected_actor: VSPartActor = null
-var _cached_inspect_target: VSPartActor = null
-var _tray_search: String = ""
-var _tray_category: String = "all"
-var _tray_compatible_only: bool = false
-
-var _last_toast_msg: String = ""
-var _last_toast_msec: int = 0
 
 var _on_view_preset: Callable = Callable()
 var _on_undo: Callable = Callable()
@@ -110,8 +93,6 @@ func _ready() -> void:
 	_wire_ui_signals()
 	_refresh_localized_labels()
 	if GameEvents != null:
-		if not GameEvents.notification_pushed.is_connected(_on_notification_pushed):
-			GameEvents.notification_pushed.connect(_on_notification_pushed)
 		if not GameEvents.input_bindings_changed.is_connected(_refresh_localized_labels):
 			GameEvents.input_bindings_changed.connect(_refresh_localized_labels)
 
@@ -153,18 +134,8 @@ func _bind_scene_nodes() -> void:
 	_back_btn = r.get_node_or_null("InspectTopBar/HBox/BtnBack") as Button
 
 	_inspect_bottom_bar = r.get_node_or_null("InspectBottomBar") as PanelContainer
-	_bench_title_lbl = r.get_node_or_null("InspectBottomBar/VBox/FilterRow/BenchTitleLabel") as Label
-	_search_edit = r.get_node_or_null("InspectBottomBar/VBox/FilterRow/SearchEdit") as LineEdit
-	_cat_buttons = {
-		"all": r.get_node_or_null("InspectBottomBar/VBox/FilterRow/CatAll") as Button,
-		"chassis": r.get_node_or_null("InspectBottomBar/VBox/FilterRow/CatChassis") as Button,
-		"gpu": r.get_node_or_null("InspectBottomBar/VBox/FilterRow/CatGpu") as Button,
-		"cooling": r.get_node_or_null("InspectBottomBar/VBox/FilterRow/CatCooling") as Button,
-		"cable": r.get_node_or_null("InspectBottomBar/VBox/FilterRow/CatCable") as Button
-	}
-	_compat_toggle = r.get_node_or_null("InspectBottomBar/VBox/FilterRow/CompatibleToggle") as CheckButton
-	_orbit_hint_lbl = r.get_node_or_null("InspectBottomBar/VBox/FilterRow/OrbitHintLabel") as Label
-	_inspect_tray_box = r.get_node_or_null("InspectBottomBar/VBox/Scroll/InspectTrayBox") as HBoxContainer
+	_tray.setup(r)
+	_tray.item_selected.connect(_select_bench_item)
 
 	_cursor_pill = r.get_node_or_null("CursorPill") as PanelContainer
 	_cursor_pill_lbl = r.get_node_or_null("CursorPill/CursorPillLabel") as Label
@@ -229,26 +200,6 @@ func _wire_ui_signals() -> void:
 			if _on_back.is_valid():
 				_on_back.call()
 		)
-	if _search_edit != null:
-		_search_edit.text_changed.connect(func(new_text: String) -> void:
-			_tray_search = new_text.strip_edges().to_lower()
-			_rebuild_tray_buttons()
-		)
-	if _compat_toggle != null:
-		_compat_toggle.toggled.connect(func(pressed_val: bool) -> void:
-			_tray_compatible_only = pressed_val
-			_rebuild_tray_buttons()
-		)
-	for cat_key in _cat_buttons.keys():
-		var cbtn := _cat_buttons[cat_key] as Button
-		if cbtn != null:
-			var ck := str(cat_key)
-			cbtn.pressed.connect(func() -> void:
-				_tray_category = ck
-				_update_cat_button_highlights()
-				_rebuild_tray_buttons()
-			)
-	_update_cat_button_highlights()
 
 
 func _refresh_localized_labels() -> void:
@@ -268,14 +219,7 @@ func _refresh_localized_labels() -> void:
 		_redo_btn.text = Loc.t("INSPECT_REDO", [BuildInput.get_action_key_label(&"build_redo")])
 	if _back_btn != null:
 		_back_btn.text = Loc.t("INSPECT_BACK", [BuildInput.get_action_key_label(&"build_inspect")])
-	if _bench_title_lbl != null:
-		_bench_title_lbl.text = Loc.t("TRAY_TITLE")
-	if _search_edit != null:
-		_search_edit.placeholder_text = Loc.t("TRAY_SEARCH_PLACEHOLDER")
-	if _compat_toggle != null:
-		_compat_toggle.text = Loc.t("TRAY_COMPATIBLE_ONLY")
-	if _orbit_hint_lbl != null:
-		_orbit_hint_lbl.text = Loc.t("INSPECT_ORBIT_HINT")
+	_tray.refresh_labels()
 	if _checklist_header_lbl != null:
 		_checklist_header_lbl.text = Loc.t("HUD_CHECKLIST_HEADER", [BuildInput.get_action_key_label(&"toggle_help")])
 	if _hotkey_hint_lbl != null:
@@ -286,11 +230,6 @@ func _refresh_localized_labels() -> void:
 		])
 	if _capture_hint_lbl != null:
 		_capture_hint_lbl.text = Loc.t("HUD_CAPTURE_HINT")
-	var cat_keys := {"all": "TRAY_CAT_ALL", "chassis": "TRAY_CAT_CHASSIS", "gpu": "TRAY_CAT_GPU", "cooling": "TRAY_CAT_COOLING", "cable": "TRAY_CAT_CABLE"}
-	for ck in cat_keys.keys():
-		var cb := _cat_buttons.get(ck) as Button
-		if cb != null:
-			cb.text = Loc.t(str(cat_keys[ck]))
 	update_inspect_controls(_panel_btn != null and _panel_btn.visible, _panel_open, _power_btn != null and _power_btn.visible, _is_powered)
 	update_checklist(_checklist_flags)
 
@@ -348,6 +287,8 @@ func _process(_delta: float) -> void:
 
 func set_inspect_mode(active: bool, title: String = "") -> void:
 	_is_inspecting = active
+	if not active:
+		_tray.clear_items()
 	if _crosshair_box != null:
 		_crosshair_box.visible = not active
 	if _inspect_top_bar != null:
@@ -472,138 +413,20 @@ func set_bench_parts(
 	loose_cables: Array[CLCableActor] = [],
 	held_cable: CLCableActor = null
 ) -> void:
-	_cached_bench_actors = actors.duplicate()
-	_cached_bench_cables = loose_cables.duplicate()
-	_cached_held_cable = held_cable
-	if is_instance_valid(held_cable) and not _cached_bench_cables.has(held_cable):
-		_cached_bench_cables.push_front(held_cable)
-	_cached_selected_actor = selected_actor
-	_cached_inspect_target = inspect_target
-	_rebuild_tray_buttons()
+	_tray.set_bench_parts(actors, selected_actor, inspect_target, loose_cables, held_cable)
+
+
+func _select_bench_item(item: Node3D) -> void:
+	if _on_select_bench_part.is_valid():
+		_on_select_bench_part.call(item)
 
 
 func set_tray_filter(query: String, category_filter: String = "all", compatible_only: bool = false) -> void:
-	_tray_search = query.strip_edges().to_lower()
-	_tray_category = category_filter.to_lower()
-	_tray_compatible_only = compatible_only
-	if _search_edit != null and _search_edit.text != query:
-		_search_edit.text = query
-	if _compat_toggle != null and _compat_toggle.button_pressed != compatible_only:
-		_compat_toggle.button_pressed = compatible_only
-	_update_cat_button_highlights()
-	_rebuild_tray_buttons()
+	_tray.set_tray_filter(query, category_filter, compatible_only)
 
 
 func get_visible_bench_part_ids() -> Array[String]:
-	var ids: Array[String] = []
-	if _inspect_tray_box == null:
-		return ids
-	for c in _inspect_tray_box.get_children():
-		if c is Button and c.has_meta("part_id"):
-			ids.append(str(c.get_meta("part_id")))
-	return ids
-
-
-func _update_cat_button_highlights() -> void:
-	for ck in _cat_buttons.keys():
-		var b := _cat_buttons[ck] as Button
-		if b != null:
-			b.add_theme_color_override(
-				"font_color",
-				Color(0.35, 0.96, 1.0) if str(ck) == _tray_category else Color(0.88, 0.92, 0.98)
-			)
-
-
-func _matches_category(pd: PartData) -> bool:
-	if _tray_category == "all":
-		return true
-	if _tray_category == "chassis":
-		return pd.category == PartData.Category.CHASSIS or pd.category == PartData.Category.RACK
-	if _tray_category == "gpu":
-		return pd.category == PartData.Category.GPU
-	if _tray_category == "cooling":
-		return pd.category == PartData.Category.CPU_COOLER or pd.category == PartData.Category.FAN or pd.category == PartData.Category.COOLING_PROP
-	if _tray_category == "cable":
-		return pd.category == PartData.Category.CABLE
-	return true
-
-
-func _is_compatible_with_target(pd: PartData) -> bool:
-	if _cached_inspect_target == null or _cached_inspect_target.model == null:
-		return true
-	var target_model := _cached_inspect_target.model
-	for slot_id in target_model.get_all_slot_ids():
-		if target_model.is_slot_occupied(slot_id):
-			continue
-		var sd := target_model.get_slot_def(slot_id)
-		if sd != null and pd.has_any_tag(sd.accepted_tags):
-			return true
-	return false
-
-
-func _rebuild_tray_buttons() -> void:
-	if _inspect_tray_box == null:
-		return
-	for c in _inspect_tray_box.get_children():
-		_inspect_tray_box.remove_child(c)
-		c.queue_free()
-	if _cached_bench_actors.is_empty() and _cached_bench_cables.is_empty():
-		var empty_lbl := Label.new()
-		empty_lbl.text = Loc.t("TRAY_EMPTY")
-		empty_lbl.add_theme_color_override("font_color", Color(0.68, 0.74, 0.82))
-		_inspect_tray_box.add_child(empty_lbl)
-		return
-
-	var shown_count := 0
-	for act in _cached_bench_actors:
-		if act == null or not is_instance_valid(act) or act.part_data == null:
-			continue
-		var pd := act.part_data
-		if not _tray_search.is_empty():
-			var hay := (pd.display_name + " " + pd.id).to_lower()
-			if hay.find(_tray_search) == -1:
-				continue
-		if not _matches_category(pd):
-			continue
-		if _tray_compatible_only and not _is_compatible_with_target(pd):
-			continue
-
-		_add_tray_button(act, pd.id, pd.display_name, act == _cached_selected_actor)
-		shown_count += 1
-
-	if _tray_category in ["all", "cable"]:
-		for cable in _cached_bench_cables:
-			if not is_instance_valid(cable) or cable.is_queued_for_deletion() or cable.cable_data == null:
-				continue
-			if not cable.is_loose and cable != _cached_held_cable:
-				continue
-			var data := cable.cable_data
-			if not _tray_search.is_empty() and not (data.display_name + " " + data.id).to_lower().contains(_tray_search):
-				continue
-			if _tray_compatible_only and is_instance_valid(_cached_inspect_target):
-				if _cached_inspect_target.get_best_open_port_for_cable(data) == null:
-					continue
-			_add_tray_button(cable, data.id, data.display_name, cable == _cached_held_cable)
-			shown_count += 1
-
-	if shown_count == 0:
-		var none_lbl := Label.new()
-		none_lbl.text = Loc.t("TRAY_NO_MATCH")
-		none_lbl.add_theme_color_override("font_color", Color(0.70, 0.76, 0.84))
-		_inspect_tray_box.add_child(none_lbl)
-
-
-func _add_tray_button(item: Node3D, item_id: String, title: String, selected: bool) -> void:
-	var btn := Button.new()
-	btn.text = ("▶ " if selected else "") + title
-	btn.set_meta("part_id", item_id)
-	if selected:
-		btn.add_theme_color_override("font_color", Color(0.30, 0.98, 0.55))
-	btn.pressed.connect(func() -> void:
-		if is_instance_valid(item) and not item.is_queued_for_deletion() and _on_select_bench_part.is_valid():
-			_on_select_bench_part.call(item)
-	)
-	_inspect_tray_box.add_child(btn)
+	return _tray.get_visible_bench_part_ids()
 
 
 func update_checklist(steps_done: Array[bool]) -> void:
@@ -637,54 +460,3 @@ func set_capture_hint_visible(show: bool) -> void:
 
 func get_toast_count() -> int:
 	return _toast_box.get_child_count() if _toast_box != null else 0
-
-
-func _on_notification_pushed(message: String, severity: String) -> void:
-	if _toast_box == null:
-		return
-	var now_ms := Time.get_ticks_msec()
-	if message == _last_toast_msg and (now_ms - _last_toast_msec) < 600:
-		return
-	_last_toast_msg = message
-	_last_toast_msec = now_ms
-
-	var border_col := Color(0.24, 0.84, 1.0, 0.92)
-	var tag := "[INFO]"
-	if severity == "success":
-		border_col = Color(0.25, 0.94, 0.62, 0.95)
-		tag = "[OK]"
-	elif severity == "warning":
-		border_col = Color(0.98, 0.78, 0.24, 0.95)
-		tag = "[WARN]"
-	elif severity == "error" or severity == "danger":
-		border_col = Color(1.0, 0.30, 0.30, 0.95)
-		tag = "[ERR]"
-
-	var toast := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.08, 0.13, 0.92)
-	sb.border_color = border_col
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(6)
-	sb.set_content_margin_all(8)
-	toast.add_theme_stylebox_override("panel", sb)
-	toast.custom_minimum_size = Vector2(290, 0)
-	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_toast_box.add_child(toast)
-
-	var lbl := Label.new()
-	lbl.text = "%s %s" % [tag, message]
-	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl.add_theme_font_size_override("font_size", 12)
-	lbl.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
-	toast.add_child(lbl)
-
-	while _toast_box.get_child_count() > 4:
-		var oldest := _toast_box.get_child(0)
-		_toast_box.remove_child(oldest)
-		oldest.queue_free()
-
-	var tw := create_tween()
-	tw.tween_interval(3.0)
-	tw.tween_property(toast, "modulate:a", 0.0, 0.4)
-	tw.tween_callback(toast.queue_free)

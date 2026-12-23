@@ -4,6 +4,7 @@ extends CharacterBody3D
 signal build_progress_changed(mounted: bool, gpu: bool, wired: bool, powered: bool)
 
 var tutorial_server: VSPartActor
+const PlacementCommands = preload("res://scripts/interaction/placement_commands.gd")
 const RAY_LENGTH := 4.0
 
 var feel: FeelConfig = null
@@ -60,7 +61,6 @@ var _checklist_flags: Array[bool] = [false, false, false, false, false]
 
 
 func _ready() -> void:
-	BuildInput.ensure_default_actions()
 	if feel == null:
 		feel = ResourceLoader.load("res://resources/config/default_feel_config.tres") as FeelConfig
 	if feel == null:
@@ -144,9 +144,9 @@ func register_root_port(container_id: String, connector_id: String, port: CLPort
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"toggle_help") and hud != null:
 		hud.toggle_checklist(); get_viewport().set_input_as_handled(); return
-	if event.is_action_pressed(&"build_undo"):
+	if event.is_action_pressed(&"build_undo", false, true):
 		undo_last(); get_viewport().set_input_as_handled(); return
-	if event.is_action_pressed(&"build_redo"):
+	if event.is_action_pressed(&"build_redo", false, true):
 		redo_last(); get_viewport().set_input_as_handled(); return
 	if debug_overlay_open:
 		return
@@ -233,7 +233,7 @@ func _room_primary_action() -> void:
 			else: _start_cable_routing(_hovered_port)
 			return
 		if hit.is_colliding and hit.normal.y > 0.55 and ghost.is_valid:
-			history.execute_command(BuildCommands.PlaceLooseCableCommand.new(held, world_node, held.carried_cable, hit.point, Vector3(0.0, ghost.yaw_deg, 0.0)))
+			history.execute_command(PlacementCommands.PlaceLooseCableCommand.new(held, world_node, held.carried_cable, hit.point, Vector3(0.0, ghost.yaw_deg, 0.0)))
 			held.carried_cable = null; ghost.clear(); ism.transition_to(InteractionStateMachine.State.IDLE); _update_held_hud()
 			GameEvents.sfx_requested.emit(&"place_surface", hit.point, true, 1.0)
 		else:
@@ -242,7 +242,7 @@ func _room_primary_action() -> void:
 	if held.carried_actor != null:
 		if hit.is_colliding and hit.normal.y > 0.55 and ghost.is_valid:
 			var ppos := ghost.surface_position(held.carried_actor.part_data, hit.point)
-			history.execute_command(BuildCommands.PlaceLooseActorCommand.new(held, world_node, held.carried_actor, ppos, Vector3(0.0, ghost.yaw_deg, 0.0)))
+			history.execute_command(PlacementCommands.PlaceLooseActorCommand.new(held, world_node, held.carried_actor, ppos, Vector3(0.0, ghost.yaw_deg, 0.0)))
 			held.carried_actor = null; ghost.clear(); ism.transition_to(InteractionStateMachine.State.IDLE); _update_held_hud()
 			GameEvents.sfx_requested.emit(&"place_surface", ppos, true, 1.0)
 		else:

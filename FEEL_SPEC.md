@@ -7,6 +7,10 @@
 
 ---
 
+## Workshop prototype
+
+The workshop uses a fixed view of the bench. The contract panel exposes the next action and shows GPU, AC and server status as the hardware changes.
+
 ## 1. Unified Control Scheme & Interaction Grammar
 
 All buildable objects — loose PC parts, server blades, racks, props, internal cables, and external cables — share **one non-overlapping desktop control grammar** across two seamless modes:

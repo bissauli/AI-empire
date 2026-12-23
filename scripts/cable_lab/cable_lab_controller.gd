@@ -49,7 +49,6 @@ var _hovered_station: Node3D = null
 
 
 func _ready() -> void:
-	BuildInput.ensure_default_actions()
 	if feel == null:
 		feel = ResourceLoader.load("res://resources/config/default_feel_config.tres") as FeelConfig
 	if feel == null:
@@ -119,9 +118,9 @@ func _on_catalog_buy(cable_id: String) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"toggle_tray"):
 		toggle_quick_catalog(); get_viewport().set_input_as_handled(); return
-	if event.is_action_pressed(&"build_undo"):
+	if event.is_action_pressed(&"build_undo", false, true):
 		undo_last(); get_viewport().set_input_as_handled(); return
-	if event.is_action_pressed(&"build_redo"):
+	if event.is_action_pressed(&"build_redo", false, true):
 		redo_last(); get_viewport().set_input_as_handled(); return
 	if debug_overlay_open or quick_catalog.catalog_open:
 		if event.is_action_pressed(&"build_cancel") and quick_catalog.catalog_open:

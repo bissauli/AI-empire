@@ -16,7 +16,6 @@ var _accent_mat: StandardMaterial3D = null
 
 
 func _ready() -> void:
-	BuildInput.ensure_default_actions()
 	if ResourceLoader.exists(FEEL_CONFIG_PATH):
 		_feel = ResourceLoader.load(FEEL_CONFIG_PATH) as FeelConfig
 	if _feel == null:
