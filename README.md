@@ -26,4 +26,4 @@ Controls: WASD, Shift, mouse, left click to use, right click to put a part back,
 - [ ] Network and multi-cable routing
 - [ ] Undo/redo, key rebinding
 
-The previous implementation is on branch `phase-6-refactor-ui`.
+The previous implementation is in the history, at commit `c509e2f`.
