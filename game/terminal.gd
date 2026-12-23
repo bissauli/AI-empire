@@ -1,9 +1,14 @@
 class_name Terminal
 extends CanvasLayer
-## The in-game computer: shop, training lab and exams.
+## The in-game computer: training lab, exams and, outside the demo, the shop.
 
 signal closed
 signal failed(reason: String)
+
+const SECTIONS := {
+	"mobo": "Motherboards", "cpu": "Processors", "cooler": "Coolers", "ram": "Memory", "ssd": "Storage", "gpu": "Graphics cards",
+	"psu": "Power supplies", "fan": "Case fans", "switch": "Server rack", "node": "Servers", "accel": "Server cards",
+}
 
 var sim: GameSim
 var tabs := TabContainer.new()
@@ -12,10 +17,13 @@ var _shop := VBoxContainer.new()
 var _models := HBoxContainer.new()
 var _status := Label.new()
 var _train := Button.new()
+var _test := Button.new()
 var _preview := Label.new()
 var _results := Label.new()
 var _graph := Control.new()
 var _refresh_left := 0.0
+var _offers: Array[Array] = [] ## [button, text callable, disabled callable]
+var _score := ProgressBar.new()
 
 
 func setup(p_sim: GameSim) -> void:
@@ -32,6 +40,10 @@ func setup(p_sim: GameSim) -> void:
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := PanelContainer.new()
 	margin.add_child(panel)
+	var style := Hud.box_style(Color("12181d"))
+	style.set_content_margin_all(20)
+	panel.add_theme_stylebox_override("panel", style)
+	panel.theme = Hud.button_theme()
 	var column := VBoxContainer.new()
 	panel.add_child(column)
 
@@ -42,8 +54,12 @@ func setup(p_sim: GameSim) -> void:
 	header.add_child(_button("Close [Esc]", close))
 	column.add_child(tabs)
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", 10)
 	_build_lab()
-	_build_shop()
+	if sim.demo:
+		tabs.tabs_visible = false
+	else:
+		_build_shop()
 	visible = false
 
 
@@ -61,13 +77,20 @@ func close() -> void:
 func refresh() -> void:
 	if not visible:
 		return
-	_money.text = "Money $%.0f    Income $%.0f/min while the rig is on" % [sim.money, sim.income_per_minute()]
-	_refresh_shop()
+	_refresh_money()
+	for offer in _offers:
+		var button: Button = offer[0]
+		button.text = offer[1].call()
+		button.disabled = offer[2].call()
 	for i in sim.models.size():
 		var button := _models.get_child(i) as Button
 		var model := sim.models[i]
 		button.button_pressed = i == sim.active_model
-		button.text = "%s\n%d GB · %.1f TF · best %s · $%.0f/min max" % [model.title, int(model.required_ram), model.required_tf, GameSim.GRADES[int(sim.best.get(model.id, 0))], model.max_income]
+		if sim.demo:
+			button.disabled = i > 0
+			button.text = "%s\n%s" % [model.title, "In the full game" if i > 0 else "Best grade: " + GameSim.GRADES[int(sim.best.get(model.id, 0))]]
+		else:
+			button.text = "%s\nNeeds %d GB · %.1f TF\nBest grade %s · pays up to $%.0f/min" % [model.title, int(model.required_ram), model.required_tf, GameSim.GRADES[int(sim.best.get(model.id, 0))], model.max_income]
 	_refresh_live()
 
 
@@ -75,8 +98,12 @@ func _process(delta: float) -> void:
 	_refresh_left -= delta
 	if visible and _refresh_left <= 0.0:
 		_refresh_left = 0.25
-		_money.text = "Money $%.0f    Income $%.0f/min while the rig is on" % [sim.money, sim.income_per_minute()]
+		_refresh_money()
 		_refresh_live()
+
+
+func _refresh_money() -> void:
+	_money.text = "Training lab" if sim.demo else "Money $%.0f    Earning $%.0f/min" % [sim.money, sim.earning()]
 
 
 func _build_lab() -> void:
@@ -91,12 +118,38 @@ func _build_lab() -> void:
 		button.toggle_mode = true
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_models.add_child(button)
+	lab.add_theme_constant_override("separation", 10)
 	lab.add_child(_status)
+	_status.add_theme_font_size_override("font_size", 19)
+	var meter := HBoxContainer.new()
+	meter.add_theme_constant_override("separation", 12)
+	lab.add_child(meter)
+	var caption := Label.new()
+	caption.text = "Practice questions right"
+	meter.add_child(caption)
+	_score.max_value = AIModel.EXAM_SIZE
+	_score.custom_minimum_size = Vector2(0, 24)
+	_score.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_score.show_percentage = false
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Hud.GOOD
+	fill.set_corner_radius_all(4)
+	_score.add_theme_stylebox_override("fill", fill)
+	meter.add_child(_score)
 	var actions := HBoxContainer.new()
 	lab.add_child(actions)
-	_train = _button("Start training", func() -> void: _report(sim.set_training(not sim.training)))
+	actions.add_theme_constant_override("separation", 12)
+	_train = _button("1. Start training", func() -> void: _report(sim.set_training(not sim.training)))
 	actions.add_child(_train)
-	actions.add_child(_button("Take exam", _exam))
+	_test = _button("", func() -> void:
+		if _finished():
+			close()
+		else:
+			_exam())
+	actions.add_child(_test)
+	for button: Button in actions.get_children():
+		button.custom_minimum_size = Vector2(210, 46)
+		button.add_theme_font_size_override("font_size", 19)
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	lab.add_child(body)
@@ -118,44 +171,81 @@ func _build_shop() -> void:
 	tabs.add_child(scroll)
 	_shop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_shop)
-
-
-func _refresh_shop() -> void:
-	if _shop.get_child_count() == 0:
+	for category: String in SECTIONS:
+		if category == "switch":
+			_heading("Room")
+			_offer(func() -> String: return "$%d    Box fan    cooling +%d · uses %d W    (%d/%d)" % [int(GameSim.BOX_FAN.price), int(GameSim.BOX_FAN.cooling), int(GameSim.BOX_FAN.watts), sim.box_fans, GameSim.BOX_FAN.max],
+				func() -> bool: return sim.money < float(GameSim.BOX_FAN.price) or sim.box_fans >= int(GameSim.BOX_FAN.max), sim.buy_box_fan)
+			_offer(func() -> String: return "$%d    Cooling unit    cooling +%d · uses %d W%s" % [int(GameSim.COOLING_UNIT.price), int(GameSim.COOLING_UNIT.cooling), int(GameSim.COOLING_UNIT.watts), "    (installed)" if sim.cooling_unit else ""],
+				func() -> bool: return sim.cooling_unit or sim.money < float(GameSim.COOLING_UNIT.price), sim.buy_cooling_unit)
+			_offer(func() -> String: return "$%d    240 V circuit    raises the breaker to 2400 W%s" % [int(GameSim.CIRCUIT_UPGRADE_PRICE), "    (installed)" if sim.circuit_upgraded else ""],
+				func() -> bool: return sim.circuit_upgraded or sim.money < GameSim.CIRCUIT_UPGRADE_PRICE, sim.buy_circuit_upgrade)
+		_heading(SECTIONS[category])
+		if category == "switch":
+			_offer(func() -> String: return "$%d    42U server rack    four server bays · its own %d W line%s" % [int(GameSim.RACK_PRICE), int(Rack.FEED_WATTS), "    (installed)" if sim.rack.owned else ""],
+				func() -> bool: return sim.rack.owned or sim.money < GameSim.RACK_PRICE, sim.buy_rack)
 		for id: String in PartDB.all():
-			_shop.add_child(_button("", func() -> void: _report(sim.buy(id))))
-		_shop.add_child(_button("", func() -> void: _report(sim.buy_box_fan())))
-		_shop.add_child(_button("", func() -> void: _report(sim.buy_circuit_upgrade())))
-	var index := 0
-	for id: String in PartDB.all():
-		var button := _shop.get_child(index) as Button
-		button.text = "$%d   %s   %s   (owned on shelf: %d)" % [int(PartDB.price(id)), PartDB.display_name(id), _specs(id), sim.inventory.count(id)]
-		button.disabled = sim.money < PartDB.price(id)
-		index += 1
-	var fan := _shop.get_child(index) as Button
-	fan.text = "$%d   Box Fan   +%d cooling, %d W   (%d/%d)" % [int(GameSim.BOX_FAN.price), int(GameSim.BOX_FAN.cooling), int(GameSim.BOX_FAN.watts), sim.box_fans, GameSim.BOX_FAN.max]
-	fan.disabled = sim.money < float(GameSim.BOX_FAN.price) or sim.box_fans >= int(GameSim.BOX_FAN.max)
-	var circuit := _shop.get_child(index + 1) as Button
-	circuit.text = "$%d   240 V circuit   raises the breaker to 2400 W%s" % [int(GameSim.CIRCUIT_UPGRADE_PRICE), "   (installed)" if sim.circuit_upgraded else ""]
-	circuit.disabled = sim.circuit_upgraded or sim.money < GameSim.CIRCUIT_UPGRADE_PRICE
+			if PartDB.category(id) == category:
+				_offer(_part_offer.bind(id), func() -> bool: return sim.money < PartDB.price(id), sim.buy.bind(id))
 
 
-func _specs(id: String) -> String:
-	var parts: Array[String] = []
-	for item: Array in [["tf", "%.1f TF"], ["ram", "%.0f GB"], ["capacity", "%.0f W supply"], ["watts", "%.0f W draw"], ["cooling", "+%.0f cooling"], ["gpu_slots", "%.0f GPU slot(s)"]]:
-		var value := PartDB.stat(id, item[0])
-		if value > 0.0:
-			parts.append(str(item[1]) % value)
-	return " · ".join(parts)
+func _heading(title: String) -> void:
+	var label := Label.new()
+	label.text = title
+	label.add_theme_font_size_override("font_size", 19)
+	label.add_theme_color_override("font_color", Hud.WARN)
+	_shop.add_child(label)
+
+
+func _offer(text: Callable, disabled: Callable, action: Callable) -> void:
+	var button := _button("", func() -> void:
+		var reason: String = action.call()
+		if reason == "":
+			Sfx.play("success")
+		_report(reason))
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_shop.add_child(button)
+	_offers.append([button, text, disabled])
+
+
+func _part_offer(id: String) -> String:
+	var note := ""
+	var owned := sim.inventory.count(id)
+	if owned > 0:
+		note = "    (%d on the shelf)" % owned
+	var socket := PartDB.text(sim.rig.part_in("mobo"), "socket")
+	if PartDB.category(id) == "cpu" and socket != "" and PartDB.text(id, "socket") != socket:
+		note += "    does not fit your board (%s)" % socket
+	return "$%d    %s    %s%s" % [int(PartDB.price(id)), PartDB.display_name(id), PartDB.specs(id), note]
 
 
 func _refresh_live() -> void:
 	var model := sim.model()
 	var blocker := sim.training_blocker()
-	_train.text = "Stop training" if sim.training else "Start training"
-	_status.text = "Step %d    loss %.3f    %s" % [model.steps, model.loss, blocker if blocker != "" else ("training..." if sim.training else "ready")]
+	_train.text = "1. Stop training" if sim.training else "1. Start training"
+	_score.value = sim.practice_score()
+	var ready_for_exam := _score.value == AIModel.EXAM_SIZE and not (sim.demo and sim.training)
+	_test.text = "3. Finish" if _finished() else "2. Take the exam"
+	Hud.set_primary(_train, not ready_for_exam and not sim.training and blocker == "")
+	Hud.set_primary(_test, ready_for_exam)
+	var advice := "Press Start training and watch it learn."
+	if blocker != "":
+		advice = "Cannot train: " + blocker
+	elif _finished():
+		advice = "Your first AI passed its exam!"
+	elif ready_for_exam:
+		advice = "It gets every question right. Take the exam!"
+	elif sim.training:
+		advice = "Learning... step %d, error %.3f" % [model.steps, model.loss]
+	_status.text = advice
+	_status.add_theme_color_override("font_color", Hud.BAD if blocker != "" else Hud.GOOD if ready_for_exam else Hud.INK)
 	_preview.text = "What it does now:\n\n" + model.preview()
 	_graph.queue_redraw()
+
+
+## The demo is over once the first AI has a perfect exam.
+func _finished() -> bool:
+	return sim.demo and int(sim.best.get(sim.model().id, 0)) == AIModel.EXAM_SIZE
 
 
 func _draw_graph() -> void:
@@ -170,7 +260,8 @@ func _draw_graph() -> void:
 	var points := PackedVector2Array()
 	for i in history.size():
 		points.append(Vector2(size.x * i / float(history.size() - 1), size.y * (1.0 - history[i] / top * 0.95)))
-	_graph.draw_polyline(points, Color(0.3, 0.9, 0.6), 2.0)
+	_graph.draw_polyline(points, Color(0.3, 0.9, 0.6), 2.0, true)
+	_graph.draw_string(ThemeDB.fallback_font, Vector2(12, size.y - 12), "Errors made while learning (lower is better)", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Hud.DIM)
 
 
 func _exam() -> void:
@@ -182,6 +273,8 @@ func _exam() -> void:
 	for result: Dictionary in outcome.results:
 		lines.append("%s %s\n     -> %s" % ["PASS" if result.passed else "FAIL", result.question, result.answer])
 	_results.text = "\n".join(lines)
+	_results.add_theme_color_override("font_color", Hud.GOOD if outcome.score > 0 else Hud.BAD)
+	Sfx.play("done" if outcome.score > 0 else "error", -2.0)
 	refresh()
 
 

@@ -1,0 +1,58 @@
+extends RefCounted
+## Shared by the suites that play the real scene: aims the player's ray at a hotspot and
+## uses it only if the ray really hits it.
+
+const BENCH := Vector3(0.05, 0.0, -1.6)
+const SHELF := Vector3(-2.35, 0.0, -0.9)
+const DESK := Vector3(1.9, 0.0, -0.6)
+
+var failures := 0
+var tree: SceneTree
+var main: Node
+var save_path := "user://test_%s.json" % get_script().resource_path.get_file().get_basename()
+
+
+func check(condition: bool, label: String) -> void:
+	if not condition:
+		failures += 1
+		print("FAIL: ", label)
+
+
+func _frames(count: int = 2) -> void:
+	for _i in count:
+		await tree.physics_frame
+		await tree.process_frame
+
+
+func _spawn() -> void:
+	main = (load("res://game/main.tscn") as PackedScene).instantiate()
+	main.save_path = save_path
+	tree.root.add_child(main)
+	await _frames(3)
+
+
+func _clear_saves() -> void:
+	for suffix: String in ["", ".tmp", ".bad"]:
+		if FileAccess.file_exists(save_path + suffix):
+			DirAccess.remove_absolute(save_path + suffix)
+
+
+## Stands at `from`, looks at the hotspot and uses it, as a click would.
+func _use(spot: Hotspot, from: Vector3, label: String) -> void:
+	if spot == null:
+		check(false, label + " has a hotspot")
+		return
+	# The boxes are fitted to the held part on the frame after it changes.
+	await _frames(2)
+	main.player.position = from
+	main.player.velocity = Vector3.ZERO
+	main.player.look_toward(spot.target())
+	await _frames(2)
+	var hit: Hotspot = main.player.aimed()
+	var seen: String = hit.describe.call() if hit != null else "nothing"
+	check(hit == spot, "%s is reachable (hit: %s)" % [label, seen])
+	if hit == spot:
+		check(seen != "" and not seen.begins_with("!"), "%s can be used: %s" % [label, seen])
+		var reason: String = spot.use.call()
+		check(reason == "", "%s: %s" % [label, reason])
+	await _frames(1)

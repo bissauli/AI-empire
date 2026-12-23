@@ -19,6 +19,11 @@ func _init() -> void:
 		slots[slot] = ""
 
 
+## What to call a slot when `id` goes in it: some drives plug straight into the board.
+static func slot_title(slot: String, id: String) -> String:
+	return "M.2 slot" if PartDB.text(id, "seat") == "m2" else SLOT_NAMES[slot]
+
+
 static func slot_category(slot: String) -> String:
 	return slot.rstrip("01")
 
@@ -38,6 +43,8 @@ func can_install(slot: String, id: String) -> String:
 		return "Install a motherboard first."
 	if slot == "cooler" and part_in("cpu") == "":
 		return "Install the CPU before its cooler."
+	if slot == "cpu" and PartDB.text(id, "socket") != PartDB.text(part_in("mobo"), "socket"):
+		return "Wrong socket: this CPU needs %s, the board has %s." % [PartDB.text(id, "socket"), PartDB.text(part_in("mobo"), "socket")]
 	if slot == "gpu1" and PartDB.stat(part_in("mobo"), "gpu_slots") < 2.0:
 		return "This motherboard has a single PCIe slot."
 	return ""

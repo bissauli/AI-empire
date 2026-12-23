@@ -3,6 +3,10 @@ extends RefCounted
 ## Small helpers for code-built geometry. Materials are shared to keep draw state low.
 
 static var _materials: Dictionary = {}
+static var _unlit: Dictionary = {}
+static var _glow: ShaderMaterial
+static var _font: Font
+static var _scenes: Dictionary = {} ## path -> PackedScene, kept so that no click reads a model again.
 
 
 static func material(color: Color, glow: bool = false) -> StandardMaterial3D:
@@ -41,7 +45,9 @@ static func box(parent: Node, size: Vector3, at: Vector3, color: Color, solid: b
 
 
 static func model(parent: Node, path: String, at: Vector3, yaw_deg: float = 0.0) -> Node3D:
-	var node := (load(path) as PackedScene).instantiate() as Node3D
+	if not _scenes.has(path):
+		_scenes[path] = load(path)
+	var node := (_scenes[path] as PackedScene).instantiate() as Node3D
 	node.position = at
 	node.rotation_degrees.y = yaw_deg
 	parent.add_child(node)
@@ -55,11 +61,131 @@ static func part(parent: Node, id: String) -> Node3D:
 	return model(parent, "res://assets/models/%s.glb" % id, Vector3.ZERO)
 
 
+## `node`'s transform relative to `root`, without needing either in the tree.
+static func relative(root: Node, node: Node3D) -> Transform3D:
+	var result := Transform3D.IDENTITY
+	var current: Node = node
+	while current != root and current is Node3D:
+		result = (current as Node3D).transform * result
+		current = current.get_parent()
+	return result
+
+
+## Box around every mesh under `root`, in root's own space.
+static func bounds(root: Node3D) -> AABB:
+	var box := AABB()
+	var first := true
+	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		var part_box := relative(root, mesh) * mesh.get_aabb()
+		box = part_box if first else box.merge(part_box)
+		first = false
+	return box
+
+
+static func paint(root: Node3D, override: Material) -> void:
+	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		mesh.material_override = override
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Glow on the part being aimed at. `on` false clears it.
+static func highlight(root: Node3D, on: bool) -> void:
+	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		mesh.material_overlay = _glow_material() if on else null
+
+
+static func _glow_material() -> ShaderMaterial:
+	if _glow == null:
+		_glow = ShaderMaterial.new()
+		_glow.shader = Shader.new()
+		_glow.shader.code = "shader_type spatial; render_mode unshaded, blend_add, shadows_disabled; void fragment() { ALBEDO = vec3(0.25, 0.75, 1.0) * (0.045 + 0.4 * pow(1.0 - abs(dot(NORMAL, VIEW)), 4.0)); }"
+	return _glow
+
+
+## Compiles the shaders while the game loads, not at the player's first click, where a browser
+## would freeze for a third of a second. A material needs one shader per set of lights that
+## reaches it, so specks of everything are drawn in the hand and on the bench, and the room is
+## drawn from two corners.
+static func warm_up(room: Node3D, camera: Camera3D, ids: Array[String]) -> void:
+	var made: Array[Node] = []
+	var effects: Array[Material] = [_glow_material(), material(BenchView.GHOST), material(BenchView.GHOST_AIMED), material(Color("ff3b24"), true), Cable.resting_material(), Cable.growing_material()]
+	for place: Array in [[camera, Vector3(0.1, -0.1, -0.5)], [room, Vector3(0.05, 0.9, -2.14)]]:
+		var specks := Node3D.new()
+		specks.position = place[1]
+		(place[0] as Node).add_child(specks)
+		made.append(specks)
+		for effect in effects:
+			box(specks, Vector3.ONE * 0.001, Vector3.ZERO, Color.BLACK).material_override = effect
+		for id in ids:
+			part(specks, id).scale = Vector3.ONE * 0.01
+		for plug: String in ["atx24", "c13", "wall"]:
+			model(specks, "res://assets/models/plugs/plug_%s.glb" % plug, Vector3.ZERO).scale = Vector3.ONE * 0.01
+	for corner: Vector3 in [Vector3(3.3, 2.6, 2.8), Vector3(-3.3, 2.6, -2.8)]:
+		var view := SubViewport.new()
+		view.size = Vector2i(64, 64)
+		view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		room.add_child(view)
+		made.append(view)
+		var eye := Camera3D.new()
+		eye.fov = 100.0
+		view.add_child(eye)
+		eye.look_at_from_position(corner, Vector3(0, 0.6, 0))
+	for i in 4:
+		await room.get_tree().process_frame
+	for node in made:
+		if is_instance_valid(node):
+			node.queue_free()
+
+
+## Fan rotors are separate nodes that turn about their own Y. They cast no shadow, so that
+## a spinning fan does not force the shadow map to be redrawn every frame.
+static func rotors(root: Node3D) -> Array[Node3D]:
+	var found: Array[Node3D] = []
+	for node: MeshInstance3D in root.find_children("FanRotor*", "MeshInstance3D", true, false):
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		found.append(node)
+	return found
+
+
+static func spin(fans: Array[Node3D], delta: float) -> void:
+	for fan in fans:
+		fan.rotate_object_local(Vector3.UP, 14.0 * delta)
+
+
+## Surfaces whose material is named led_* glow only when lit; unlit ones go dark or show `standby`.
+static func set_lit(root: Node3D, lit: bool, standby: Color = Color.BLACK) -> void:
+	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		for i in mesh.mesh.get_surface_count():
+			var source := mesh.mesh.surface_get_material(i) as BaseMaterial3D
+			if source == null or not source.resource_name.begins_with("led_"):
+				continue
+			var dark: Material = null
+			if not lit and standby != Color.BLACK:
+				dark = material(standby, true)
+			elif not lit:
+				if not _unlit.has(source.resource_name):
+					var off := source.duplicate() as BaseMaterial3D
+					off.emission_enabled = false
+					off.albedo_color = Color(0.35, 0.35, 0.36)
+					_unlit[source.resource_name] = off
+				dark = _unlit[source.resource_name]
+			mesh.set_surface_override_material(i, dark)
+
+
 static func label(parent: Node, text: String, at: Vector3, height: float = 0.05) -> Label3D:
+	if _font == null:
+		# Mipmaps keep small signs readable from across the room.
+		_font = ThemeDB.fallback_font
+		if _font is FontFile:
+			_font = _font.duplicate()
+			(_font as FontFile).generate_mipmaps = true
 	var node := Label3D.new()
+	node.font = _font
+	node.font_size = 64
 	node.text = text
 	node.position = at
-	node.pixel_size = height / 32.0
-	node.outline_size = 8
+	node.pixel_size = height / 64.0
+	node.outline_size = 0
+	node.modulate = Color("23292e")
 	parent.add_child(node)
 	return node

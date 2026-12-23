@@ -1,68 +1,29 @@
-extends RefCounted
-## Plays the real scene: aims the player's ray at each station and uses whatever it hits.
-
-const SAVE := "user://test_save.json"
-
-var failures := 0
-var tree: SceneTree
-var main: Node
-
-
-func check(condition: bool, label: String) -> void:
-	if not condition:
-		failures += 1
-		print("FAIL: ", label)
-
-
-func _frames(count: int = 2) -> void:
-	for _i in count:
-		await tree.physics_frame
-		await tree.process_frame
-
-
-func _spawn() -> void:
-	main = (load("res://game/main.tscn") as PackedScene).instantiate()
-	main.save_path = SAVE
-	tree.root.add_child(main)
-	await _frames(3)
-
-
-## Stands at `from`, looks at the hotspot, and uses it only if the ray really hits it.
-func _use(spot: Hotspot, from: Vector3, label: String) -> void:
-	await _frames(1)
-	main.player.position = from
-	main.player.velocity = Vector3.ZERO
-	main.player.look_toward(spot.global_position)
-	await _frames(2)
-	var hit: Hotspot = main.player.aimed()
-	check(hit == spot, "%s is reachable (hit: %s)" % [label, hit.describe.call() if hit != null else "nothing"])
-	if hit == spot:
-		var reason: String = spot.use.call()
-		check(reason == "", "%s: %s" % [label, reason])
-	await _frames(1)
+extends "res://tests/scene_suite.gd"
+## Plays the full game from the starter kit: build, power, train, save and load.
 
 
 func run_in_tree(p_tree: SceneTree) -> int:
 	tree = p_tree
-	for suffix: String in ["", ".tmp", ".bad"]:
-		if FileAccess.file_exists(SAVE + suffix):
-			DirAccess.remove_absolute(SAVE + suffix)
+	_clear_saves()
 	await _spawn()
-	var bench_stand := Vector3(0.05, 0.02, -1.45)
-	var shelf_stand := Vector3(-2.2, 0.02, -0.6)
 	var steps := [
 		["mobo_plinth_b1", "mobo"], ["cpu_scrap_core", "cpu"], ["cooler_stock", "cooler"], ["ram_tally_4", "ram0"],
 		["ssd_burrow_250", "ssd"], ["gpu_varro_spark", "gpu0"], ["psu_hearth_300", "psu"],
 	]
 	for step: Array in steps:
-		await _use(main.garage.shelf_spots[step[0]], shelf_stand, "shelf " + step[0])
-		await _use(main.garage.bench.spots[step[1]], bench_stand, "slot " + step[1])
+		await _use(main.garage.shelf_spots[step[0]], SHELF, "shelf " + step[0])
+		await _use(main.garage.bench.spots[step[1]], BENCH, "slot " + step[1])
 		check(main.sim.rig.part_in(step[1]) == step[0], step[0] + " is installed")
-	await _use(main.garage.outlet_spot, bench_stand, "wall outlet")
-	await _use(main.garage.bench.power_spot, bench_stand, "power button")
+	for i in 10: # New cables are built one per frame.
+		await tree.process_frame
+	# SATA data, cooler lead, 24-pin, CPU and SATA power. The starter GPU draws from its slot.
+	check(main.garage.bench.cables.count == 5, "starter rig has 5 internal cables, got %d" % main.garage.bench.cables.count)
+	await _use(main.garage.outlet_spot, BENCH, "wall outlet")
+	check(main.garage.bench.cables.count == 6, "the mains cable appears when plugged")
+	await _use(main.garage.bench.power_spot, BENCH, "power button")
 	check(main.sim.powered, "rig is on")
 
-	await _use(main.garage.terminal_spot, Vector3(1.9, 0.02, -0.6), "computer")
+	await _use(main.garage.terminal_spot, DESK, "computer")
 	check(main.terminal.visible and not main.player.enabled, "terminal opens")
 	main.terminal._train.pressed.emit()
 	check(main.sim.training, "training starts from the terminal")
@@ -80,11 +41,24 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	main.terminal.close()
 	check(not main.terminal.visible and main.player.enabled, "terminal closes")
 
-	await _use(main.garage.door_spot, Vector3(1.75, 0.02, 1.9), "garage door")
-	await _use(main.garage.bench.power_spot, bench_stand, "power off")
-	await _use(main.garage.outlet_spot, bench_stand, "unplug")
-	await _use(main.garage.bench.spots["gpu0"], bench_stand, "remove GPU")
-	await _use(main.garage.return_spot, shelf_stand, "shelve GPU")
+	await _use(main.garage.door_spot, Vector3(1.75, 0.0, 1.9), "garage door")
+	await _use(main.garage.bench.power_spot, BENCH, "power off")
+	main.player.zoom(-10.0)
+	await _frames(40)
+	check(main.player.camera.fov < 40.0, "the wheel zooms in")
+	main.player.zoom(10.0)
+	await _use(main.garage.outlet_spot, BENCH, "unplug")
+	main.sim.money = 5000.0
+	main.sim.buy("gpu_verdant_v60")
+	await _frames()
+	await _use(main.garage.shelf_spots["gpu_verdant_v60"], SHELF, "new GPU")
+	await _use(main.garage.bench.spots["gpu0"], BENCH, "swap the GPU")
+	check(main.sim.rig.part_in("gpu0") == "gpu_verdant_v60" and main.sim.held == "gpu_varro_spark", "the old GPU ends up in hand")
+	main.sim.money = 0.0
+	await _use(main.garage.bench.spots["gpu0"], BENCH, "swap it back")
+	await _use(main.garage.return_spot, SHELF, "shelve the new GPU")
+	await _use(main.garage.bench.spots["gpu0"], BENCH, "remove GPU")
+	await _use(main.garage.return_spot, SHELF, "shelve GPU")
 	check("gpu_varro_spark" in main.sim.inventory, "GPU is back on the shelf")
 
 	main.save()
@@ -100,11 +74,11 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	main.queue_free()
 	await _frames()
 
-	var file := FileAccess.open(SAVE, FileAccess.WRITE)
+	var file := FileAccess.open(save_path, FileAccess.WRITE)
 	file.store_string("{broken")
 	file.close()
 	await _spawn()
-	check(FileAccess.file_exists(SAVE + ".bad") and main.sim.money == GameSim.START_MONEY, "a corrupt save is set aside")
+	check(FileAccess.file_exists(save_path + ".bad") and main.sim.money == GameSim.START_MONEY, "a corrupt save is set aside")
 	main.queue_free()
 	await _frames()
 	return failures

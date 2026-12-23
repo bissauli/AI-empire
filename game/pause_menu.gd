@@ -21,6 +21,8 @@ func _ready() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var column := VBoxContainer.new()
 	column.custom_minimum_size.x = 320
+	column.theme = Hud.button_theme()
+	column.add_theme_constant_override("separation", 10)
 	center.add_child(column)
 	var title := Label.new()
 	title.text = "Paused"
