@@ -137,7 +137,7 @@ func _room() -> Array[Dictionary]:
 			sim.buy_box_fan, func() -> bool: return sim.box_fans >= int(GameSim.BOX_FAN.max), func() -> int: return sim.box_fans),
 		_spec("Cooling unit", float(GameSim.COOLING_UNIT.price), "ac_gale_glacier_30", [["cooling", float(GameSim.COOLING_UNIT.cooling), 1.0]], Lang.t("uses %d W", [int(GameSim.COOLING_UNIT.watts)]),
 			sim.buy_cooling_unit, func() -> bool: return sim.cooling_unit),
-		_spec("240 V circuit", GameSim.CIRCUIT_UPGRADE_PRICE, "", [["breaker W", 2400.0, 1.0]], "the breaker stops tripping so soon",
+		_spec("240 V circuit", GameSim.CIRCUIT_UPGRADE_PRICE, "", [["breaker W", float(Places.LIST[sim.home].circuit[1]), 1.0]], "the breaker stops tripping so soon",
 			sim.buy_circuit_upgrade, func() -> bool: return sim.circuit_upgraded),
 	]
 

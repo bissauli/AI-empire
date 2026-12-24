@@ -78,7 +78,9 @@ func _tasks() -> void:
 	check(ids.size() == Tasks.LIST.size(), "no task is repeated")
 	# Everything that is not read from the garage has to be told by some action.
 	Cheats.run("build", sim)
-	sim.money = 9000.0
+	sim.money = 20000.0
+	check(sim.buy_place("workshop") == "" and sim.move_to("garage") == "", "a place is bought and one goes back")
+	check(sim.toggle_cable() == "" and sim.toggle_power() == "", "the PC runs again after the move")
 	sim.set_mode("eco")
 	Cheats.run("train", sim)
 	sim.set_training(true)

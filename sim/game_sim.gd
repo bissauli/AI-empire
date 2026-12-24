@@ -58,7 +58,17 @@ var plugged := false
 var powered := false
 var tripped := false
 var door_open := false
-var circuit_upgraded := false
+var home := "garage" ## The place one lives in, from Places.
+var owned_places: Array[String] = ["garage"]
+var wired: Array[String] = [] ## Places whose circuit was rewired: that stays in the house.
+var circuit_upgraded: bool: ## Of the place one lives in.
+	get:
+		return home in wired
+	set(value):
+		if not value:
+			wired.erase(home)
+		elif not home in wired:
+			wired.append(home)
 var box_fans := 0
 var cooling_unit := false
 var temperature := AMBIENT
@@ -99,8 +109,8 @@ var _rng := RandomNumberGenerator.new()
 # --- Derived values ---
 
 func circuit_limit() -> float:
-	var garage := 2400.0 if circuit_upgraded else 650.0
-	return garage * crew.gain("electrician", Crew.CIRCUIT, self) + (Rack.FEED_WATTS if rack.owned else 0.0)
+	var wiring: float = Places.LIST[home].circuit[int(circuit_upgraded)]
+	return wiring * crew.gain("electrician", Crew.CIRCUIT, self) + (Rack.FEED_WATTS if rack.owned else 0.0)
 
 
 ## What the PC draws in `p_mode`, or as it is set now.
@@ -241,7 +251,7 @@ func put_down(pos: Vector3, yaw: float, height: float = 0.0) -> String:
 		return _done()
 	if loose.carried.is_empty():
 		return Lang.t("You are not holding anything.")
-	var at := pos.clamp(Loose.ROOM.position, Loose.ROOM.end)
+	var at := loose.keep(pos)
 	if loose.carried.kind == "prop":
 		loose.moved[loose.carried.id] = {"pos": at, "yaw": yaw}
 	else:
@@ -669,6 +679,42 @@ func buy_circuit_upgrade() -> String:
 	if not _pay(CIRCUIT_UPGRADE_PRICE):
 		return Lang.t("Not enough money.")
 	circuit_upgraded = true
+	return _done()
+
+
+func buy_place(id: String) -> String:
+	if not Places.LIST.has(id):
+		return Lang.t("There is no such place.")
+	if id in owned_places:
+		return Lang.t("It is already yours.")
+	if not _pay(float(Places.LIST[id].price)):
+		return Lang.t("Not enough money.")
+	owned_places.append(id)
+	return move_to(id)
+
+
+## Takes the machines to another place of one's own. They arrive built, off and unplugged.
+func move_to(id: String) -> String:
+	if not id in owned_places:
+		return Lang.t("That place is not yours.")
+	if id == home:
+		return Lang.t("Your things are already here.")
+	var shift := Places.x(home) - Places.x(id)
+	home = id
+	powered = false
+	plugged = false
+	tripped = false
+	training = false
+	renting = false
+	lab.training = ""
+	rack.all_off()
+	for node in rack.nodes:
+		node.cabled = false
+	door_open = false
+	temperature = AMBIENT
+	loose.settle_in(home, owned_places)
+	loose.stay_put(shift)
+	happened.emit("moved", {"place": id})
 	return _done()
 
 
@@ -1110,7 +1156,7 @@ func to_dict() -> Dictionary:
 	return {
 		"version": SAVE_VERSION, "money": money, "inventory": shelf, "orders": delivery.orders.duplicate(), "slots": rig.slots.duplicate(),
 		"plugged": plugged, "tripped": tripped, "door_open": door_open,
-		"circuit_upgraded": circuit_upgraded, "box_fans": box_fans, "cooling_unit": cooling_unit, "temperature": temperature,
+		"home": home, "owned_places": owned_places.duplicate(), "wired": wired.duplicate(), "box_fans": box_fans, "cooling_unit": cooling_unit, "temperature": temperature,
 		"rack": rack.to_dict(), "mode": mode, "breaker_resets": breaker_resets,
 		"upkeep": upkeep.to_dict(), "crew": crew.to_dict(), "mascot": mascot.to_dict(), "tasks": tasks.to_dict(),
 		"hiring": hiring.to_dict(), "bounties": bounties.to_dict(),
@@ -1153,6 +1199,19 @@ static func from_dict(data: Variant) -> GameSim:
 	# Saves from before the rack existed have no entry for it.
 	if data.has("rack") and not (data.rack is Dictionary and sim.rack.load_dict(data.rack)):
 		return null
+	# Saves from before there were places to buy live in the garage. The places come first: what lies about depends on them.
+	var places: Variant = data.get("owned_places", [])
+	for id: Variant in places if places is Array else []:
+		if Places.LIST.has(str(id)) and not str(id) in sim.owned_places:
+			sim.owned_places.append(str(id))
+	sim.home = str(data.get("home", "garage")) if str(data.get("home", "garage")) in sim.owned_places else "garage"
+	var rewired: Variant = data.get("wired", [])
+	for id: Variant in rewired if rewired is Array else []:
+		if Places.LIST.has(str(id)) and not str(id) in sim.wired:
+			sim.wired.append(str(id))
+	if bool(data.get("circuit_upgraded", false)) and not "garage" in sim.wired:
+		sim.wired.append("garage")
+	sim.loose.settle_in(sim.home, sim.owned_places)
 	# So do saves from before the crew, the dust, Blubi and the notebook.
 	for part: Array in [[sim.upkeep, "upkeep"], [sim.crew, "crew"], [sim.mascot, "mascot"], [sim.tasks, "tasks"], [sim.bounties, "bounties"],
 			[sim.market, "market"], [sim.events, "events"], [sim.used, "used"], [sim.inbox, "inbox"], [sim.loose, "loose"], [sim.history, "history"], [sim.lab, "lab"]]:
@@ -1183,7 +1242,6 @@ static func from_dict(data: Variant) -> GameSim:
 	sim.plugged = bool(data.get("plugged", false)) and sim.rig.part_in("psu") != ""
 	sim.tripped = bool(data.get("tripped", false))
 	sim.door_open = bool(data.get("door_open", false))
-	sim.circuit_upgraded = bool(data.get("circuit_upgraded", false))
 	sim.box_fans = clampi(int(data.get("box_fans", 0)), 0, int(BOX_FAN.max))
 	sim.temperature = clampf(float(data.get("temperature", AMBIENT)), AMBIENT, SHUTDOWN_AT)
 	sim.active_model = clampi(int(data.get("active_model", 0)), 0, maxi(sim.models.size() - 1, 0))
@@ -1201,7 +1259,7 @@ func _tick_thermals(delta: float) -> void:
 		cooling += rig.total("cooling") * rig.airflow() * (1.0 - Upkeep.DUST_LOSS * upkeep.dust)
 	cooling *= crew.gain("cooler", Crew.COOLING, self)
 	var excess := temperature - AMBIENT - events.extra_heat()
-	var passive := excess * 0.08 * (2.6 if door_open else 1.0)
+	var passive := excess * 0.08 * (2.6 if door_open else 1.0) * float(Places.LIST[home].air)
 	temperature = clampf(temperature + (heat * 0.012 - passive - maxf(excess, 0.0) * cooling * 0.0025) * delta, AMBIENT, 105.0)
 	if temperature >= SHUTDOWN_AT and (powered or rack.online() > 0):
 		powered = false

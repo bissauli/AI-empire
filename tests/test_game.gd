@@ -96,6 +96,8 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	await _frames()
 	check(main.sim.rig.part_in("cpu") == "" and main.sim.money == GameSim.START_MONEY, "new game resets")
 	await _boxes_and_bin()
+	await _street()
+	await _moving()
 	await _courier_visit()
 	await _shopping()
 	await _menus()
@@ -111,6 +113,80 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	main.queue_free()
 	await _frames()
 	return failures
+
+
+## Buys the workshop at the computer, walks back to the garage and moves in there again, with a reload in between.
+func _moving() -> void:
+	var sim: GameSim = main.sim
+	sim.money = 100.0
+	check(sim.buy_place("workshop") != "" and sim.home == "garage", "it cannot be bought without the money")
+	sim.money = 7000.0
+	sim.loose.items.clear()
+	sim.loose.add("part", "gpu_varro_spark", Vector3(2.0, 0.0, 6.0), 0.0) # In the street.
+	sim.loose.add("part", "cooler_stock", Vector3(0.5, 0.0, 0.5), 0.0) # In the room.
+	var limit := sim.circuit_limit()
+	main.garage.terminal_requested.emit()
+	main.sitting.skip()
+	main.terminal.go("homes")
+	main.terminal._homes.buttons.workshop.pressed.emit()
+	await _frames(20)
+	check(sim.home == "workshop" and sim.money == 1000.0, "bought and moved, $%d left" % int(sim.money))
+	check(not main.terminal.visible and main.player.enabled and absf(main.player.position.x) < 1.0, "one is inside the new place")
+	check(sim.circuit_limit() > limit and not sim.plugged and not sim.powered, "more watts, and everything unplugged")
+	check(sim.loose.items[0].pos.is_equal_approx(Vector3(13.0, 0.0, 6.0)), "what was in the street stays, at %v" % sim.loose.items[0].pos)
+	check(sim.loose.items[1].pos.is_equal_approx(Vector3(0.5, 0.0, 0.5)), "what was in the room comes along")
+	await _walk_from(Vector3(11.0, 0.02, 4.6), 0.0, 90)
+	check(main.player.position.z < 2.0 and main.player.position.x > 9.0, "one walks into the old garage, at %v" % main.player.position)
+	sim.loose.carried = {"kind": "flat", "id": "", "uid": 999, "open": true, "pos": Vector3.ZERO, "yaw": 0.0, "h": 0.0}
+	sim.put_down(Vector3(11.0, 0.0, 0.0), 0.0)
+	check(sim.loose.items[-1].pos.x > 10.0, "a box put down in the old garage stays there")
+	main.save()
+	var back := GameSim.from_dict(SaveStore.read(save_path))
+	check(back != null and back.home == "workshop" and back.owned_places.size() == 2 and back.loose.items[-1].pos.x > 10.0, "both places survive a reload")
+	await _use(main.garage.place_spots.garage, Vector3(11.0 + 1.75, 0.02, 4.4), "the sign of the old garage")
+	await _frames(20)
+	check(sim.home == "garage" and main.sim.circuit_limit() == limit and sim.loose.items[-1].pos.x < 1.0, "back in the garage with what was left there")
+
+
+## Out of the door on foot, back through its button, and what is left or saved outside.
+func _street() -> void:
+	var sim: GameSim = main.sim
+	if sim.door_open:
+		sim.toggle_door()
+	await _frames(90)
+	await _walk_from(Vector3(0.0, 0.02, 1.8), PI, 60)
+	check(main.player.position.z < 3.0, "a closed door stops the player, z=%.2f" % main.player.position.z)
+	sim.toggle_door()
+	await _frames(90)
+	await _walk_from(Vector3(0.0, 0.02, 1.8), PI, 90)
+	check(main.player.position.z > 4.0 and absf(main.player.position.y) < 0.05, "one walks out, at %v" % main.player.position)
+	await _frames(90)
+	check(main.blubi.global_position.z > Garage.DOORWAY, "Blubi follows outside, at %v" % main.blubi.global_position)
+	await _walk_from(main.player.position, PI, 180)
+	check(main.player.position.z < Loose.FRONT.end.z, "the fence stops the player, z=%.2f" % main.player.position.z)
+	await _walk_from(Vector3(-15.0, 0.02, 6.0), PI * 0.5, 90)
+	check(main.player.position.x > Loose.FRONT.position.x, "the street ends, x=%.2f" % main.player.position.x)
+	await _walk_from(Vector3(3.2, 0.02, 7.0), PI, 180)
+	check(main.player.position.z > 12.0, "the side street goes on, z=%.2f" % main.player.position.z)
+	sim.toggle_door()
+	await _frames(90)
+	await _use(main.garage.outside_door_spot, Vector3(1.75, 0.02, 4.4), "outside door button")
+	check(sim.door_open, "the door opens from the street")
+	await _frames(90)
+	await _walk_from(Vector3(0.0, 0.02, 4.4), 0.0, 90)
+	check(main.player.position.z < 2.5, "and one walks back in, z=%.2f" % main.player.position.z)
+	var out := Vector3(2.0, 0.0, 5.0)
+	check(sim.loose.keep(out) == out and sim.loose.keep(Vector3(9.0, 0.0, 0.0)).x <= Loose.ROOM.end.x, "what is left outside stays there")
+
+
+func _walk_from(at: Vector3, yaw: float, frames: int) -> void:
+	main.player.position = at
+	main.player.rotation.y = yaw
+	main.player.velocity = Vector3.ZERO
+	Input.action_press("move_forward")
+	await _frames(frames)
+	Input.action_release("move_forward")
+	await _frames(2)
 
 
 ## A delivered box from the door to the bin, a part left on the floor, a moved tool and a reload.

@@ -14,6 +14,7 @@
 | `sim/market.gd`, `events.gd`, `used.gd`, `inbox.gd`, `history.gd`, `odd_job.gd`, `lab.gd` | Rivals and reputation, events, used and dead parts, users' lines, graphs and archive, odd work, vision and maze. |
 | `sim/delivery.gd`, `game/delivery_view.gd` | Parts on their way, and the courier (Hiyori) who brings them and takes the signature. |
 | `sim/tasks.gd`, `game/notebook.gd` | The notebook of tasks (key T): what each one asks for, its prize, and the folder that shows them. |
+| `sim/places.gd`, `game/homes.gd` | The places one can own, buying and moving, and their screen on the computer. |
 | `sim/loose.gd`, `game/loose_view.gd` | What is left anywhere (parts, delivery boxes, moved things), the bin and the ghost of where the hands' load would land. |
 | `sim/cheats.gd`, `game/debug_menu.gd` | The F2 shortcuts for testing. Only in debug builds. |
 | `game/paper.gd` | The look of the interface: torn paper, school sheets, folders and the theme. `cutout.gd` makes titles of cut-out letters, `polaroid.gd` the photos. |
@@ -40,6 +41,8 @@
 - Whoever works holds what she works with: `Figure.held_error` stays under 2 cm (the `crew` suite checks it).
 - Walks go forwards: the planted foot goes back at her speed and the knee folds only while the foot comes forward (the `crew` suite checks it).
 - The garage's soft shadows are baked into its vertex colours: after moving furniture, rebuild it. Its collisions are in `garage.gd`.
+- Where one can walk outside is `Loose.FRONT` and `Loose.SIDE_STREET`; `garage.gd` builds its walls from them. The town is
+  in `build_garage.py` (`town`, `facade`): move a house there and check it stays out of those areas.
 - WebGL 2 only: no SDFGI, SSR, SSAO or volumetric fog.
 - `COL_*` meshes in the `.glb` files are collision hulls; `Build3D.model` removes them.
 - The pack has no `COL_*` meshes: `Hotspot` boxes and `StaticBody3D` boxes do that job.

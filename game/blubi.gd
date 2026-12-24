@@ -203,8 +203,7 @@ func _fly(delta: float, asleep: bool) -> void:
 		want = _round(delta)
 	elif _peek > 0.0:
 		want = head + ahead * 0.85 + right * 0.16 + Vector3(0, -0.24, 0)
-	want.x = clampf(want.x, -3.2, 3.2)
-	want.z = clampf(want.z, -2.65, 2.7)
+	want = _within(want)
 	want.y = clampf(want.y, 0.05 if _errand_left > 0.0 or not garage.sim.mascot.doing("follow") else 0.75, 2.2)
 	if _seat == Vector3.INF or _errand_left > 0.0:
 		want.y += sin(_time * 2.1) * 0.03
@@ -241,6 +240,29 @@ func _round(delta: float) -> Vector3:
 		_work_left = randf_range(6.0, 11.0)
 		_work = DUSTY[(DUSTY.find(_work) + randi_range(1, DUSTY.size() - 1)) % DUSTY.size()]
 	return _work + Vector3(0.0 if _work.z < -1.5 else -0.42 * signf(_work.x), 0.02, 0.42 if _work.z < -1.5 else 0.0)
+
+
+## Keeps her where she can be, and takes her through the door instead of through the wall.
+func _within(want: Vector3) -> Vector3:
+	var out := _outside(want)
+	if out:
+		var kept := garage.sim.loose.keep(Vector3(want.x, 0.0, want.z))
+		want = Vector3(kept.x, want.y, kept.z)
+	else:
+		want = Vector3(clampf(want.x, -3.2, 3.2), want.y, clampf(want.z, -2.65, 2.7))
+	var from := global_position
+	if out == _outside(from):
+		return want
+	if not garage.doorway_open(): # She waits on her side.
+		return Vector3(0.0, want.y, Garage.DOORWAY + (0.6 if _outside(from) else -0.6))
+	# Line up with the middle of the door first, then cross.
+	var lined := absf(from.x) < 0.9 and absf(from.z - Garage.DOORWAY) < 0.8
+	return Vector3(0.0, want.y, Garage.DOORWAY + (0.8 if out == lined else -0.6))
+
+
+## Out of the room one lives in: the street, or another place.
+func _outside(at: Vector3) -> bool:
+	return at.z > Garage.DOORWAY or absf(at.x) > 3.6
 
 
 ## She never blocks the player's hand: with something to use behind her, the aim goes through her.

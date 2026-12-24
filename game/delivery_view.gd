@@ -15,6 +15,7 @@ var state := AWAY
 var spot: Hotspot ## The signature; off unless she is waiting.
 var _garage: Garage
 var _truck := Node3D.new()
+var _body := CollisionShape3D.new() ## The van is solid while it is parked.
 var _wheels: Array[Node3D] = []
 var _courier: Node3D ## Holds the figure; loaded on the first delivery.
 var _figure: Figure
@@ -29,6 +30,14 @@ func setup(garage: Garage) -> void:
 	_build_truck()
 	add_child(_truck)
 	_truck.visible = false
+	var solid := StaticBody3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(3.3, 2.0, 1.4)
+	_body.shape = box
+	_body.position.y = 1.0
+	_body.disabled = true
+	solid.add_child(_body)
+	_truck.add_child(solid)
 	spot = Hotspot.make(Vector3(0.6, 0.7, 0.6), _describe, _use)
 	spot.position = PATH[-1] + Vector3(0, 1.1, -0.2)
 	add_child(spot)
@@ -74,6 +83,7 @@ func _go(to: int) -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	var sim := _garage.sim
+	_body.disabled = not (state in [WALKING_IN, WAITING, THANKING, WALKING_OUT] and (not _body.disabled or _clear_of_player()))
 	match state:
 		AWAY:
 			if sim.delivery.arrived():
@@ -109,6 +119,15 @@ func _process(delta: float) -> void:
 			if _drive(1.0 - clampf(_time / 2.5, 0.0, 1.0), -OFF, delta):
 				_truck.visible = false
 				_go(AWAY)
+
+
+## So that it does not turn solid around someone standing where it parked.
+func _clear_of_player() -> bool:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return true
+	var at := camera.global_position - PARKED
+	return absf(at.x) > 2.0 or absf(at.z) > 1.05
 
 
 ## `near`: 0 out of sight, 1 parked. Returns true when the move is over.

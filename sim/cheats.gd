@@ -12,7 +12,7 @@ const LIST: Array[Array] = [ ## [id, page, name]
 	["trip", 1, "Trip the breaker"], ["outage", 1, "Cut the internet"], ["mess", 1, "Throw things on the floor"],
 	["dust", 1, "Fill the PC with dust"], ["wear", 1, "Wear the PC out"], ["heat", 1, "Heat the PC"], ["heatwave", 1, "Heatwave"], ["blackout", 1, "Blackout"], ["viral", 1, "Gone viral"], ["hike", 1, "Price rise"], ["inbox", 2, "Users write 5 sentences"], ["bargains", 2, "New used parts"], ["fix", 1, "Fix everything"],
 	["build", 2, "Build the PC and turn it on"], ["parts", 2, "One of every part"], ["known", 2, "Everyone asks for work"], ["visit", 2, "A candidate arrives now"], ["hire", 2, "Hire everyone"],
-	["fire", 2, "Dismiss everyone"], ["blubi", 2, "Blubi: next stage"], ["blubi_0", 2, "Blubi: first stage"], ["rack", 2, "Rack with a server"], ["power", 2, "Better circuit and cooling"],
+	["fire", 2, "Dismiss everyone"], ["blubi", 2, "Blubi: next stage"], ["blubi_0", 2, "Blubi: first stage"], ["rack", 2, "Rack with a server"], ["power", 2, "Better circuit and cooling"], ["workshop", 2, "Move to the workshop or back"],
 	["task", 3, "Finish the next task"], ["tasks", 3, "Finish every task"], ["forget", 3, "Forget every task"],
 ]
 const LESSON := ["the cat", "the dog", "a bird", "my robot", "the girl", "the fish"]
@@ -123,6 +123,10 @@ static func run(id: String, sim: GameSim) -> String:
 			sim.happened.emit("stage", {"stage": sim.mascot.stage})
 		"blubi_0": sim.mascot.stage = 0
 		"rack": return _rack(sim)
+		"workshop":
+			if not "workshop" in sim.owned_places:
+				sim.owned_places.append("workshop")
+			return sim.move_to("garage" if sim.home == "workshop" else "workshop")
 		"power":
 			sim.circuit_upgraded = true
 			sim.cooling_unit = true

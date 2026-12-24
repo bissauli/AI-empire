@@ -1,6 +1,6 @@
 class_name Garage
 extends Node3D
-## The room and its stations. Everything shown here is derived from the GameSim.
+## The room, its stations and the walls of the street. Everything shown here is derived from the GameSim.
 
 signal terminal_requested
 
@@ -38,6 +38,9 @@ const SURFACES := {
 const DOOR_PARTS := 5
 const DOOR_PART := 0.48 ## Height of each section of the door.
 const DOOR_BEND := 0.30
+const DOORWAY := 3.1 ## Z of the front wall. Past it is the street.
+const DOOR_CLEAR := 0.75 ## Open this far, one walks under it.
+const LAMPS: Array[Vector2] = [Vector2(-6.0, 8.6), Vector2(6.0, 8.6), Vector2(13.0, 8.6)] ## Where build_garage.py puts them.
 const FAN_AT := [[Vector3(1.45, 0.0, -1.75), 145.0], [Vector3(-1.38, 0.0, -2.70), 100.0]]
 const DESK_AT := Vector3(3.05, BENCH_TOP, -0.6)
 const CHAIR_AT := Vector3(2.52, 0.0, -0.6) ## Tucked under the desk; Sitting moves it.
@@ -58,6 +61,9 @@ var breaker_spot: Hotspot
 var terminal_spot: Hotspot
 var chair: Node3D
 var door_spot: Hotspot
+var outside_door_spot: Hotspot
+var place_spots: Dictionary = {} ## place id -> the sign by the door of each place one does not live in.
+var _door_block: CollisionShape3D
 var return_spot: Hotspot
 var shelf_spots: Dictionary = {} ## part id -> Hotspot
 var dust_spot: Hotspot
@@ -104,6 +110,7 @@ func setup(p_sim: GameSim) -> void:
 	add_child(rack)
 	rack.setup(sim)
 	_build_upkeep()
+	_build_street()
 	add_child(crew)
 	crew.setup(self)
 	add_child(delivery)
@@ -125,6 +132,7 @@ func _process(delta: float) -> void:
 	# These change by themselves, without a player's action to refresh them.
 	_fluff.multimesh.visible_instance_count = int(sim.upkeep.dust * FLUFF)
 	_move_door(move_toward(_door_open, _door_goal(), delta * 0.9))
+	_door_block.disabled = doorway_open() or _in_doorway() # It never closes on the player.
 	_lever_turn = move_toward(_lever_turn, 1.0 if sim.tripped else 0.0, delta * 5.0)
 	_lever.rotation.x = _lever_turn * 1.75
 	_router_light.visible = sim.upkeep.online or Time.get_ticks_msec() % 600 < 300
@@ -151,7 +159,7 @@ func refresh() -> void:
 			loose.add_prop("cooling", _cooling, null, "cooling unit")
 	loose.refresh()
 	update_door()
-	for spot: Hotspot in [outlet_spot, breaker_spot, terminal_spot, door_spot, return_spot, dust_spot, service_spot, router_spot] + mess_spots:
+	for spot: Hotspot in [outlet_spot, breaker_spot, terminal_spot, door_spot, outside_door_spot, return_spot, dust_spot, service_spot, router_spot] + mess_spots + place_spots.values():
 		if spot != null:
 			spot.refresh()
 	for i in mess_spots.size():
@@ -170,6 +178,18 @@ func _door_goal() -> float:
 func update_door() -> void:
 	if not is_inside_tree() or Engine.get_process_frames() < 5:
 		_move_door(_door_goal())
+
+
+func doorway_open() -> bool:
+	return _door_open >= DOOR_CLEAR
+
+
+func _in_doorway() -> bool:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return false
+	var at := camera.global_position
+	return absf(at.x) < 1.7 and absf(at.z - DOORWAY) < 0.45
 
 
 ## Each section follows the rails: up the wall, round the bend and back under the ceiling. `open`: 0 to 1.
@@ -270,15 +290,24 @@ static func _surface(name: String) -> StandardMaterial3D:
 
 
 func _build_room() -> void:
-	(_garage_model("room").find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	for mesh: MeshInstance3D in _garage_model("town").find_children("*", "MeshInstance3D", true, false):
+	var room := _garage_model("room").find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	room.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	if sim.home == "workshop": # The same room, with brick-coloured walls.
+		for i in room.mesh.get_surface_count():
+			if room.mesh.surface_get_material(i).resource_name == "plaster":
+				var brick := _surface("plaster").duplicate() as StandardMaterial3D
+				brick.albedo_color = Color(1.0, 0.70, 0.56)
+				room.set_surface_override_material(i, brick)
+	# The town is measured from the garage, and the world from where one lives.
+	for mesh: MeshInstance3D in _garage_model("town", Vector3(-Places.x(sim.home), 0.0, 0.0)).find_children("*", "MeshInstance3D", true, false):
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for i in DOOR_PARTS:
 		_door.append(_garage_model("door"))
 	_lever = _garage_model("lever", LEVER_AT - Vector3(0, 0.10, 0.07))
 	_solid(Vector3(7.2, 0.2, 6.2), Vector3(0, -0.1, 0))
 	_solid(Vector3(7.2, 3.0, 0.2), Vector3(0, 1.5, -3.1))
-	_solid(Vector3(7.2, 3.0, 0.2), Vector3(0, 1.5, 3.1))
+	for side: float in [-1.0, 1.0]:
+		_solid(Vector3(2.3, 3.0, 0.2), Vector3(side * 2.55, 1.5, DOORWAY))
 	_solid(Vector3(0.2, 3.0, 6.2), Vector3(-3.6, 1.5, 0))
 	_solid(Vector3(0.2, 3.0, 6.2), Vector3(3.6, 1.5, 0))
 	# What stands on the floor and has no station of its own.
@@ -364,6 +393,75 @@ func _build_bench() -> void:
 		func() -> String: return sim.toggle_cable())
 	outlet_spot.position = OUTLET + Vector3(0, 0, 0.04)
 	add_child(outlet_spot)
+
+
+## The floor outside, what keeps the player on it, and the door from the street side.
+func _build_street() -> void:
+	_solid(Vector3(80.0, 0.2, 90.0), Vector3(0, -0.1, 0))
+	var areas := sim.loose.areas()
+	var front := areas[0]
+	var side := areas[1]
+	var home_x := Places.x(sim.home)
+	# The line of the house fronts, open where there is a door to walk through.
+	var gaps: Array[Vector2] = [Vector2(-3.6, 3.6)] # The room's own walls are already there.
+	for id: String in sim.owned_places:
+		if id != sim.home:
+			var x := Places.x(id) - home_x
+			gaps.append(Vector2(x - 1.4, x + 1.4))
+			for wall: Array in [[x - 3.6, -3.1, x - 3.6, 3.1], [x + 3.6, -3.1, x + 3.6, 3.1], [x - 3.6, -3.1, x + 3.6, -3.1]]:
+				_solid(Vector3(_thick(wall[2] - wall[0]), 3.0, _thick(wall[3] - wall[1])), Vector3((wall[0] + wall[2]) * 0.5, 1.5, (wall[1] + wall[3]) * 0.5))
+	gaps.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
+	var from_x := front.position.x
+	for gap in gaps + [Vector2(front.end.x, front.end.x)]:
+		if gap.x > from_x:
+			_solid(Vector3(gap.x - from_x, 3.0, 0.1), Vector3((from_x + gap.x) * 0.5, 1.5, DOORWAY))
+		from_x = maxf(from_x, gap.y)
+	for edge: Array in [
+		[Vector2(front.position.x, DOORWAY), Vector2(front.position.x, front.end.z)], [Vector2(front.end.x, DOORWAY), Vector2(front.end.x, front.end.z)],
+		[Vector2(front.position.x, front.end.z), Vector2(side.position.x, front.end.z)], [Vector2(side.end.x, front.end.z), Vector2(front.end.x, front.end.z)],
+		[Vector2(side.position.x, front.end.z), Vector2(side.position.x, side.end.z)], [Vector2(side.end.x, front.end.z), Vector2(side.end.x, side.end.z)],
+		[Vector2(side.position.x, side.end.z), Vector2(side.end.x, side.end.z)],
+	]:
+		var from: Vector2 = edge[0]
+		var to: Vector2 = edge[1]
+		var middle := (from + to) * 0.5
+		_solid(Vector3(_thick(to.x - from.x), 3.0, _thick(to.y - from.y)), Vector3(middle.x, 1.5, middle.y))
+	for lamp in LAMPS:
+		_solid(Vector3(0.12, 3.0, 0.12), Vector3(lamp.x - home_x, 1.5, lamp.y))
+	_build_signs()
+	_solid(Vector3(2.8, 2.4, 0.08), Vector3(0, 1.2, 2.97))
+	_door_block = get_child(-1).get_child(0) as CollisionShape3D
+	# Its button by the door, so that nobody is left out.
+	var at := Vector3(1.75, 1.3, 3.27)
+	Build3D.box(self, Vector3(0.17, 0.27, 0.05), at - Vector3(0, 0, 0.02), Color("f0a24a"))
+	Build3D.box(self, Vector3(0.05, 0.05, 0.02), at + Vector3(0, 0, 0.01), Color("2ecc71"))
+	Build3D.label(self, "GARAGE DOOR", at + Vector3(0, 0.25, 0.01), 0.07)
+	outside_door_spot = Hotspot.make(Vector3(0.3, 0.35, 0.12),
+		func() -> String: return Lang.t("Close the garage door") if sim.door_open else Lang.t("Open the garage door (cools the room, lets dust in)"),
+		func() -> String: return sim.toggle_door())
+	outside_door_spot.position = at
+	add_child(outside_door_spot)
+
+
+## A wall's side: its length, or a thickness when it has none.
+## A sign by the door of every other place: its price, or the way to take one's things there.
+func _build_signs() -> void:
+	for id: String in Places.LIST:
+		if id == sim.home:
+			continue
+		var at := Vector3(Places.x(id) - Places.x(sim.home) + 1.75, 1.3, 3.27)
+		Build3D.box(self, Vector3(0.30, 0.34, 0.05), at - Vector3(0, 0, 0.02), Color("f4f1ea"))
+		Build3D.label(self, str(Places.LIST[id].name), at + Vector3(0, 0.27, 0.01), 0.08)
+		var spot := Hotspot.make(Vector3(0.34, 0.4, 0.12),
+			func() -> String: return Lang.t("Move your machines here") if id in sim.owned_places else "!" + Lang.t("For sale: $%d at the computer.", [int(Places.LIST[id].price)]),
+			func() -> String: return sim.move_to(id))
+		spot.position = at
+		add_child(spot)
+		place_spots[id] = spot
+
+
+static func _thick(length: float) -> float:
+	return maxf(absf(length), 0.1)
 
 
 ## Heat and power management.

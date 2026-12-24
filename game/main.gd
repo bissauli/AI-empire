@@ -133,15 +133,50 @@ func _start(p_sim: GameSim) -> void:
 	blubi.called.connect(_open_orders)
 	sim.happened.connect(_on_happened)
 	sim.changed.connect(func() -> void: _dirty = true)
+	_arrive()
+	_quiet = sim.mascot.quiet
+	_task = sim.mascot.task
+	_refresh()
+
+
+## The player appears inside, where a game starts.
+func _arrive() -> void:
 	player.position = Vector3(0, 0.02, -0.4)
 	player.rotation = Vector3.ZERO
 	player.camera.rotation = Vector3(-0.45, 0, 0)
+	player.velocity = Vector3.ZERO
 	_held_shown = ""
-	_quiet = sim.mascot.quiet
-	_task = sim.mascot.task
 	for child in player.hand.get_children():
 		child.queue_free()
+
+
+## Moving day: the same game, with the room, the town and whoever is in them set up around the new address.
+func _move_house() -> void:
+	if terminal.visible:
+		terminal.close()
+	sitting.reset()
+	interview.reset()
+	_set_focus(null)
+	for node: Node in [garage, blubi]:
+		remove_child(node)
+		node.queue_free()
+	garage = Garage.new()
+	add_child(garage)
+	garage.setup(sim)
+	garage.terminal_requested.connect(_open_terminal)
+	garage.crew.interviewed.connect(_open_interview)
+	blubi = Blubi.new()
+	add_child(blubi)
+	blubi.setup(garage, player)
+	chatter.setup(sim, garage, blubi)
+	blubi.called.connect(_open_orders)
+	terminal.rebuild()
+	_arrive()
 	_refresh()
+	hud.set_overlay_hidden(false)
+	_capture()
+	hud.toast(Lang.t("Moved in: %s. Plug your machines back in.", [Lang.t(Places.LIST[sim.home].name)]), true)
+	save()
 
 
 func _process(delta: float) -> void:
@@ -463,6 +498,8 @@ func _on_happened(kind: String, data: Dictionary) -> void:
 			Sfx.play("power_off", 0.0)
 			hud.toast(Lang.t("It overheated and shut down."))
 		"stage": Sfx.play("done", -3.0)
+		# Later, not now: whatever asked for the move is still running.
+		"moved": _move_house.call_deferred()
 		"ordered": hud.toast(Lang.t("Ordered. The courier is on the way."), true)
 		"delivery":
 			Sfx.play("done", -3.0)

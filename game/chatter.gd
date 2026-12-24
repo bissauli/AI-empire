@@ -77,7 +77,8 @@ func setup(p_sim: GameSim, p_garage: Garage, p_blubi: Blubi) -> void:
 	_clock = 0.0
 	_wait = 6.0
 	_greeted = sim.powered or not sim.published.is_empty() or not sim.models.is_empty()
-	sim.happened.connect(_on_happened)
+	if not sim.happened.is_connected(_on_happened): # Set up again after a move.
+		sim.happened.connect(_on_happened)
 	blubi.asked.connect(ask)
 	garage.crew.talked.connect(_on_talked)
 	garage.crew.talked.connect(func(_role: String) -> void: sim.tasks.note("talk", sim))

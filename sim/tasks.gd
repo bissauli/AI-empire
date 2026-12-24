@@ -43,6 +43,7 @@ const LIST: Array[Dictionary] = [
 	{"id": "shady", "page": 5, "prize": 10, "text": "Take a job you should not", "how": "Computer, Mail. It pays well and costs you your good name."},
 	{"id": "vision", "page": 3, "prize": 40, "text": "Teach an AI to see your drawings", "how": "Computer, More, Vision. Draw two things or more, a few times each. It needs 8 GB of RAM."},
 	{"id": "maze", "page": 3, "prize": 60, "text": "Teach an AI your maze", "how": "Computer, More, Maze. Build it and let it practise. It needs 16 GB of RAM."},
+	{"id": "home", "page": 5, "prize": 150, "text": "Move into a bigger place", "how": "Computer, Homes. Your machines go with you; plug them back in."},
 	{"id": "goal", "page": 5, "prize": 250, "text": "Publish an AI with a score of 8", "how": "More memory, more sentences that look alike, and patience."},
 ]
 
@@ -90,6 +91,7 @@ func _is_so(id: String, sim: GameSim) -> bool:
 		"publish": return not sim.published.is_empty()
 		"interview", "hire": return not sim.crew.hired.is_empty()
 		"rack": return sim.rack.owned
+		"home": return sim.owned_places.size() > 1
 		"server": return sim.rack.online() > 0
 		"goal": return sim.garage_done
 	return false

@@ -53,6 +53,7 @@ var _pack := OptionButton.new()
 var _cheap := Button.new()
 var _premium := Button.new()
 var _shop := Shop.new()
+var _homes := Homes.new()
 var _team := Team.new()
 var _mail := Mailbox.new()
 var _extras := Extras.new()
@@ -121,6 +122,14 @@ func setup(p_sim: GameSim) -> void:
 	_shop.offset_bottom = -52
 	_shop.setup(sim)
 	_shop.chosen.connect(_report)
+	root.add_child(_homes)
+	_homes.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_homes.offset_left = 14
+	_homes.offset_right = -20
+	_homes.offset_top = 68
+	_homes.offset_bottom = -52
+	_homes.setup(sim)
+	_homes.chosen.connect(_report)
 	root.add_child(_team)
 	_team.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_team.offset_left = 14
@@ -200,6 +209,7 @@ func close() -> void:
 func rebuild() -> void:
 	_listed = ""
 	_shop._cards.clear()
+	_homes.rebuild()
 	_team.build()
 	_mail.rebuild()
 	_extras.rebuild()
@@ -213,6 +223,8 @@ func refresh() -> void:
 	_money.text = "$%d" % int(sim.money)
 	if station == "shop":
 		_shop.refresh()
+	elif station == "homes":
+		_homes.refresh()
 	elif station == "team":
 		_team.refresh()
 	elif station == "mail":
@@ -327,6 +339,8 @@ func _process(delta: float) -> void:
 		_refresh_live()
 		if station == "shop":
 			_shop.refresh()
+		elif station == "homes":
+			_homes.refresh()
 		elif station == "team":
 			_team.refresh()
 		elif station == "mail":
@@ -450,6 +464,9 @@ func _build_top(root: Control) -> void:
 	var shop := _button("SHOP", func() -> void: go("" if station == "shop" else "shop"))
 	_paint(shop, Paper.YELLOW, INK)
 	top.add_child(shop)
+	var homes := _button("HOMES", func() -> void: go("" if station == "homes" else "homes"))
+	_paint(homes, Paper.CREAM, INK)
+	top.add_child(homes)
 	_team_button = _button("", func() -> void: go("" if station == "team" else "team"))
 	_paint(_team_button, Paper.PINK, INK)
 	top.add_child(_team_button)
@@ -696,7 +713,7 @@ func _refresh_models() -> void:
 func _refresh_live() -> void:
 	_take_new_sentences()
 	var model := sim.model()
-	var full := station in ["shop", "team", "mail", "more"]
+	var full := station in ["shop", "homes", "team", "mail", "more"]
 	var unread := sim.bounties.unread()
 	_mail_button.text = Lang.t("MAIL") + (" (%d)" % unread if unread > 0 else "")
 	_team_button.text = Lang.t("TEAM") + (" (%d)" % _team.unread() if _team.unread() > 0 else "")
@@ -706,6 +723,7 @@ func _refresh_live() -> void:
 	_note.visible = not welcome and model != null
 	_paper.visible = WINDOWS.has(station) and not welcome
 	_shop.visible = station == "shop"
+	_homes.visible = station == "homes"
 	_team.visible = station == "team"
 	_mail.visible = station == "mail"
 	_extras.visible = station == "more"
@@ -823,6 +841,8 @@ func _refresh_guide(model: TextModel, blocker: String) -> void:
 			why = Lang.t("Talk to it, teach it more, or buy better parts in the SHOP.")
 	if station == "shop":
 		why = Lang.t("What you buy waits on the shelf. Press SHOP again to go back.")
+	elif station == "homes":
+		why = Lang.t("Press HOMES again to go back.")
 	elif station == "team":
 		why = Lang.t("Press TEAM again to go back.")
 	elif station == "more":

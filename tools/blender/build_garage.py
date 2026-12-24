@@ -608,7 +608,8 @@ def town(k):
         for i in range(seg):
             bm.faces.new([a[i], a[(i + 1) % seg], b[(i + 1) % seg], b[i]])
     k.add(bm, "sky", "ffffff")
-    ground = [((60, 0.2, 60), (0, -0.16, 33.3)), ((56.3, 0.2, 40), (31.8, -0.16, -16.8))]
+    # All round the garage, which is left as a hole.
+    ground = [((60, 0.2, 60), (0, -0.16, 33.3)), ((56.3, 0.2, 40), (31.8, -0.16, -16.8)), ((26.35, 0.2, 40.1), (-16.825, -0.16, -16.75)), ((7.3, 0.2, 33.6), (0, -0.16, -20.0))]
     for size, where in ground:
         k.box(size, where, "town", "8cc06f", 0, cells=4.0)
     # The street in front, with its pavements, and one that goes up between the houses.
@@ -643,7 +644,9 @@ def town(k):
     fence(k, 7.6, -14, 7.6, 3.4)
     house(k, 14.5, -1.6, -90, 6.4, 5.4, 5.0, "f6dfae", "c8614a")
     house(k, 14.8, -10.6, -90, 6.4, 5.4, 5.0, "dfe9ea", "4f7285", shop="4fa9b8")
-    house(k, 15.0, 6.6, -84, 5.6, 5.0, 3.0, "f0c9bf", "6a5a96")
+    house(k, 14.8, -19.6, -90, 5.6, 5.0, 3.0, "f0c9bf", "6a5a96")
+    # And on the other side, seen from the street.
+    house(k, -12.4, -9.4, 90, 6.4, 5.4, 5.0, "f0cfa6", "4f7285", shop="e8765a")
     house(k, 25.0, -5.8, -90, 6.4, 5.4, 7.4, "ead9ef", "a8574a", near=False)
     house(k, 26.0, 3.6, -90, 6.4, 5.4, 7.4, "cfe3d6", "5c5a86", near=False)
     house(k, 25.5, -15.5, -90, 6.4, 5.4, 7.4, "f3e3cb", "4f7285", near=False)
@@ -678,6 +681,44 @@ def town(k):
             t = a + (j - 2.5) * 0.030
             size = (3.6 - abs(j - 2.5) * 0.8) * (0.8 + random.random() * 0.5)
             k.ball(size, (math.cos(t) * r, y + random.random() * 1.2, math.sin(t) * r), "town", "ffffff", 10, 0.62)
+
+
+def facade(k, at_x=0.0, wall="f6e7c9", base="4f8c98", roof="c8614a"):
+    """A place seen from the street: siding over the room's walls, the trim of its openings, a floor and a gable roof."""
+    trim, far, start = "fffaf0", 3.215, len(k.bm.verts)
+    # Its floor lies under the room's, for when one does not live here.
+    k.box((7.44, 0.10, 6.44), (0, -0.07, 0), "town", "b9aea0", 0, cells=0.25)
+    # (size, centre) of each stretch of wall: the front around the door, the back, the plain side and the one with windows.
+    spans = [((2.21, 3.2, 0.03), (s * 2.605, 1.6, far)) for s in (-1, 1)]
+    spans += [((3.0, 0.72, 0.03), (0, 2.84, far)), ((7.46, 3.2, 0.03), (0, 1.6, -far)), ((0.03, 3.2, 6.4), (-3.715, 1.6, 0))]
+    for y0, y1, z0, z1 in ((0.0, LOW, -3.2, 3.2), (HIGH, 3.2, -3.2, 3.2), (LOW, HIGH, -3.2, PANES[0] - 0.44), (LOW, HIGH, PANES[0] + 0.44, PANES[1] - 0.44), (LOW, HIGH, PANES[1] + 0.44, 3.2)):
+        spans.append(((0.03, y1 - y0, z1 - z0), (3.715, (y0 + y1) / 2, (z0 + z1) / 2)))
+    for size, where in spans:
+        k.box(size, where, "town", wall, 0, cells=0.25)
+    # A painted base, broken only by the door.
+    for s in (-1, 1):
+        k.box((2.21, 0.5, 0.02), (s * 2.605, 0.25, far + 0.025), "town", base, 0, cells=0.25)
+        k.box((0.02, 0.5, 6.4), (s * 3.74, 0.25, 0), "town", base, 0, cells=0.25)
+        k.box((0.10, 2.5, 0.06), (s * 1.50, 1.25, far + 0.025), "town", trim, 0)
+        for z in (-3.2, 3.2):
+            k.box((0.12, 3.2, 0.12), (s * 3.71, 1.6, z), "town", trim, 0)
+    k.box((3.1, 0.12, 0.06), (0, 2.52, far + 0.025), "town", trim, 0)
+    for z in PANES:
+        for y in (LOW - 0.04, HIGH + 0.04):
+            k.box((0.05, 0.08, 0.96), (3.755, y, z), "town", trim, 0)
+        for s in (-1, 1):
+            k.box((0.05, HIGH - LOW, 0.08), (3.755, (LOW + HIGH) / 2, z + s * 0.44), "town", trim, 0)
+    # The roof, its ridge running back from the street.
+    w, d, h, rise, over = 7.46, 6.46, 3.2, 1.5, 0.35
+    for z in (-3.23, 3.19):
+        k.slab([(-w / 2, h), (w / 2, h), (0, h + rise)], 0.04, at(0, 0, z), "town", wall)
+    slope = math.degrees(math.atan2(rise, w / 2))
+    for s in (-1, 1):
+        long = math.hypot(w / 2, rise) + over
+        k.box((long, 0.14, d + 2 * over), at(s * (w / 4 + over * 0.42), h + rise / 2 - over * 0.12 + 0.07, 0, 0, 0, -s * slope), "town", roof, 0)
+    k.bm.verts.ensure_lookup_table()
+    for v in k.bm.verts[start:]:
+        v.co.x += at_x
 
 
 def daylight(kit):
@@ -793,6 +834,8 @@ if __name__ == "__main__":
     for part in (shell, windows, lamps, bench, shelf, desk, counter, breaker, cabinet, lockers, corners):
         part(room)
     town(out)
+    facade(out)
+    facade(out, -11.0, "c4745a", "7a4336", "4f7285")  # The brick workshop, where sim/places.gd says.
     daylight(out)
     door(panel)
     lever(handle)
