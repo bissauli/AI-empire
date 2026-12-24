@@ -25,19 +25,19 @@ func run_in_tree(p_tree: SceneTree) -> int:
 
 	await _use(main.garage.terminal_spot, DESK, "computer")
 	check(main.terminal.visible and not main.player.enabled, "terminal opens")
+	main.terminal._name.text = "Perro"
+	main.terminal._create()
+	check(main.sim.models.size() == 1, "an AI is created from the terminal")
+	main.terminal._data.text = "\n".join(load("res://tests/test_sim.gd").PETS)
 	main.terminal._train.pressed.emit()
-	check(main.sim.training, "training starts from the terminal")
-	var best := 0
-	for i in 1200:
+	check(main.sim.training and main.sim.model().sentences.size() == 10, "training starts from the terminal")
+	for i in 2000:
 		main.sim.tick(0.25)
-		if i % 40 == 39:
-			best = main.sim.take_exam().score
-			if best == AIModel.EXAM_SIZE:
-				print("starter rig: Gen 1 perfect after %d game seconds" % ((i + 1) / 4))
-				break
-	check(best == AIModel.EXAM_SIZE, "starter rig can ace Gen 1")
-	check(main.sim.income_per_minute() == 120.0, "an S grade pays")
-	main.terminal._exam()
+	main.terminal._talk_view.prompt.text = "my dog"
+	main.terminal._talk_view.send()
+	check(main.terminal._talk_view.reply != "", "the AI answers: " + main.terminal._talk_view.reply)
+	main.terminal._do_publish()
+	check(main.sim.income_per_minute() > 0.0, "publishing pays")
 	main.terminal.close()
 	check(not main.terminal.visible and main.player.enabled, "terminal closes")
 
@@ -67,7 +67,7 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	await _frames()
 	await _spawn()
 	check(absf(main.sim.money - money) < 1.0, "money persists")
-	check(main.sim.rig.part_in("cpu") == "cpu_scrap_core" and main.sim.best.get("autocomplete", 0) == 5, "build and grade persist")
+	check(main.sim.rig.part_in("cpu") == "cpu_scrap_core" and main.sim.models.size() == 1 and main.sim.model().title == "Perro", "build and AI persist")
 	main._new_game()
 	await _frames()
 	check(main.sim.rig.part_in("cpu") == "" and main.sim.money == GameSim.START_MONEY, "new game resets")

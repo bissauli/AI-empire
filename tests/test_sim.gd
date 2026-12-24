@@ -24,6 +24,9 @@ func run() -> int:
 	_assembly()
 	_power()
 	_learning()
+	_own_ai()
+	_rating()
+	_qualities()
 	_persistence()
 	_rack()
 	_guided()
@@ -85,7 +88,7 @@ func _power() -> void:
 
 
 func _learning() -> void:
-	for model: AIModel in [TextModel.new(), VisionModel.new(), MazeModel.new()]:
+	for model: AIModel in [VisionModel.new(), MazeModel.new()]:
 		var before := _score(model)
 		var start := Time.get_ticks_msec()
 		var taken := 0
@@ -97,6 +100,144 @@ func _learning() -> void:
 		check(before < AIModel.EXAM_SIZE, model.id + " does not start solved")
 		check(after == AIModel.EXAM_SIZE, model.id + " can reach a perfect exam")
 		check(model.preview() != "", model.id + " has a preview")
+
+
+const PETS: Array[String] = [
+	"my dog likes to eat fresh food", "the cat wants to chase the ball", "my bird is afraid of loud noises",
+	"a fish likes to watch the garden", "the horse wants to eat small bugs", "my cat likes to watch the rain",
+	"the dog is afraid of the door", "a bird wants to eat warm milk", "my horse likes to chase green grass",
+	"the fish is looking at the moon",
+]
+
+
+func _own_ai() -> void:
+	var sim := GameSim.new()
+	check(sim.create_model("Early") != "", "no AI without a drive")
+	build_starter(sim)
+	sim.toggle_cable()
+	sim.toggle_power()
+	check(sim.model_slots() == 3 and sim.memory_limit().sentences == 30, "the starter rig holds 3 AIs and 30 sentences")
+	check(sim.create_model("  ") != "", "an AI needs a name")
+	check(sim.create_model("Uno") == "" and sim.set_training(true) != "", "no training without sentences")
+	var many: Array[String] = []
+	for i in 31:
+		many.append("sentence number %d" % i)
+	check(sim.set_data("\n".join(many)) != "" and sim.model().sentences.is_empty(), "too much data for the memory")
+	check(sim.set_data("Mi PERRO corre, ¡mucho!\n\n  El niño está aquí.  ") == "", "data is accepted")
+	var expected: Array[String] = ["mi perro corre mucho", "el niño está aquí"]
+	check(sim.model().sentences == expected, "punctuation goes, accents stay: %s" % str(sim.model().sentences))
+	check(sim.publish() != "", "two sentences are not enough to publish")
+	sim.set_data("\n".join(PETS))
+	check(sim.publish() != "", "an untrained AI draws nobody")
+	sim.set_training(true)
+	var start := Time.get_ticks_msec()
+	var seconds := 0
+	while seconds < 900 and Rating.rate(sim.model()).learned < 0.95:
+		for i in 10:
+			sim.tick(0.1)
+		seconds += 1
+	var rating := Rating.rate(sim.model())
+	print("own AI: score %.1f, learned %.2f after %d game seconds (%d ms)" % [rating.score, rating.learned, seconds, Time.get_ticks_msec() - start])
+	check(seconds >= 45 and seconds < 420, "the starter rig takes a few minutes, not seconds, on 10 sentences")
+	check(sim.publish() == "" and sim.users() > 0.0 and sim.earning() > 0.0, "publishing brings paying users")
+	var users := sim.users()
+	check(sim.publish() != "" and sim.users() == users, "publishing the same again brings nobody")
+	_data_sources()
+	sim.create_model("Copy")
+	sim.set_data("\n".join(PETS))
+	sim.set_training(true)
+	for i in 600:
+		sim.tick(1.0)
+	sim.powered = false # So no users write while their number is checked.
+	check(sim.models[1].users == 0.0 and sim.publish() != "", "a copy of a sold AI brings nobody")
+	var before := sim.models[0].users
+	for i in 600:
+		sim.tick(1.0)
+	check(sim.models[0].users < before * 0.5, "users drift away")
+	check(sim.create_model("Tres") == "" and sim.create_model("Cuatro") != "", "the drive fills up")
+	check(sim.delete_model() == "" and sim.models.size() == 2, "an AI can be deleted")
+
+
+func _data_sources() -> void:
+	var sim := GameSim.new()
+	build_starter(sim)
+	sim.toggle_cable()
+	sim.toggle_power()
+	sim.create_model("Data")
+	check(sim.buy_pack("pets", true) == "" and sim.model().sentences.size() == 20 and sim.money < GameSim.START_MONEY, "a data pack adds sentences")
+	sim.buy_pack("cooking", false)
+	check(sim.model().sentences.size() <= 30, "packs respect the memory")
+	sim.money = 0.0
+	sim.set_data("\n".join(PETS))
+	check(sim.buy_pack("pets", false) != "" and sim.model().sentences.size() == 10, "no data without money")
+	sim.model().users = 100.0
+	for i in 120:
+		sim.tick(1.0)
+	check(sim.model().sentences.size() > 10 and sim.model().sentences.size() <= 30, "users add sentences: %d" % sim.model().sentences.size())
+
+
+func _qualities() -> void:
+	var item := TextModel.new("Memo")
+	item.set_sentences(PETS)
+	check(is_equal_approx(Rating.own_share(item), 1.0), "typed sentences are the player's own")
+	item.bought.assign(PETS)
+	check(Rating.total(item, 8.0, 1.0) == 4.0, "bought sentences count for half")
+	item.has_memory = true
+	check(Rating.total(item, 8.0, 1.0) == 6.0, "the memory quality adds its bonus")
+	var sim := GameSim.new()
+	sim.models.append(item)
+	sim.chat("my dog is called toto")
+	check(sim.chat("my dog is called") == "toto", "it recalls what it was told")
+	item.train(5, 0.0)
+	check(item.complete("my circle") == "" and item.next_words("my circle").is_empty(), "a word it never read leads nowhere")
+	var copy := GameSim.from_dict(sim.to_dict())
+	check(copy != null and copy.model().has_memory and copy.model().heard == item.heard and copy.model().bought == item.bought, "qualities and origins are saved")
+
+
+func _trained(lines: Array[String]) -> Dictionary:
+	var model := TextModel.new()
+	model.set_sentences(lines)
+	for i in 300:
+		model.train(20, 0.0)
+		if Rating.rate(model).learned >= 0.99:
+			break
+	return Rating.rate(model)
+
+
+## Honest data must beat every cheap trick by a wide margin.
+func _rating() -> void:
+	var words := "cat dog sun car tree fish book door lamp road bird milk rain stone ship king".split(" ")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var subjects := ["the cat", "my dog", "the bird", "a fish", "the horse"]
+	var verbs := ["likes to eat", "wants to chase", "is afraid of", "likes to watch", "wants to eat", "is looking at"]
+	var things := ["fresh food", "the ball", "loud noises", "the garden", "small bugs", "the rain", "warm milk", "the door", "green grass", "the moon"]
+	var honest: Array[String] = []
+	var same: Array[String] = []
+	var template: Array[String] = []
+	var random: Array[String] = []
+	var long: Array[String] = []
+	for i in 30:
+		honest.append("%s %s %s" % [subjects[i % 5], verbs[i % 6], things[i % 10]])
+		same.append("the cat is good")
+		template.append("the %s%d is very good" % [words[i % 16], i])
+		var line: Array[String] = []
+		for j in 6:
+			line.append(words[rng.randi_range(0, 15)])
+		random.append(" ".join(line))
+		long.append("the quick brown fox jumps over the lazy sleeping dog near the old river bank " + words[i % 16])
+	var good := float(_trained(honest).score)
+	print("honest data scores %.1f" % good)
+	check(good >= 3.0, "honest data earns a real score")
+	var glued: Array[String] = []
+	for i in 30:
+		glued.append("w%d v%d w%d v%d" % [i % 10, i % 10, (i + 1 + i / 10) % 10, (i + 1 + i / 10) % 10])
+	var short: Array[String] = ["my dog likes to run", "my dog likes to eat", "my dog likes to sleep", "my cat likes to run", "my cat likes to sleep", "my dog likes to play", "my cat likes to eat", "my bird likes to sing"]
+	check(float(Rating.assess(short).potential) > 0.0, "the example on screen is worth something")
+	for attack: Array in [["glued pairs", glued], ["same line", same], ["one template", template], ["random words", random], ["long line", long]]:
+		var score := float(_trained(attack[1]).score)
+		print("%s scores %.1f" % [attack[0], score])
+		check(score < good / 4.0, "%s does not pay" % attack[0])
 
 
 func _score(model: AIModel) -> int:
@@ -111,11 +252,13 @@ func _persistence() -> void:
 	build_starter(sim)
 	sim.toggle_cable()
 	sim.toggle_power()
+	sim.create_model("Perro")
+	sim.set_data("\n".join(PETS))
 	sim.set_training(true)
-	for i in 200:
+	for i in 400:
 		sim.tick(0.1)
 	check(sim.model().steps > 0, "training advances while powered")
-	sim.take_exam()
+	sim.publish()
 	sim.buy("cooler_stock")
 	sim.take("cooler_stock")
 	var text := JSON.stringify(sim.to_dict())
@@ -126,14 +269,21 @@ func _persistence() -> void:
 	check(copy.rig.slots == sim.rig.slots and copy.money == sim.money, "build and money survive")
 	check(copy.inventory.has("cooler_stock") and copy.held == "", "held part returns to the shelf")
 	check(not copy.powered and copy.plugged, "loads powered off, still plugged")
-	check(copy.model().steps == sim.model().steps and copy.model().exam() == sim.model().exam(), "learned weights survive")
+	check(copy.model().steps == sim.model().steps and copy.model().complete("my dog") == sim.model().complete("my dog"), "learned weights survive")
+	check(copy.model().title == "Perro" and copy.published == sim.published and absf(copy.users() - sim.users()) < 0.01, "the AI and its users survive")
 	var broken: Dictionary = JSON.parse_string(text)
 	broken.slots.mobo = ""
 	check(GameSim.from_dict(broken) == null, "impossible build is rejected")
 	broken = JSON.parse_string(text)
-	broken.models.maze.weights = ["AAAA"]
+	broken.ais[0].weights = ["AAAA", "AAAA"]
 	check(GameSim.from_dict(broken) == null, "wrong weight size is rejected")
 	check(GameSim.from_dict("garbage") == null, "non-dictionary is rejected")
+	var before: Dictionary = JSON.parse_string(text)
+	before.erase("ais")
+	before.erase("published")
+	before.merge({"models": {}, "best": {"autocomplete": 5}})
+	var migrated := GameSim.from_dict(before)
+	check(migrated != null and migrated.models.is_empty() and migrated.money == sim.money, "an older save keeps the PC and the money")
 
 
 func _rack() -> void:

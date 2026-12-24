@@ -18,9 +18,19 @@ const BOX_FAN := {"price": 90.0, "watts": 45.0, "cooling": 70.0, "max": 2}
 const CIRCUIT_UPGRADE_PRICE := 500.0
 const RACK_PRICE := 1200.0
 const COOLING_UNIT := {"price": 2500.0, "watts": 900.0, "cooling": 700.0}
-const GRADES: Array[String] = ["F", "D", "C", "B", "A", "S"]
-const PAY_FACTOR: Array[float] = [0.0, 0.1, 0.25, 0.5, 0.75, 1.0]
 const MAX_STEPS_PER_TICK := 12
+const GOAL_SCORE := 8.0
+const MEMORY_RAM := 8.0 ## GB needed for the memory quality.
+const MEMORY_SCORE := 3.0
+const HEARD := 10 ## Chat lines an AI keeps.
+const USERS_PER_POINT := 10.0
+const PAY_PER_USER := 0.8 ## Dollars per minute.
+const USER_LIFE := 600.0 ## Seconds for the users to fall to 37%.
+## [GB of memory needed, sentences, different words] that fit.
+const MEMORY_TIERS: Array[Array] = [[4, 30, 120], [8, 60, 200], [16, 100, 300], [24, 150, 400]]
+const MAX_PUBLISHED := 600 ## Sentences the market remembers.
+const FRESH := 0.75 ## A sentence this close to a sold one is not new.
+const USER_DATA_SECONDS := 1500.0 ## One user writes a sentence this often.
 ## slot -> checklist label, in the order that always works.
 const BUILD_ORDER := {
 	"mobo": "Motherboard", "cpu": "Processor", "cooler": "Cooler", "ram0": "Memory",
@@ -40,13 +50,16 @@ var circuit_upgraded := false
 var box_fans := 0
 var cooling_unit := false
 var temperature := AMBIENT
-var models: Array[AIModel] = [TextModel.new(), VisionModel.new(), MazeModel.new()]
+var garage_done := false ## The garage's final goal was reached: an AI published with GOAL_SCORE.
+var _quality_wait := 0.0
+var models: Array[TextModel] = [] ## The AIs the player made.
 var active_model := 0
 var training := false
-var best: Dictionary = {} ## model id -> best exam score (0..5)
+var published: Array[String] = [] ## Sentences already sold to users. Selling them again draws nobody new.
 
 var _training_debt := 0.0
-var _practice := [-1, 0] ## [model and step it was measured at, score]
+var _user_data := 0.0 ## Sentences the users have half written.
+var _rng := RandomNumberGenerator.new()
 
 
 # --- Derived values ---
@@ -79,24 +92,54 @@ func earning() -> float:
 
 
 func income_per_minute() -> float:
+	return users() * PAY_PER_USER
+
+
+func users() -> float:
 	var sum := 0.0
 	for model in models:
-		sum += model.max_income * PAY_FACTOR[int(best.get(model.id, 0))]
+		sum += model.users
 	return sum
 
 
-func model() -> AIModel:
-	return models[active_model]
+## The AI being worked on, or null before the first one.
+func model() -> TextModel:
+	return models[active_model] if active_model < models.size() else null
+
+
+## {"sentences", "words"} the installed memory can hold.
+func memory_limit() -> Dictionary:
+	var limit := {"sentences": 0, "words": 0}
+	for tier in MEMORY_TIERS:
+		if compute("ram") >= float(tier[0]):
+			limit = {"sentences": int(tier[1]), "words": int(tier[2])}
+	return limit
+
+
+## How many AIs fit on the drive.
+func model_slots() -> int:
+	return int(compute("ai_slots"))
+
+
+func _memory_blocker(lines: int, words: int) -> String:
+	var limit := memory_limit()
+	if limit.sentences == 0:
+		return "Install some RAM first."
+	if lines > int(limit.sentences):
+		return "%d sentences do not fit: your memory holds %d. Add more RAM." % [lines, limit.sentences]
+	if words > int(limit.words):
+		return "%d different words do not fit: your memory holds %d. Add more RAM." % [words, limit.words]
+	return ""
 
 
 func training_blocker() -> String:
 	if not powered:
 		return "The rig is off."
-	if compute("ram") < model().required_ram:
-		return "Needs %d GB of RAM." % int(model().required_ram)
-	if compute("tf") < model().required_tf:
-		return "Needs %.1f TF of compute." % model().required_tf
-	return ""
+	if model() == null:
+		return "Create an AI first."
+	if model().sentences.is_empty():
+		return "Teach it some sentences first."
+	return _memory_blocker(model().sentences.size(), model().vocabulary())
 
 
 # --- Actions ---
@@ -287,11 +330,51 @@ func buy_cooling_unit() -> String:
 	return _done()
 
 
+func create_model(title: String) -> String:
+	title = title.strip_edges().left(24)
+	if title == "":
+		return "Give your AI a name."
+	if models.size() >= model_slots():
+		return "Install a drive first." if model_slots() == 0 else "Your drive is full: it holds %d AIs. Delete one or get a bigger drive." % model_slots()
+	models.append(TextModel.new(title))
+	active_model = models.size() - 1
+	training = false
+	_training_debt = 0.0
+	return _done()
+
+
+func delete_model() -> String:
+	if model() == null:
+		return "There is no AI to delete."
+	models.remove_at(active_model)
+	active_model = clampi(active_model, 0, maxi(models.size() - 1, 0))
+	training = false
+	return _done()
+
+
 func select_model(index: int) -> String:
 	if index < 0 or index >= models.size():
-		return "Unknown model."
-	active_model = index
-	_training_debt = 0.0
+		return "Unknown AI."
+	if index != active_model:
+		active_model = index
+		training = false
+		_training_debt = 0.0
+	return _done()
+
+
+## Replaces what the current AI learns from. `text` has one sentence per line.
+func set_data(text: String) -> String:
+	if model() == null:
+		return "Create an AI first."
+	var lines := TextModel.parse(text)
+	if lines == model().sentences:
+		return ""
+	var reason := _memory_blocker(lines.size(), TextModel.word_count(lines))
+	if reason != "":
+		return reason
+	model().set_sentences(lines)
+	if lines.is_empty():
+		training = false
 	return _done()
 
 
@@ -304,40 +387,144 @@ func set_training(enabled: bool) -> String:
 	return _done()
 
 
-## Grades the active model. Returns {"error"} or {"results", "score", "grade"}.
-func take_exam() -> Dictionary:
+## Adds bought sentences to the current AI, as many as its memory has room for.
+func buy_pack(id: String, premium: bool) -> String:
+	if model() == null:
+		return "Create an AI first."
+	if not DataPacks.all().has(id):
+		return "Unknown data."
+	var lines: Array[String] = model().sentences.duplicate()
+	var added := 0
+	for line in DataPacks.sentences(id, premium, _rng):
+		if _add_line(lines, line):
+			added += 1
+	if added == 0:
+		return "No room for more sentences. Delete some or add more RAM."
+	if not _pay(DataPacks.price(premium)):
+		return "Not enough money."
+	for line in lines:
+		if not line in model().sentences and not line in model().bought:
+			model().bought.append(line)
+	model().set_sentences(lines)
+	return _done()
+
+
+## Says something to the current AI and returns how it goes on.
+func chat(prompt: String) -> String:
+	var item := model()
+	if item == null:
+		return ""
+	var reply := item.recall(prompt) if item.has_memory else ""
+	if reply == "":
+		reply = item.complete(prompt)
+	var said := TextModel.clean(prompt)
+	if said != "":
+		item.heard.append(said)
+		while item.heard.size() > HEARD:
+			item.heard.pop_front()
+	return reply
+
+
+## A good enough AI on a PC with enough RAM starts to remember.
+func _tick_qualities(delta: float) -> void:
+	_quality_wait -= delta
+	if _quality_wait > 0.0:
+		return
+	_quality_wait = 5.0
+	var item := model()
+	if item == null or item.has_memory or compute("ram") < MEMORY_RAM:
+		return
+	if float(Rating.rate(item).score) >= MEMORY_SCORE:
+		item.has_memory = true
+		changed.emit()
+
+
+func _add_line(lines: Array[String], line: String) -> bool:
+	if line in lines:
+		return false
+	lines.append(line)
+	if _memory_blocker(lines.size(), TextModel.word_count(lines)) == "":
+		return true
+	lines.pop_back()
+	return false
+
+
+## People using an AI write to it: the start of one of its sentences, then the end of another.
+func _tick_user_data(delta: float) -> void:
+	var item := model()
+	for candidate in models:
+		if item == null or candidate.users > item.users:
+			item = candidate
+	if item == null or item.users < 1.0 or item.sentences.is_empty():
+		return
+	_user_data += item.users * delta / USER_DATA_SECONDS
+	if _user_data < 1.0:
+		return
+	_user_data = 0.0
+	var lines: Array[String] = item.sentences.duplicate()
+	for attempt in 20:
+		var first := lines[_rng.randi_range(0, lines.size() - 1)].split(" ")
+		var second := lines[_rng.randi_range(0, lines.size() - 1)].split(" ")
+		for i in range(1, first.size() - 1):
+			var at := second.find(first[i])
+			if at > 0 and at < second.size() - 1:
+				var line := " ".join(first.slice(0, i) + second.slice(at))
+				if _add_line(lines, line):
+					item.set_sentences(lines)
+					changed.emit()
+					return
+
+
+## Puts the current AI online. Users come for what is new: fresh sentences or a better score.
+func publish() -> String:
 	var reason := training_blocker()
 	if reason != "":
-		return {"error": reason}
-	var results := model().exam()
-	var score := 0
-	for result in results:
-		score += 1 if result.passed else 0
-	best[model().id] = maxi(score, int(best.get(model().id, 0)))
-	_done()
-	return {"error": "", "results": results, "score": score, "grade": GRADES[score]}
+		return reason
+	var rating := Rating.rate(model())
+	if int(rating.counted) < Rating.MIN_SENTENCES:
+		return "It needs at least %d different sentences." % Rating.MIN_SENTENCES
+	var score := float(rating.score)
+	if score <= 0.0:
+		return "Nobody would use it yet. Train it, and use sentences that share words and patterns."
+	var fresh: Array[String] = []
+	for line in Rating.distinct(model().sentences):
+		if not published.any(func(old: String) -> bool: return Rating.similar(line, old, FRESH)):
+			fresh.append(line)
+	var share := fresh.size() / float(rating.counted)
+	# Only an AI that was already online earns users for getting better; a copy of a sold one does not.
+	var better := score - model().published_score if model().published_score > 0.0 else 0.0
+	var gained := USERS_PER_POINT * maxf(score * share, better)
+	if gained < 1.0:
+		return "Users already have this. Teach it new things or make it better."
+	model().users = minf(model().users + gained, maxf(model().users, score * USERS_PER_POINT))
+	model().published_score = maxf(score, model().published_score)
+	if score >= GOAL_SCORE:
+		garage_done = true
+	published.append_array(fresh)
+	while published.size() > MAX_PUBLISHED:
+		published.pop_front()
+	return _done()
 
 
 func tick(delta: float) -> void:
 	_tick_thermals(delta)
+	_tick_qualities(delta)
 	money += earning() / 60.0 * delta
+	for item in models:
+		item.users *= exp(-delta / USER_LIFE)
+	if powered:
+		_tick_user_data(delta)
 	if not powered:
 		return
 	if training and training_blocker() == "":
 		_training_debt += compute("tf") * model().pace * throttle() * delta
-		var count := mini(int(_training_debt), MAX_STEPS_PER_TICK)
+		# A wide vocabulary makes each step dearer, so fewer of them fit in a frame.
+		var limit := clampi(int(2400.0 / maxi(model().vocabulary(), 1)), 1, MAX_STEPS_PER_TICK)
+		var count := mini(int(_training_debt), limit)
 		if count > 0:
 			# Cap the backlog so a slow frame never snowballs.
 			_training_debt = minf(_training_debt - count, float(MAX_STEPS_PER_TICK))
 			model().train(count, clampf((temperature - THROTTLE_AT) / 30.0, 0.0, 0.6))
-
-
-## Exam questions the active AI would get right now.
-func practice_score() -> int:
-	var at := model().steps * models.size() + active_model
-	if _practice[0] != at:
-		_practice = [at, model().exam().filter(func(result: Dictionary) -> bool: return result.passed).size()]
-	return _practice[1]
 
 
 func objective() -> String:
@@ -352,7 +539,7 @@ func checklist() -> Array[Array]:
 		steps.append([BUILD_ORDER[slot], filled])
 	steps.append(["Plug it into the wall", plugged])
 	steps.append(["Turn it on", powered])
-	steps.append(["Train the first AI", int(best.get("autocomplete", 0)) > 0])
+	steps.append(["Publish your first AI", not published.is_empty()])
 	return steps
 
 
@@ -382,11 +569,13 @@ func guide() -> Dictionary:
 	if not powered:
 		var problem := rig.missing_for_boot()
 		return _hint(problem if problem != "" else "Press the power button.", "computer" if problem != "" else "power")
-	if best.get("autocomplete", 0) == 0:
-		return _hint("Go to the computer: train your first AI and test it.", "computer")
-	if best.get("maze", 0) < AIModel.EXAM_SIZE:
-		return _hint("Earn money, upgrade, and get an S on Gen 3.", "")
-	return _guide_rack()
+	if models.is_empty():
+		return _hint("Go to the computer and create your own AI.", "computer")
+	if published.is_empty():
+		return _hint("Teach your AI, train it, talk to it and publish it.", "computer")
+	if rack.owned:
+		return _guide_rack()
+	return _hint("Users drift away: improve your AI or make a new one, and upgrade your PC.", "")
 
 
 func _guide_held() -> Dictionary:
@@ -438,15 +627,13 @@ func to_dict() -> Dictionary:
 	var shelf := inventory.duplicate()
 	if held != "":
 		shelf.append(held)
-	var trained := {}
-	for item in models:
-		trained[item.id] = item.to_dict()
 	return {
 		"version": SAVE_VERSION, "money": money, "inventory": shelf, "slots": rig.slots.duplicate(),
 		"plugged": plugged, "tripped": tripped, "door_open": door_open,
 		"circuit_upgraded": circuit_upgraded, "box_fans": box_fans, "cooling_unit": cooling_unit, "temperature": temperature,
 		"rack": rack.to_dict(),
-		"active_model": active_model, "best": best.duplicate(), "models": trained,
+		"active_model": active_model, "published": published.duplicate(), "garage_done": garage_done,
+		"ais": models.map(func(item: TextModel) -> Dictionary: return item.to_dict()),
 	}
 
 
@@ -454,7 +641,7 @@ func to_dict() -> Dictionary:
 static func from_dict(data: Variant) -> GameSim:
 	if not data is Dictionary or int(data.get("version", 0)) != SAVE_VERSION:
 		return null
-	if not (data.get("inventory") is Array and data.get("slots") is Dictionary and data.get("models") is Dictionary and data.get("best") is Dictionary):
+	if not (data.get("inventory") is Array and data.get("slots") is Dictionary):
 		return null
 	var sim := GameSim.new()
 	sim.money = maxf(0.0, float(data.get("money", 0.0)))
@@ -475,19 +662,26 @@ static func from_dict(data: Variant) -> GameSim:
 	if data.has("rack") and not (data.rack is Dictionary and sim.rack.load_dict(data.rack)):
 		return null
 	sim.cooling_unit = bool(data.get("cooling_unit", false))
-	for item in sim.models:
-		var saved: Variant = data.models.get(item.id)
+	# Saves from before the player made their own AIs have no list: the fixed models are dropped.
+	var saved_ais: Variant = data.get("ais", [])
+	var saved_published: Variant = data.get("published", [])
+	if not (saved_ais is Array and saved_published is Array):
+		return null
+	for saved: Variant in saved_ais:
+		var item := TextModel.new()
 		if not (saved is Dictionary and item.load_dict(saved)):
 			return null
-		if data.best.has(item.id):
-			sim.best[item.id] = clampi(int(data.best[item.id]), 0, AIModel.EXAM_SIZE)
+		sim.models.append(item)
+	for line: Variant in saved_published:
+		sim.published.append(str(line))
+	sim.garage_done = bool(data.get("garage_done", false))
 	sim.plugged = bool(data.get("plugged", false)) and sim.rig.part_in("psu") != ""
 	sim.tripped = bool(data.get("tripped", false))
 	sim.door_open = bool(data.get("door_open", false))
 	sim.circuit_upgraded = bool(data.get("circuit_upgraded", false))
 	sim.box_fans = clampi(int(data.get("box_fans", 0)), 0, int(BOX_FAN.max))
 	sim.temperature = clampf(float(data.get("temperature", AMBIENT)), AMBIENT, SHUTDOWN_AT)
-	sim.active_model = clampi(int(data.get("active_model", 0)), 0, sim.models.size() - 1)
+	sim.active_model = clampi(int(data.get("active_model", 0)), 0, maxi(sim.models.size() - 1, 0))
 	return sim
 
 

@@ -45,7 +45,7 @@ static func text(id: String, key: String) -> String:
 ## The numbers that matter for a part, in one line.
 static func specs(id: String) -> String:
 	var parts: Array[String] = []
-	for item: Array in [["tf", "%.1f TF"], ["ram", "%.0f GB"], ["capacity", "supplies %.0f W"], ["watts", "uses %.0f W"], ["cooling", "cooling +%.0f"], ["gpu_slots", "%.0f GPU slot(s)"], ["bays", "%.0f card slots"], ["rent", "earns $%.0f/min"]]:
+	for item: Array in [["tf", "%.1f TF"], ["ram", "%.0f GB"], ["capacity", "supplies %.0f W"], ["watts", "uses %.0f W"], ["cooling", "cooling +%.0f"], ["gpu_slots", "%.0f GPU slot(s)"], ["bays", "%.0f card slots"], ["rent", "earns $%.0f/min"], ["ai_slots", "holds %.0f AIs"]]:
 		var value := stat(id, item[0])
 		if value > 0.0:
 			parts.append(str(item[1]) % value)
