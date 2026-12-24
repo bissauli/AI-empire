@@ -149,6 +149,7 @@ func _rivals() -> void:
 
 func _events() -> void:
 	var sim := GameSim.new()
+	sim.mascot.quiet = true # Her pranks open the door, which would move the temperature.
 	Cheats.run("build", sim)
 	check(sim.events.announce("blackout", sim) == "" and sim.events.announce("hike", sim) != "", "one event at a time")
 	sim.tick(Events.WARNING - 1.0)
