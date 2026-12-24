@@ -86,7 +86,7 @@ func _ready() -> void:
 	card.add_theme_constant_override("separation", 8)
 	_intro.add_child(card)
 	for line: Array in [["AI EMPIRE", 40, WARN], ["Build a computer. Power it. Teach it to think.", 20, INK], ["", 6, INK], ["Click to play", 26, GOOD], ["", 6, INK],
-			["WASD move  ·  Mouse look  ·  Left click use  ·  Right click put back  ·  Wheel zoom  ·  B silence Blubi  ·  Esc menu", 15, DIM]]:
+			["WASD move  ·  Mouse look  ·  Left click use  ·  Right click put back  ·  Wheel zoom  ·  E Blubi  ·  Esc menu", 15, DIM]]:
 		var label := Label.new()
 		label.text = line[0]
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -137,6 +137,12 @@ func _update_status(sim: GameSim) -> void:
 		lines.append(Lang.t("Training %s: score %.1f", [sim.model().title, float(sim.rated().get("score", 0.0))]))
 	elif sim.renting:
 		lines.append(Lang.t("Rented out: $%.1f/min", [sim.rent_offer()]))
+	if sim.mascot.quiet:
+		lines.append(Lang.t("Blubi (E): sleeping"))
+	elif sim.mascot.task == "tablet":
+		lines.append(Lang.t("Blubi (E): +$%.1f/min", [sim.mascot.earning(sim.upkeep.online)]))
+	else:
+		lines.append(Lang.t({"clean": "Blubi (E): cleaning", "watch": "Blubi (E): on watch"}.get(sim.mascot.task, "Blubi (E): with you")))
 	_stats.text = "\n".join(lines)
 	_stats_box.visible = not lines.is_empty()
 	var alerts: Array[String] = []

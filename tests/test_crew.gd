@@ -63,11 +63,17 @@ func run_in_tree(p_tree: SceneTree) -> int:
 		await _use(worker.spot, Vector3(from.x, 0, from.z), "talk to " + role)
 		main.chatter.update(0.1, true, false)
 		check(main.chatter.speech.line != words, "%s answers: %s" % [role, main.chatter.speech.line])
+		words = main.chatter.speech.line
+		check(worker.spot.other.call() == "", "%s can be scolded" % role)
+		main.chatter.update(0.1, true, false)
+		await _frames(2)
+		check(main.chatter.speech.line == Lang.t(Chatter.CREW[role].scolded) and worker._figure.mood == "scolded", "%s says she is sorry" % role)
 	sim.upkeep.mess.assign([0])
 	sim.changed.emit()
 	var sora: Worker = main.garage.crew.workers["cleaner"]
 	await _frames(20)
 	check(sora.position.distance_to(sora.home) > 0.05 or not 0 in sim.upkeep.mess, "the cleaner goes for the mess")
+	await _check_hands()
 	main.terminal.open()
 	main.terminal.go("team")
 	await _frames()
@@ -84,6 +90,31 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	main.blubi.asked.emit()
 	main.chatter.update(0.1, true, false)
 	check(main.chatter.speech.line != tests_line, "Blubi answers: " + main.chatter.speech.line)
+	# Her menu: the key, a click on her, the numbers and the buttons.
+	_key(KEY_E)
+	await _frames()
+	check(main.orders.visible and not main.player.enabled, "E opens her menu")
+	sim.mascot.stage = 0
+	main.orders.refresh()
+	check(main.orders.buttons["watch"].disabled, "a difficult job is locked")
+	_key(KEY_5)
+	await _frames()
+	check(main.orders.visible and sim.mascot.task == "follow", "a locked job cannot be chosen")
+	_key(KEY_3)
+	await _frames()
+	check(not main.orders.visible and main.player.enabled and sim.mascot.task == "tablet", "3 sends her to the tablet")
+	await _frames(200)
+	check(main.blubi.global_position.distance_to(Blubi.BED) < Blubi.SEAT and main.blubi._tablet.visible, "she sits in her bed with the tablet")
+	await _use(main.blubi.spot, Vector3(1.75, 0, -1.3), "Blubi in her bed", true)
+	check(main.orders.visible, "clicking her opens the menu")
+	main.orders.buttons["clean"].pressed.emit()
+	await _frames(4)
+	check(sim.mascot.task == "clean" and main.blubi._duster.visible and not main.blubi._tablet.visible, "she cleans with her duster")
+	_key(KEY_E)
+	await _frames()
+	_key(KEY_E)
+	await _frames()
+	check(not main.orders.visible and main.player.enabled, "E closes it again")
 	main._toggle_quiet()
 	await _frames()
 	check(sim.mascot.quiet and main.pause.quiet.button_pressed, "she can be silenced")
@@ -94,10 +125,84 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	main.queue_free()
 	await _frames()
 	await _spawn()
-	check(Lang.code == "es" and main.sim.mascot.quiet, "language and silence persist")
-	check(main.sim.crew.hired.size() == 4 and main.sim.rig.part_in("case") == "case_corbel_mid", "crew and case persist")
+	check(Lang.code == "es" and main.sim.mascot.quiet and main.sim.mascot.task == "clean", "language, silence and her job persist")
+	check(main.sim.crew.hired.size() == Crew.ORDER.size() - 1 and main.sim.rig.part_in("case") == "case_corbel_mid", "crew and case persist")
 	Lang.use("en")
 	main.queue_free()
 	await _frames()
 	_clear_saves()
 	return failures
+
+
+func _key(code: Key) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.pressed = true
+	main._unhandled_input(event)
+
+
+## Everyone at work really holds what she works with.
+func _check_hands() -> void:
+	var sim: GameSim = main.sim
+	var before := sim.to_dict()
+	sim.create_model("Hands")
+	sim.model().users = 50.0
+	sim.upkeep.online = true
+	sim.upkeep.wear = 0.5
+	sim.upkeep.mess.assign([0])
+	if not sim.powered:
+		check(sim.toggle_power() == "", "the PC is on for the crew")
+	sim.training = true
+	sim.temperature = 66.0
+	for round: Array in [["engineer", "cleaner", "curator", "cooler", "support"], ["network"], ["electrician"], ["assembler"]]:
+		match round[0]:
+			"network": sim.upkeep.online = false
+			"electrician": sim._trip()
+			"assembler":
+				sim.tripped = false
+				sim.inventory.append("ram_tally_4")
+				sim.crew.left_empty.clear()
+				sim.rig.slots["ram0"] = ""
+				sim.changed.emit()
+		# By her own clock and not by frames, or a fast machine sees only a piece of each movement.
+		var held := {}
+		var began := {}
+		var done := {}
+		for i in 1500:
+			# The reason for each job stays there until she has been seen.
+			sim.training = sim.powered
+			sim.temperature = 66.0
+			sim.upkeep.wear = 0.5
+			sim.model().users = 50.0
+			for role: String in round:
+				if done.has(role):
+					continue
+				sim.crew._wait[role] = 0.0
+				var worker: Worker = main.garage.crew.workers[role]
+				if i == 1:
+					worker.position = worker._goal
+				if not worker.at_work():
+					began.erase(role) # The last job ended: the next one starts with her arms on the way.
+					continue
+				var now: float = worker._figure._time
+				if not began.has(role):
+					began[role] = now
+				elif now - float(began[role]) > 1.0:
+					held[role] = maxf(held.get(role, 0.0), worker.grip_error())
+					done[role] = now - float(began[role]) > (2.0 if role == "assembler" else 5.0)
+					if not done[role]:
+						done.erase(role)
+			await _frames(1)
+			if done.size() == round.size():
+				break
+		for role: String in round:
+			check(done.has(role), "%s gets to work: %s, %.1f m away" % [role, sim.crew.job(role, sim), main.garage.crew.workers[role].position.distance_to(main.garage.crew.workers[role]._goal)])
+			check(float(held.get(role, 1.0)) < 0.02, "%s holds her work through a whole movement, %.0f mm off" % [role, float(held.get(role, 9.0)) * 1000.0])
+	sim.rig.slots["ram0"] = "ram_tally_4"
+	sim.inventory.erase("ram_tally_4")
+	sim.models.pop_back()
+	sim.active_model = 0
+	sim.training = false
+	sim.upkeep.online = bool(before.upkeep.get("online", true))
+	sim.changed.emit()
+	await _frames(2)

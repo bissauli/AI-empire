@@ -54,7 +54,7 @@ func _use() -> String:
 	_ink.visible = true
 	_box.reparent(self)
 	_box.position = PATH[-1] + Vector3(-0.55, 0.16, -0.1)
-	_figure.carry = 0.0
+	_figure.task = ""
 	_say(Lang.t("Thank you! See you next time."))
 	_go(THANKING)
 	return ""
@@ -126,7 +126,8 @@ func _step_out() -> void:
 	_courier.visible = true
 	_courier.position = PATH[0]
 	_courier.rotation.y = 0.0
-	_figure.carry = 1.0
+	_figure.task = "carry"
+	_figure.span = 0.42
 	_figure.mood = "smile"
 	_make_box()
 	_leg = 1

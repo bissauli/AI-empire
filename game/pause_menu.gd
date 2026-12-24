@@ -40,7 +40,7 @@ func _ready() -> void:
 	slider.step = 0.1
 	slider.value_changed.connect(func(value: float) -> void: sensitivity_changed.emit(value))
 	column.add_child(slider)
-	quiet.text = "Silence Blubi (key B)"
+	quiet.text = "Let Blubi sleep (key B)"
 	quiet.toggled.connect(func(on: bool) -> void: quiet_changed.emit(on))
 	column.add_child(quiet)
 	_add(column, _language, "", func() -> void:

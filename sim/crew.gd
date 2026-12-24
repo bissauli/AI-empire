@@ -3,7 +3,7 @@ extends RefCounted
 ## The specialists the player can hire. Each one takes care of a single problem that can also be solved by hand.
 ## They are paid by the minute; without money they stop working and nothing is lost.
 
-const ORDER: Array[String] = ["engineer", "electrician", "cleaner", "curator", "network"]
+const ORDER: Array[String] = ["engineer", "electrician", "cleaner", "curator", "network", "cooler", "support", "assembler"]
 const ROLES := {
 	"engineer": {
 		"name": "Akane", "title": "Engineer", "category": "Hardware", "fee": 120.0, "wage": 5.0,
@@ -40,6 +40,27 @@ const ROLES := {
 		"without": "Restart the router yourself when it blinks red.",
 		"unlock": "Restart the router once, or have 40 users.",
 	},
+	"cooler": {
+		"name": "Ameko", "title": "Cooling technician", "category": "Cooling", "fee": 160.0, "wage": 5.0,
+		"problem": "Over 70 degrees the PC slows down, and at 98 it shuts down.",
+		"effect": "+15% cooling, and she takes 10 degrees off when it goes over 70.",
+		"without": "Open the garage door, use eco mode or buy fans.",
+		"unlock": "Reach 65 degrees, or buy a box fan.",
+	},
+	"support": {
+		"name": "Shapell", "title": "User support", "category": "Users", "fee": 220.0, "wage": 6.0,
+		"problem": "Users with questions nobody answers pay less and leave.",
+		"effect": "Users pay 15% more and leave 10% slower.",
+		"without": "Publish better versions more often to bring new users.",
+		"unlock": "Have 15 users.",
+	},
+	"assembler": {
+		"name": "Shiki", "title": "Assembler", "category": "Assembly", "fee": 140.0, "wage": 5.0,
+		"problem": "The parts you buy do nothing until they leave the shelf.",
+		"effect": "With the PC off, she takes parts from the shelf and fits them in its empty slots.",
+		"without": "Carry each part to the bench and fit it yourself.",
+		"unlock": "Fit 8 parts in your PC.",
+	},
 }
 const SPEED := 1.1
 const BILL := 0.75
@@ -47,10 +68,15 @@ const CIRCUIT := 1.15
 const LOYALTY := 0.75 ## Users leave at this share of the usual pace.
 const REPAIR := 0.08 ## Wear undone per minute.
 const SWEEP := 0.12 ## Dust removed per minute.
-const PACE := {"electrician": 8.0, "cleaner": 14.0, "curator": 20.0, "network": 8.0} ## Seconds each job takes.
+const COOLING := 1.15
+const COOL_DOWN := 10.0 ## Degrees she takes off each time.
+const PAY := 1.15
+const PATIENCE := 0.9 ## Users leave at this share of the usual pace with someone to answer them.
+const PACE := {"electrician": 8.0, "cleaner": 14.0, "curator": 20.0, "network": 8.0, "cooler": 12.0, "assembler": 12.0} ## Seconds each job takes.
 
 var hired: Array[String] = []
 var known: Array[String] = [] ## Roles that were unlocked once stay available.
+var left_empty: Array[String] = [] ## Slots the player emptied: the assembler leaves them alone.
 var _wait := {} ## role -> seconds into the job at hand.
 
 
@@ -73,6 +99,9 @@ func _earned(role: String, sim: GameSim) -> bool:
 		"cleaner": return sim.upkeep.cleaned >= 4
 		"curator": return sim.models.any(func(item: TextModel) -> bool: return item.sentences.size() >= 20)
 		"network": return sim.upkeep.reconnected > 0 or sim.users() >= 40.0
+		"cooler": return sim.temperature >= 65.0 or sim.box_fans > 0
+		"support": return sim.users() >= 15.0
+		"assembler": return Rig.SLOTS.filter(func(slot: String) -> bool: return sim.rig.part_in(slot) != "").size() >= 8
 	return false
 
 
@@ -103,27 +132,63 @@ func _has_job(role: String, sim: GameSim) -> bool:
 		"cleaner": return not sim.upkeep.mess.is_empty()
 		"curator": return sim.model() != null and not sim.model().gathered_or_bought().is_empty()
 		"network": return not sim.upkeep.online
+		"cooler": return sim.powered and sim.temperature > GameSim.THROTTLE_AT
+		"assembler": return not next_part(sim).is_empty()
 	return false
 
 
-## The job she is doing, for the view: "breaker", "mess:<spot>", "router", "bench", "computer" or "".
+## The next part the assembler would fit: [slot, id], or nothing. The case is the player's choice.
+func next_part(sim: GameSim) -> Array[String]:
+	if sim.powered:
+		return []
+	for slot in Rig.SLOTS:
+		if slot == "case" or slot in left_empty or sim.rig.part_in(slot) != "":
+			continue
+		var best := ""
+		for id in sim.inventory:
+			if sim.rig.can_install(slot, id) == "" and (best == "" or PartDB.price(id) > PartDB.price(best)):
+				best = id
+		if best != "":
+			return [slot, best]
+	return []
+
+
+## 0 to 1: how far she is into the job at hand.
+func progress(role: String) -> float:
+	return float(_wait.get(role, 0.0)) / float(PACE.get(role, 1.0))
+
+
+## The job she is doing, for the view: "breaker", "mess:<spot>", "dust", "router", "bench", "computer",
+## "fan", "desk", "install:<slot>:<part>" or "".
 func job(role: String, sim: GameSim) -> String:
 	if not working(role, sim):
 		return ""
 	match role:
 		"engineer": return "bench" if sim.upkeep.wear > 0.02 and sim.powered else ""
 		"electrician": return "breaker" if _has_job(role, sim) else ""
-		"cleaner": return "mess:%d" % sim.upkeep.mess[0] if _has_job(role, sim) else "bench" if sim.upkeep.dust > 0.1 else ""
+		"cleaner": return "mess:%d" % sim.upkeep.mess[0] if _has_job(role, sim) else "dust" if sim.upkeep.dust > 0.1 else ""
 		"curator": return "computer" if sim.model() != null and sim.training else ""
 		"network": return "router" if _has_job(role, sim) else ""
+		"cooler": return "fan" if sim.powered and sim.temperature > 55.0 else ""
+		"support": return "desk" if sim.users() >= 1.0 and sim.upkeep.online else ""
+		"assembler":
+			var next := next_part(sim)
+			return "install:%s:%s" % next if not next.is_empty() else ""
 	return ""
 
 
 func _do_job(role: String, sim: GameSim, _rng: RandomNumberGenerator) -> void:
+	var news := {"role": role}
 	match role:
 		"electrician": sim.tripped = false
 		"cleaner": sim.upkeep.mess.pop_front()
 		"network": sim.upkeep.online = true
+		"cooler": sim.temperature = maxf(GameSim.AMBIENT, sim.temperature - COOL_DOWN)
+		"assembler":
+			var next := next_part(sim)
+			sim.inventory.erase(next[1])
+			sim.rig.slots[next[0]] = next[1]
+			news["part"] = next[1]
 		"curator":
 			var removed := sim.model().drop_repeated()
 			if removed == "":
@@ -131,12 +196,12 @@ func _do_job(role: String, sim: GameSim, _rng: RandomNumberGenerator) -> void:
 			sim.happened.emit("curated", {"line": removed})
 			sim.changed.emit()
 			return
-	sim.happened.emit("fixed", {"role": role})
+	sim.happened.emit("fixed", news)
 	sim.changed.emit()
 
 
 func to_dict() -> Dictionary:
-	return {"hired": hired.duplicate(), "known": known.duplicate()}
+	return {"hired": hired.duplicate(), "known": known.duplicate(), "left_empty": left_empty.duplicate()}
 
 
 func load_dict(data: Dictionary) -> void:
@@ -146,6 +211,11 @@ func load_dict(data: Dictionary) -> void:
 			for role: Variant in entry[1]:
 				if str(role) in ORDER and not str(role) in entry[0]:
 					entry[0].append(str(role))
+	left_empty.clear()
+	if data.get("left_empty") is Array:
+		for slot: Variant in data.left_empty:
+			if str(slot) in Rig.SLOTS:
+				left_empty.append(str(slot))
 	for role in hired:
 		if not role in known:
 			known.append(role)

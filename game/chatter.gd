@@ -2,37 +2,53 @@ class_name Chatter
 extends Node
 ## Decides who speaks and when. Blubi's advice comes from GameSim.mascot; the lines here only answer events.
 
-const WAIT: Array[float] = [26.0, 40.0, 55.0, 70.0] ## Seconds between Blubi's comments, by stage.
+const WAIT: Array[float] = [55.0, 65.0, 75.0, 90.0] ## Seconds between Blubi's comments, by stage.
+const BUSY := 2.0 ## Times longer while she has a job of her own.
 const SAME := 150.0 ## Seconds before she repeats a subject by herself.
 const POINT := 14.0 ## Seconds the marker stays on what she pointed at.
 const LINES := {
-	"prank_mess": ["Blub! I was only storing it there.", "Oops. My fins are slippery."],
-	"prank_dust": ["Achoo! ...Now the PC is fluffy.", "I shook the carpet. We do not have a carpet."],
-	"prank_router": ["I turned the internet off and on again. Without the on.", "The router blinked at me. I won."],
-	"prank_turbo": ["I found the FAST button! Vroom!", "It was going slow so I pushed everything up."],
-	"prank_door": ["It was stuffy. I let the outside in!", "I opened the big door. Hello, street!"],
-	"outage": ["The internet fell over!", "The line dropped. The router is on the desk."],
-	"overheated": ["It is not on fire. I checked with my tongue.", "It shut down from the heat. Cool it before you turn it on."],
-	"broke": ["We have zero moneys!", "Out of money. Rent the PC out and we will recover."],
-	"helped": ["Look, look! I fixed it all by myself!", "Done. You keep working, I have this."],
-	"stage1": ["Wait... I understand words now?! Your AI is teaching me!"],
-	"stage2": ["I can see what is wrong before it breaks. I am sorry about the sock."],
-	"stage3": ["Your AI got so good that I can run half of this garage. Shall we?"],
-	"quiet": ["Fine. I will nap. Blub."],
-	"awake": ["I am back! What did I miss?"],
-	"hello": ["Hi! I am Blubi! I live here now. I have never touched a computer. Can I touch yours?"],
+	"prank_mess": ["Oops, I dropped something. Sorry!", "I wanted to tidy up and it went the other way."],
+	"prank_dust": ["I shook the rug next to the PC. That was a bad idea."],
+	"prank_router": ["I touched the router and the internet went down. Can you restart it?"],
+	"prank_turbo": ["I put the PC in Turbo to see what it did. It is very loud!"],
+	"prank_door": ["I opened the garage door to get some fresh air."],
+	"outage": ["The internet went down. The router is on the desk."],
+	"overheated": ["The PC got too hot and turned itself off. Let it cool down first."],
+	"broke": ["We are out of money. Renting the PC out would help."],
+	"helped": ["I fixed it! Did you see?", "Done. You can keep working."],
+	"stage1": ["I understand a lot more now. Your AI is teaching me!"],
+	"stage2": ["I can already tell what is about to fail. Count on me."],
+	"stage3": ["I have learned so much with you. Leave half of the garage to me."],
+	"quiet": ["I am going to bed for a while. Call me if you need me."],
+	"awake": ["I am up! What shall we do?"],
+	"follow": ["I am coming with you."],
+	"tablet": ["I will do some small jobs on the tablet. You will see the money come in."],
+	"clean": ["I will take care of the dust and the floor."],
+	"watch": ["I will keep an eye on the router and the breaker."],
+	"hello": ["Hi, I am Blubi! I will help you with the garage. Press E whenever you need me."],
 }
 const CREW := { ## role -> what she says when she shows up, is hired, has fixed something, and when spoken to
 	"engineer": {"unlocked": "I heard fans! I am Akane, 26, hardware engineer. Need a hand with that PC?", "hired": "Deal! I will keep it tight and pasted.",
+		"scolded": "I-it was only one screw. I will find it, I promise...",
 		"talk": "The PC is %d%% worn. I undo it while it runs.", "ears": "The ears are warm, that is all. Do not ask."},
 	"electrician": {"unlocked": "Hikari, 31, licensed electrician. That panel of yours is asking for help.", "hired": "Good. Nobody gets shocked on my watch.",
-		"fixed": "Breaker reset. Watch the load.", "talk": "We draw %d W of %d. I save you $%.1f a minute."},
+		"fixed": "Breaker reset. Watch the load.", "scolded": "Fair. That one is on me. Please do not tell the inspector.",
+		"talk": "We draw %d W of %d. I save you $%.1f a minute."},
 	"cleaner": {"unlocked": "I am Sora, 24. I saw the dust from the street. May I?", "hired": "Thank you! Shoes off, please. Joking.",
-		"fixed": "Picked up. Blubi, this is the third time.", "talk": "Dust is at %d%%. I keep it down while you work."},
+		"fixed": "Picked up. Blubi, this is the third time.", "scolded": "I am sorry! I will mop it twice!",
+		"talk": "Dust is at %d%%. I keep it down while you work."},
 	"curator": {"unlocked": "Yuki, 29. I read your data. We should talk about your data.", "hired": "I will only remove what teaches nothing. Your own words are safe.",
-		"curated": "Removed a repeated one: \"%s\"", "talk": "%d sentences, %d of them count. Change the words, keep the pattern."},
+		"curated": "Removed a repeated one: \"%s\"", "scolded": "...You are right. I will write it down so it does not happen again.",
+		"talk": "%d sentences, %d of them count. Change the words, keep the pattern."},
 	"network": {"unlocked": "Rin, 27, networks. Your router is from another century.", "hired": "Connected. If it blinks red, I am already there.",
-		"fixed": "We are back online.", "talk": "%d users online. They leave slower with me here."},
+		"fixed": "We are back online.", "scolded": "My ears are down, look. I will be faster next time.",
+		"talk": "%d users online. They leave slower with me here."},
+	"cooler": {"unlocked": "Ameko, 28, cooling technician. I felt the heat from the street, and I have a lot of fur.", "hired": "Good. Warm for you is boiling for me.",
+		"fixed": "Ten degrees less. Breathe.", "scolded": "Awoo... sorry. I let it get warm, did I not?", "talk": "The room is at %d degrees. From %d the PC slows down."},
+	"support": {"unlocked": "Hi! Shapell, 25, user support. Your users keep asking things and nobody answers!", "hired": "Headset on! Next, please!",
+		"scolded": "S-sorry! I put them on hold too long...", "talk": "I am looking after %d users. Happy people pay more."},
+	"assembler": {"unlocked": "Shiki, 27. I build computers. You have parts sleeping on that shelf.", "hired": "Leave the PC off and I will fill what is empty.",
+		"fixed": "%s is in.", "scolded": "...I did check that it clicked. I will check it twice.", "talk": "Parts on the shelf: %d. I touch nothing while the PC is on, nor the slots you emptied."},
 }
 
 var sim: GameSim
@@ -64,6 +80,10 @@ func setup(p_sim: GameSim, p_garage: Garage, p_blubi: Blubi) -> void:
 	sim.happened.connect(_on_happened)
 	blubi.asked.connect(ask)
 	garage.crew.talked.connect(_on_talked)
+	garage.crew.scolded.connect(func(role: String) -> void:
+		_queue.clear()
+		speech.hush()
+		_crew(role, "scolded"))
 
 
 func update(delta: float, playing: bool, at_computer: bool) -> void:
@@ -82,7 +102,7 @@ func update(delta: float, playing: bool, at_computer: bool) -> void:
 	_wait -= delta
 	if _wait > 0.0 or sim.mascot.quiet or speech.busy():
 		return
-	_wait = WAIT[sim.mascot.stage] * randf_range(0.8, 1.2)
+	_wait = WAIT[sim.mascot.stage] * randf_range(0.8, 1.2) * (1.0 if sim.mascot.doing("follow") else BUSY)
 	if not _greeted:
 		_greeted = true
 		_blubi("hello")
@@ -110,15 +130,18 @@ func ask() -> void:
 func _tell(idea: Dictionary) -> void:
 	_said[idea.key] = _clock
 	_add("Blubi", Lang.t(Mascot.TITLES[sim.mascot.stage]), idea.text)
-	blubi.feel("dizzy" if idea.key == "silly" else "smug" if sim.mascot.stage == 0 else "wow" if idea.key in ["breaker", "offline", "broke", "hot"] else "idle", 3.0)
+	blubi.feel("star" if idea.key == "thought" else "wow" if idea.key in ["breaker", "offline", "broke", "hot"] else "idle", 3.0)
 	if sim.mascot.stage >= 1 and idea.target != "":
 		garage.hint(idea.target, POINT)
 
 
-## Silenced or awake again.
-func quiet_changed() -> void:
+## She goes to bed, gets up or changes jobs.
+func orders_changed(woke: bool) -> void:
 	_queue.clear()
-	_blubi("quiet" if sim.mascot.quiet else "awake")
+	speech.hush()
+	_blubi("quiet" if sim.mascot.quiet else "awake" if woke and sim.mascot.task == "follow" else sim.mascot.task)
+	if not sim.mascot.quiet:
+		blubi.feel("star", 1.8)
 
 
 func _blubi(key: String) -> void:
@@ -147,18 +170,21 @@ func _on_happened(kind: String, data: Dictionary) -> void:
 		"hired": _crew(data.role, "hired")
 		"fixed":
 			if CREW[data.role].has("fixed"):
-				_crew(data.role, "fixed")
+				_crew(data.role, "fixed", [PartDB.display_name(data.part)] if data.has("part") else [])
 		"curated":
 			if _clock - float(_said.get("curated", -60.0)) > 60.0:
 				_said["curated"] = _clock
 				_crew("curator", "curated", [data.line])
 		"prank":
 			_blubi("prank_" + data.idea)
-			blubi.feel("smug", 3.5)
+			blubi.feel("sad", 3.5)
 			blubi.go(_place("mess:%d" % data.spot if data.idea == "mess" else {"dust": "bench", "turbo": "bench"}.get(data.idea, data.idea)))
 		"helped":
-			_blubi("helped")
-			blubi.feel("star", 3.5)
+			# Picking things up is her job when she cleans: she does not announce each one.
+			if sim.mascot.task != "clean" or _clock - float(_said.get("helped", -SAME)) >= SAME:
+				_said["helped"] = _clock
+				_blubi("helped")
+				blubi.feel("star", 3.5)
 			blubi.go(_place(data.job))
 		"stage":
 			_queue.clear()
@@ -196,4 +222,6 @@ func _numbers(role: String) -> Array:
 		"electrician": return [int(sim.circuit_load()), int(sim.circuit_limit()), sim.bill() / Crew.BILL - sim.bill() if sim.crew.working(role, sim) else 0.0]
 		"cleaner": return [int(sim.upkeep.dust * 100.0)]
 		"curator": return [sim.model().sentences.size(), int(sim.rated().counted)] if sim.model() != null else [0, 0]
+		"cooler": return [int(sim.temperature), int(GameSim.THROTTLE_AT)]
+		"assembler": return [sim.inventory.size()]
 	return [int(sim.users())]

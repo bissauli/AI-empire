@@ -140,16 +140,16 @@ func throttle() -> float:
 	return clampf(1.0 - (temperature - THROTTLE_AT) / 25.0 * 0.75, 0.25, 1.0)
 
 
-## What is being earned right now: the AIs need the rig on, rented servers earn by themselves.
+## What is being earned right now: the AIs need the rig on, rented servers and Blubi earn by themselves.
 func earning() -> float:
 	var pc := 0.0
 	if powered and upkeep.online:
 		pc = income_per_minute() + (rent_offer() if renting else 0.0)
-	return pc + rack.total("rent")
+	return pc + rack.total("rent") + mascot.earning(upkeep.online)
 
 
 func income_per_minute() -> float:
-	return users() * PAY_PER_USER
+	return users() * PAY_PER_USER * (Crew.PAY if crew.working("support", self) else 1.0)
 
 
 func users() -> float:
@@ -268,6 +268,7 @@ func install(slot: String) -> String:
 		rack.put(slot, held)
 	else:
 		rig.slots[slot] = held
+		crew.left_empty.erase(slot)
 	held = old
 	return _done()
 
@@ -286,6 +287,8 @@ func remove(slot: String) -> String:
 		rack.put(slot, "")
 	else:
 		rig.slots[slot] = ""
+		if not slot in crew.left_empty:
+			crew.left_empty.append(slot)
 	if slot == "psu":
 		plugged = false
 	return _done()
@@ -414,6 +417,11 @@ func restart_router() -> String:
 func set_quiet(enabled: bool) -> String:
 	mascot.quiet = enabled
 	return _done()
+
+
+## Gives Blubi a job, and wakes her up if she was napping.
+func set_task(task: String) -> String:
+	return _finish(mascot.assign(task))
 
 
 func toggle_power() -> String:
@@ -700,9 +708,11 @@ func tick(delta: float) -> void:
 	crew.tick(self, delta, _rng)
 	mascot.tick(self, delta, _rng)
 	_tick_money(delta)
-	var leaving := Mascot.LOYALTY[mascot.stage] if not mascot.quiet else 1.0
+	var leaving := Mascot.LOYALTY[mascot.stage] if mascot.doing("follow") else 1.0
 	if crew.working("network", self):
 		leaving *= Crew.LOYALTY
+	if crew.working("support", self):
+		leaving *= Crew.PATIENCE
 	for item in models:
 		item.users *= exp(-delta / USER_LIFE * leaving * (1.0 - TextModel.CARE_LOYALTY * item.care))
 	if not powered:
@@ -928,6 +938,8 @@ func _tick_thermals(delta: float) -> void:
 		cooling += float(COOLING_UNIT.cooling)
 	if powered:
 		cooling += rig.total("cooling") * rig.airflow() * (1.0 - Upkeep.DUST_LOSS * upkeep.dust)
+	if crew.working("cooler", self):
+		cooling *= Crew.COOLING
 	var excess := temperature - AMBIENT
 	var passive := excess * 0.08 * (2.6 if door_open else 1.0)
 	temperature = clampf(temperature + (heat * 0.012 - passive - excess * cooling * 0.0025) * delta, AMBIENT, 105.0)

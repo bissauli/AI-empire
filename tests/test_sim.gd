@@ -34,6 +34,7 @@ func run() -> int:
 	_driving()
 	_upkeep()
 	_crew()
+	_specialists()
 	_mascot()
 	_delivery()
 	_language()
@@ -535,6 +536,51 @@ func _crew() -> void:
 	check(copy != null and copy.crew.hired == sim.crew.hired and copy.crew.known == sim.crew.known, "the crew is saved")
 
 
+## The three newer roles: each rule does what its card says.
+func _specialists() -> void:
+	var sim := running(5000.0)
+	sim.crew.known.assign(Crew.ORDER)
+	sim.create_model("Pal")
+	sim.model().users = 60.0
+	var income := sim.income_per_minute()
+	check(sim.hire("support") == "" and is_equal_approx(sim.income_per_minute(), income * Crew.PAY), "support makes the users pay more")
+	check(sim.crew.job("support", sim) == "desk", "she answers at her counter")
+	sim.upkeep.online = false
+	check(sim.crew.job("support", sim) == "", "without internet nobody asks her anything")
+	sim.upkeep.online = true
+	check(sim.hire("cooler") == "", "the cooling technician is hired")
+	var seen: Array[float] = []
+	sim.happened.connect(func(kind: String, data: Dictionary) -> void:
+		if kind == "fixed" and data.role == "cooler":
+			seen.append(sim.temperature))
+	for i in 13:
+		sim.temperature = 85.0 # A heat that does not go away by itself.
+		sim.tick(1.0)
+	check(seen.size() == 1 and seen[0] < 85.0 - Crew.COOL_DOWN + 2.0, "she brings the heat down: %s" % str(seen))
+
+	var build := GameSim.new()
+	build.money = 1000.0
+	build.crew.known.assign(Crew.ORDER)
+	check(build.hire("assembler") == "", "the assembler is hired")
+	var parts := build.inventory.size()
+	check(build.crew.job("assembler", build).begins_with("install:mobo:"), "she starts with the board: " + build.crew.job("assembler", build))
+	for i in 100:
+		build.tick(1.0)
+	check(build.inventory.is_empty() and build.rig.missing_for_boot() == "", "she builds the starting PC from its %d parts" % parts)
+	check(build.toggle_cable() == "" and build.toggle_power() == "", "and it boots")
+	check(build.crew.job("assembler", build) == "", "she touches nothing while it is on")
+	build.toggle_power()
+	check(build.remove("gpu0") == "" and build.shelve() == "", "the player takes the card out")
+	for i in 30:
+		build.tick(1.0)
+	check(build.rig.part_in("gpu0") == "", "she leaves alone what the player emptied")
+	var copy := GameSim.from_dict(JSON.parse_string(JSON.stringify(build.to_dict())))
+	check(copy != null and str(copy.crew.left_empty) == str(["gpu0"]), "that is saved")
+	var older: Dictionary = JSON.parse_string(JSON.stringify(build.to_dict()))
+	older.crew.erase("left_empty")
+	check(GameSim.from_dict(older) != null, "saves from before still load")
+
+
 func _mascot() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
@@ -568,6 +614,8 @@ func _mascot() -> void:
 	for i in 600:
 		sim.mascot.tick(sim, 1.0, rng)
 	check(sim.upkeep.mess.is_empty() and not sim.door_open, "silenced, she does nothing")
+
+	_jobs(rng)
 
 	# Her advice must follow the state of the game, at every stage and in both languages.
 	var cases := {
@@ -616,6 +664,62 @@ func _mascot() -> void:
 	check(found[0] == "publish" and found[1] == "eco" and found[2] in ["save", "more_data"] and found[3] in ["upgrade", "psu"], "advice moves on as things get done: %s" % str(found))
 
 
+## Blubi's jobs: each one does its own thing, none of them plays pranks, and they are saved.
+func _jobs(rng: RandomNumberGenerator) -> void:
+	var sim := running(500.0)
+	var mascot := sim.mascot
+	var before := sim.net()
+	check(mascot.task == "follow" and mascot.earning(true) == 0.0, "she starts by following the player")
+	check(sim.set_task("nap") != "" and sim.set_task("watch") != "" and mascot.task == "follow", "unknown and difficult jobs are refused")
+	sim.set_quiet(true)
+	check(sim.set_task("tablet") == "" and not mascot.quiet, "a job wakes her up")
+	check(is_equal_approx(sim.net(), before + Mascot.GIGS[0]), "the tablet pays $%.1f/min" % (sim.net() - before))
+	sim.powered = false
+	check(is_equal_approx(sim.earning(), Mascot.GIGS[0]), "the tablet does not need the PC")
+	var money := sim.money
+	var rate := sim.net()
+	for i in 60:
+		sim._tick_money(1.0)
+	check(is_equal_approx(sim.money, money + rate), "a minute on the tablet is paid")
+	sim.upkeep.online = false
+	check(sim.earning() == 0.0, "without internet the tablet pays nothing")
+	sim.upkeep.online = true
+	sim.set_quiet(true)
+	check(sim.earning() == 0.0 and mascot.task == "tablet", "asleep she earns nothing and keeps her job")
+	sim.set_quiet(false)
+	for i in 600:
+		mascot.tick(sim, 1.0, rng)
+	check(sim.upkeep.mess.is_empty() and not sim.door_open, "busy, she plays no pranks")
+
+	sim.set_task("clean")
+	sim.upkeep.dust = 0.5
+	sim.upkeep.mess.assign([0, 1])
+	sim.upkeep.online = false
+	for i in 120:
+		mascot.tick(sim, 1.0, rng)
+	check(is_equal_approx(sim.upkeep.dust, 0.5 - 2.0 * Mascot.SWEEP[0]) and sim.upkeep.mess.is_empty(), "she cleans: dust %.2f" % sim.upkeep.dust)
+	check(not sim.upkeep.online, "cleaning, she leaves the router alone")
+	mascot.stage = 1
+	check(sim.set_task("watch") == "", "an apprentice can watch")
+	sim.upkeep.mess.assign([0])
+	for i in 30:
+		mascot.tick(sim, 1.0, rng)
+	check(sim.upkeep.online and sim.upkeep.mess.size() == 1, "watching, she restarts the router and nothing else")
+	sim.tripped = true
+	for i in 30:
+		mascot.tick(sim, 1.0, rng)
+	check(not sim.tripped, "and she resets the breaker")
+
+	var copy := GameSim.from_dict(JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(copy != null and copy.mascot.task == "watch", "her job is saved")
+	var old := sim.to_dict()
+	old.mascot.erase("task")
+	check(GameSim.from_dict(old).mascot.task == "follow", "older saves have her following")
+	old.mascot.task = "watch"
+	old.mascot.stage = 0
+	check(GameSim.from_dict(old).mascot.task == "follow", "a job she is not ready for is dropped")
+
+
 ## Every text the rules can show has a Spanish version with the same holes.
 func _language() -> void:
 	var texts: Array[String] = []
@@ -634,7 +738,9 @@ func _language() -> void:
 	for spec: Array in PartDB.SPECS:
 		texts.append(spec[1])
 	texts.append_array(Mascot.TITLES)
-	texts.append_array(Mascot.SILLY)
+	texts.append_array(Mascot.THOUGHTS)
+	texts.append_array(Mascot.TASK_NAMES.values())
+	texts.append_array(["Blubi (E): cleaning", "Blubi (E): on watch", "Blubi (E): with you", "What should I do now?", "Go to sleep"])
 	for lines: Array in Mascot.LINES.values():
 		texts.append_array(lines)
 	for role: Dictionary in Crew.ROLES.values():

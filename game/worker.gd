@@ -4,9 +4,11 @@ extends Node3D
 ## What has to be done comes from GameSim.crew.job(); she only shows it.
 
 const SPEED := 1.25
+const CHATTY := ["tablet", "write", "measure"] ## Work she can talk over; anywhere else she would block the player's aim.
 const GREET := 2.6 ## Metres at which she notices the player.
 
 signal talked(role: String)
+signal scolded(role: String)
 
 var role := ""
 var home := Vector3.ZERO
@@ -20,6 +22,12 @@ var _aim := Vector3.ZERO ## What she faces once there.
 var _busy := false
 var _greeted := false
 var _wave := 0.0
+var _shame := 0.0 ## Seconds left of being sorry.
+var _task := ""
+var _point := Vector3.INF ## What her hands work on.
+var _cargo: Node3D
+var _cargo_id := ""
+var _open := true ## Whether she can be spoken to right now.
 
 
 func setup(p_role: String, p_garage: Garage, p_home: Vector3, p_facing: Vector3) -> void:
@@ -31,6 +39,7 @@ func setup(p_role: String, p_garage: Garage, p_home: Vector3, p_facing: Vector3)
 	_figure.setup(role)
 	spot = Hotspot.make(Vector3(0.42, 1.65, 0.42), _describe, _use)
 	spot.position.y = 0.83
+	spot.other = _scold
 	add_child(spot)
 	position = home
 	_goal = home
@@ -42,11 +51,44 @@ func hired() -> bool:
 	return role in _garage.sim.crew.hired
 
 
-## `at`: where to stand. `toward`: what to work on. INF goes back home.
-func send(at: Vector3, toward: Vector3) -> void:
+## `at`: where to stand. `toward`: what to look at. INF goes back home. `task`: what her hands do there, at `point`.
+func send(at: Vector3, toward: Vector3, task: String = "", point: Vector3 = Vector3.INF) -> void:
 	_busy = at != Vector3.INF
 	_goal = at if _busy else home
 	_aim = toward if _busy else facing
+	_task = task
+	_point = point
+
+
+## The part in her hands, or "" for none.
+func carry(id: String) -> void:
+	if id == _cargo_id:
+		return
+	_cargo_id = id
+	if _cargo != null:
+		_cargo.queue_free()
+		_cargo = null
+	if id == "":
+		return
+	_cargo = Node3D.new()
+	add_child(_cargo)
+	var node := Build3D.sharpen(Build3D.part(_cargo, id))
+	var box := Build3D.bounds(_cargo)
+	if box.size.z > box.size.x:
+		node.rotation.y = PI * 0.5
+		box = Build3D.bounds(_cargo)
+	node.position -= box.get_center()
+	_figure.span = box.size.x
+
+
+## Metres between her hands and the tool, while she works.
+func grip_error() -> float:
+	return _figure.held_error
+
+
+## Whether she can be spoken to: at home, or at work that leaves her free to talk.
+func spare() -> bool:
+	return not _busy or (_task in CHATTY and at_work())
 
 
 func at_work() -> bool:
@@ -59,6 +101,10 @@ func cheer(seconds: float = 2.0) -> void:
 
 func _process(delta: float) -> void:
 	speaking -= delta
+	if _open != spare():
+		_open = not _open
+		spot.refresh()
+	_shame -= delta
 	_wave -= delta
 	var way := _flat(_goal - position)
 	var camera := get_viewport().get_camera_3d()
@@ -77,7 +123,8 @@ func _process(delta: float) -> void:
 		_figure.pace = move_toward(_figure.pace, 0.0, delta * 5.0)
 		var look_at_player := not _busy and near.length() < GREET
 		_face(near if look_at_player else _flat(_aim - position), delta)
-	_figure.work = 1.0 if at_work() else 0.0
+	_figure.task = _task if at_work() else "carry" if _cargo != null else ""
+	_figure.focus = _point if at_work() else Vector3.INF
 	_figure.talking = speaking > 0.0
 	if near.length() > GREET + 1.0:
 		_greeted = false
@@ -85,8 +132,10 @@ func _process(delta: float) -> void:
 		_greeted = true
 		_wave = 1.6
 	_figure.wave = 1.0 if _wave > 0.0 and not _busy else 0.0
-	_figure.mood = "sad" if _garage.sim.broke and hired() else "smile" if _wave > 0.0 or speaking > 0.0 else ""
+	_figure.mood = "scolded" if _shame > 0.0 else "sad" if _garage.sim.broke and hired() else "happy" if _wave > 0.0 else "smile" if speaking > 0.0 else ""
 	var target := to_local(eye if near.length() < 3.5 and not at_work() else _aim + Vector3(0, 0.9, 0)) - Vector3(0, 1.47, 0)
+	if _cargo != null:
+		_cargo.position = _figure.cargo_at
 	_figure.look = Vector2(atan2(-target.x, -target.z), atan2(target.y, Vector2(target.x, target.z).length())) if _flat(target).length() > 0.05 else Vector2.ZERO
 
 
@@ -101,11 +150,11 @@ static func _flat(way: Vector3) -> Vector3:
 
 func _describe() -> String:
 	var sim := _garage.sim
-	if sim.held != "" or not visible or _busy:
+	if sim.held != "" or not visible or not spare():
 		return ""
 	var who: Dictionary = Crew.ROLES[role]
 	if hired():
-		return Lang.t("Talk to %s", [who.name])
+		return Lang.t("Talk to %s  ·  right click or R: scold her", [who.name])
 	return Lang.t("Hire %s, %s: $%d now, $%d/min", [who.name, Lang.t(who.title).to_lower(), int(who.fee), int(who.wage)])
 
 
@@ -114,3 +163,12 @@ func _use() -> String:
 		talked.emit(role)
 		return ""
 	return _garage.sim.hire(role)
+
+
+## Nothing changes in the game: her ears go down, her tail goes stiff and she says she is sorry.
+func _scold() -> String:
+	if hired():
+		_shame = 4.5
+		_wave = 0.0
+		scolded.emit(role)
+	return ""

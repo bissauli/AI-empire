@@ -1,51 +1,58 @@
 class_name Mascot
 extends RefCounted
-## Blubi, the tiny whale girl who follows the player around. She is exactly as clever as the best AI the player
-## has trained: first a nuisance, in the end a real assistant. Her advice always comes from the state of the game.
+## Blubi, the tiny whale girl who lives in the garage. She is exactly as clever as the best AI the player has
+## trained: first a clumsy beginner, in the end a real assistant. Her advice always comes from the state of the game.
+## She does one job at a time, and while she has one she is too busy for pranks.
 
 const STAGES: Array[float] = [0.0, 3.0, 8.0, 13.0] ## Best score that takes her to each stage.
-const TITLES: Array[String] = ["Pest", "Apprentice", "Helper", "Genius"]
+const TITLES: Array[String] = ["Beginner", "Apprentice", "Helper", "Genius"]
 const PRANK_WAIT: Array[Array] = [[80.0, 130.0], [210.0, 320.0]] ## Seconds between pranks. She stops at stage 3.
 const HELP_WAIT := 25.0 ## Seconds she takes to fix something herself, from stage 3.
 const LOYALTY: Array[float] = [1.0, 1.0, 0.9, 0.8] ## She answers the users' mail: they leave slower.
-const NONSENSE := 0.34 ## Share of her advice that is pure nonsense at stage 1.
+const DAYDREAM := 0.15 ## Share of her advice at stage 1 that is only a thought of hers.
 const MAX_LITTER := 4
+const TASKS: Array[String] = ["follow", "tablet", "clean", "watch"]
+const TASK_NAMES := {"follow": "Come with me", "tablet": "Work on the tablet", "clean": "Clean the garage", "watch": "Watch the internet and the power"}
+const TASK_STAGE := {"watch": 1} ## The stage a job asks for. The rest are for anyone.
+const GIGS: Array[float] = [2.0, 3.0, 5.0, 8.0] ## Dollars per minute of small jobs on her tablet, by stage.
+const SWEEP: Array[float] = [0.04, 0.05, 0.07, 0.09] ## Dust removed per minute while she cleans. The cleaner does more.
+const PICK_WAIT: Array[float] = [40.0, 30.0, 22.0, 15.0] ## Seconds to pick each thing up while she cleans.
+const WATCH_WAIT: Array[float] = [30.0, 22.0, 15.0, 9.0] ## Seconds to bring the line or the power back while she watches.
 
 const LINES := { ## key -> what she says at stage 1, at stage 2, and from stage 3 with numbers
-	"build": ["Can I chew on that one? ...Fine: %s", "%s", "%s"],
-	"breaker": ["Who turned the lights off? It was not me. Hug the grey box!", "The breaker tripped. Reset it on the wall.", "The breaker tripped at %d W. Use less, then reset it."],
-	"offline": ["The box with the lights is sleeping. I licked it. Nothing.", "The internet is down. Restart the router.", "The line is down and %d users are not paying. Restart the router."],
-	"broke": ["The piggy bank sounds empty. I shook it a lot.", "We are out of money. Rent the PC out for a while.", "No money: the crew stopped and the PC runs at half speed. Renting it out pays $%.1f/min."],
-	"hot": ["It smells like toast! Are we having toast?", "It is too hot in here. Open the garage door or cool the PC.", "%.0f °C: we only run at %d%% speed. Open the door, wipe the dust or use Eco."],
-	"dust": ["The PC is growing fur! Can we keep it?", "The PC is full of dust. Wipe it.", "Dust takes away %d%% of the cooling. Three wipes and it is gone."],
-	"wear": ["Something goes clonk. I like clonk.", "The PC needs a service: turn it off and use the paste.", "Wear costs us %d%% speed. Turn it off and service it."],
-	"mess": ["That was there before I came. I think.", "Sorry about the floor. Pick it up, it makes dust.", "%d things on the floor are making dust."],
-	"first_ai": ["Let's make a baby robot! Do we need an egg?", "Go to the computer and create your AI.", "Create an AI at the computer: the drive has room for %d."],
-	"few_data": ["Write 'fish' a hundred times. Trust me.", "It needs more sentences. Change one or two words each time.", "It has %d different sentences and needs 5 to score. Change one or two words each time."],
-	"no_pattern": ["Every sentence is so special! ...Is that bad?", "Your sentences have nothing in common. Repeat a pattern.", "No sentence helps guess another one. Share words and structure between them."],
-	"train": ["Plug the thing into the thing. The other thing.", "It has things to learn. Start the training.", "It knows %d%% of its data. Start the training."],
-	"training": ["Is it done? Is it done now? And now?", "It is learning. Leave it running.", "%d%% learned. Bold is twice as quick, but Careful keeps the users for longer."],
-	"publish": ["Throw it out of the window! The internet window.", "It is ready. Publish it.", "Publish it: a score of %.1f brings about %d users."],
-	"hire": ["Someone nice is at the door. Do they have snacks?", "%s wants to work here. Talk to her.", "%s: $%d now and $%d/min. %s"],
-	"memory": ["Its head is full. Can we use my head?", "The memory is full. Buy more RAM.", "Memory full: %d of %d sentences. More RAM means more data and a better score."],
-	"eco": ["The meter spins so fast! Wheee!", "Nothing is training. Eco mode is cheaper.", "Nothing is training: Eco would save $%.1f/min and your users will not notice."],
-	"upgrade": ["Buy the biggest one! No, the shiniest!", "You can afford a better graphics card.", "Best buy right now: %s, %.1f TF for $%d. It fits your power supply."],
-	"psu": ["More power! From where? From the wall, silly.", "You need a bigger power supply for a better card.", "A better card needs a bigger power supply: we have %d W and use %d W."],
-	"save": ["If we stop eating we will be rich.", "Keep earning: the next upgrade is close.", "We make $%.1f/min. Saving for the %s: $%d to go."],
-	"more_data": ["Teach it to say blub.", "Users leave with time. Teach it something new.", "%d users left. New sentences on the same topic bring more: they must be yours to count in full."],
+	"build": ["I think this comes next: %s", "%s", "%s"],
+	"breaker": ["The lights went out. The switch is in the grey box on the wall.", "The breaker tripped. You can reset it on the wall.", "The breaker tripped at %d W. Use less, then reset it."],
+	"offline": ["The router light is red. Could you restart it?", "The internet is down. Restart the router and the users come back.", "The line is down and %d users are not paying. Restart the router."],
+	"broke": ["We ran out of money. The PC could work for someone else for a while.", "We are out of money. Rent the PC out until we recover.", "No money: the crew stopped and the PC runs at half speed. Renting it out pays $%.1f/min."],
+	"hot": ["It is getting hot in here. Shall we open the garage door?", "The PC is too hot. Open the garage door or cool it down.", "%.0f °C: we only run at %d%% speed. Open the door, wipe the dust or use Eco."],
+	"dust": ["The PC is covered in dust. The air duster is next to it.", "There is a lot of dust on the PC. Give it a wipe.", "Dust takes away %d%% of the cooling. Three wipes and it is gone."],
+	"wear": ["The PC sounds tired. The thermal paste might help.", "The PC needs a service: turn it off and use the thermal paste.", "Wear costs us %d%% speed. Turn it off and service it."],
+	"mess": ["I left some things on the floor. Sorry! Will you help me?", "There are things on the floor, and they make dust. Let's pick them up.", "%d things on the floor are making dust."],
+	"first_ai": ["Shall we make your first AI? It is done at the computer.", "Go to the computer and create your AI.", "Create an AI at the computer: the drive has room for %d."],
+	"few_data": ["It has very little to read. Write it a few more sentences.", "It needs more sentences. Change one or two words each time.", "It has %d different sentences and needs 5 to score. Change one or two words each time."],
+	"no_pattern": ["All the sentences are different, so it cannot learn from them. Make them look alike.", "Your sentences have nothing in common. Repeat a pattern.", "No sentence helps guess another one. Share words and structure between them."],
+	"train": ["It has new things to learn. Shall we start the training?", "It has things to learn. Start the training.", "It knows %d%% of its data. Start the training."],
+	"training": ["It is studying. I like watching it learn.", "It is learning. Leave it running.", "%d%% learned. Bold is twice as quick, but Careful keeps the users for longer."],
+	"publish": ["I think it is ready for people to try. Shall we publish it?", "It is ready. Publish it.", "Publish it: a score of %.1f brings about %d users."],
+	"hire": ["Someone came to ask for work. Shall we say hello?", "%s wants to work here. Talk to her.", "%s: $%d now and $%d/min. %s"],
+	"memory": ["Nothing else fits in its memory. More RAM would help.", "The memory is full. Buy more RAM.", "Memory full: %d of %d sentences. More RAM means more data and a better score."],
+	"eco": ["The PC is on, but it is not training. Eco mode spends less.", "Nothing is training. Eco mode is cheaper.", "Nothing is training: Eco would save $%.1f/min and your users will not notice."],
+	"upgrade": ["We have enough for a better graphics card. Shall we look at the shop?", "You can afford a better graphics card.", "Best buy right now: %s, %.1f TF for $%d. It fits your power supply."],
+	"psu": ["The better cards need more power than we have. The power supply comes first.", "You need a bigger power supply for a better card.", "A better card needs a bigger power supply: we have %d W and use %d W."],
+	"save": ["We are doing well. A little more and we can buy something new.", "Keep earning: the next upgrade is close.", "We make $%.1f/min. Saving for the %s: $%d to go."],
+	"more_data": ["People get bored if it always says the same. Shall we teach it something new?", "Users leave with time. Teach it something new.", "%d users left. New sentences on the same topic bring more: they must be yours to count in full."],
 }
-const SILLY: Array[String] = [
-	"I pressed a button. I will not say which one.",
-	"If we put it in the fridge, is it a cool computer?",
-	"I counted the fans. There are many. I stopped at two.",
-	"Blub.",
-	"I taught the mouse to swim. It does not click any more.",
-	"The cable looked like spaghetti. It is not spaghetti.",
+const THOUGHTS: Array[String] = [
+	"I like the sound the fans make at night.",
+	"If the AI learns from us, we should be nice to it.",
+	"I am learning the names of the parts. I already know five.",
+	"This garage is much nicer since you turned the PC on.",
+	"One day I want to be able to do this by myself.",
 ]
 
 var stage := 0 ## 0 to 3.
 var quiet := false ## She naps: no talking, no pranks, no help.
-var _age := 0.0
+var task := "follow" ## One of TASKS. It waits for her while she naps.
 var _next_prank := 100.0
 var _help := 0.0
 
@@ -62,10 +69,11 @@ func learn(score: float) -> bool:
 
 
 func tick(sim: GameSim, delta: float, rng: RandomNumberGenerator) -> void:
-	_age += delta
 	if quiet:
 		return
-	if stage < PRANK_WAIT.size():
+	if doing("clean"):
+		sim.upkeep.dust = maxf(0.0, sim.upkeep.dust - SWEEP[stage] / 60.0 * delta)
+	if doing("follow") and stage < PRANK_WAIT.size():
 		_next_prank -= delta
 		if _next_prank <= 0.0:
 			_next_prank = rng.randf_range(PRANK_WAIT[stage][0], PRANK_WAIT[stage][1])
@@ -73,9 +81,31 @@ func tick(sim: GameSim, delta: float, rng: RandomNumberGenerator) -> void:
 		return
 	var job := help_target(sim)
 	_help = _help + delta if job != "" else 0.0
-	if _help >= HELP_WAIT:
+	if _help >= (PICK_WAIT[stage] if task == "clean" else WATCH_WAIT[stage] if task == "watch" else HELP_WAIT):
 		_help = 0.0
 		_fix(sim, job)
+
+
+## Awake and doing `p_task`.
+func doing(p_task: String) -> bool:
+	return task == p_task and not quiet
+
+
+func assign(p_task: String) -> String:
+	if not p_task in TASKS:
+		return Lang.t("Blubi does not know that job.")
+	var needs := int(TASK_STAGE.get(p_task, 0))
+	if stage < needs:
+		return Lang.t("She is not ready for that yet. She needs an AI with a score of %d.", [int(STAGES[needs])])
+	task = p_task
+	quiet = false
+	_help = 0.0
+	return ""
+
+
+## Dollars per minute from her tablet. Its jobs come through the internet, but not from the PC.
+func earning(online: bool) -> float:
+	return GIGS[stage] if doing("tablet") and online else 0.0
 
 
 ## Something annoying that one click undoes. Never touches the AIs, the parts or the money.
@@ -106,15 +136,19 @@ func prank(sim: GameSim, rng: RandomNumberGenerator) -> String:
 	return idea
 
 
-## What she is about to fix herself: "mess:<spot>", "router", "breaker" or "".
+## What she is about to fix herself: "mess:<spot>", "router", "breaker" or "". Her job decides what she looks after;
+## following the player, she does a bit of everything once she is clever enough.
 func help_target(sim: GameSim) -> String:
-	if quiet or stage < 2:
+	if quiet or task == "tablet":
 		return ""
-	if stage >= 3 and not sim.upkeep.online:
-		return "router"
-	if stage >= 3 and sim.tripped and sim.circuit_load() <= sim.circuit_limit():
-		return "breaker"
-	return "mess:%d" % sim.upkeep.mess[0] if not sim.upkeep.mess.is_empty() else ""
+	if task == "watch" or (task == "follow" and stage >= 3):
+		if not sim.upkeep.online:
+			return "router"
+		if sim.tripped and sim.circuit_load() <= sim.circuit_limit():
+			return "breaker"
+	if task == "clean" or (task == "follow" and stage >= 2):
+		return "mess:%d" % sim.upkeep.mess[0] if not sim.upkeep.mess.is_empty() else ""
+	return ""
 
 
 func _fix(sim: GameSim, job: String) -> void:
@@ -127,10 +161,10 @@ func _fix(sim: GameSim, job: String) -> void:
 
 
 ## What to do next, in her words: {"key", "text", "target"}. Targets are those of GameSim.guide().
-## `roll` from 0 to 1 decides whether she talks nonsense while she is still a pest.
+## `roll` from 0 to 1 decides whether she thinks aloud instead, while she is a beginner.
 func advice(sim: GameSim, roll: float = 1.0) -> Dictionary:
-	if stage == 0 and roll < NONSENSE and not sim.models.is_empty():
-		return {"key": "silly", "text": Lang.t(SILLY[int(roll / NONSENSE * SILLY.size()) % SILLY.size()]), "target": ""}
+	if stage == 0 and roll < DAYDREAM and not sim.models.is_empty():
+		return {"key": "thought", "text": Lang.t(THOUGHTS[int(roll / DAYDREAM * THOUGHTS.size()) % THOUGHTS.size()]), "target": ""}
 	var idea := _diagnose(sim)
 	var line: String = Lang.t(LINES[idea[0]][mini(stage, 2)])
 	var holes := line.count("%") - 2 * line.count("%%")
@@ -215,9 +249,13 @@ static func best_card(sim: GameSim) -> Dictionary:
 
 
 func to_dict() -> Dictionary:
-	return {"stage": stage, "quiet": quiet}
+	return {"stage": stage, "quiet": quiet, "task": task}
 
 
 func load_dict(data: Dictionary) -> void:
 	stage = clampi(int(data.get("stage", 0)), 0, STAGES.size() - 1)
 	quiet = bool(data.get("quiet", false))
+	# Saves from before she had jobs: she follows the player.
+	task = str(data.get("task", "follow"))
+	if not task in TASKS or stage < int(TASK_STAGE.get(task, 0)):
+		task = "follow"

@@ -22,11 +22,25 @@ const DISPLAY := {
 }
 const OUTLET := Vector3(-0.6, 1.05, -3.0)
 const TOOLS_AT := Vector3(0.66, BENCH_TOP, -2.08) ## Duster and thermal paste, to the right of the PC.
-const ROUTER_AT := Vector3(3.08, BENCH_TOP, 0.18)
+const ROUTER_AT := Vector3(2.90, BENCH_TOP, 0.08)
+const LEVER_AT := Vector3(1.90, 1.32, -2.80) ## The grip of the main switch.
+const BLUBI_BED := Vector3(2.81, BENCH_TOP, -1.38) ## At the end of the desk.
 const MESS_AT: Array[Vector3] = [Vector3(-1.5, 0, 0.3), Vector3(-0.6, 0, 1.1), Vector3(0.9, 0, 0.7), Vector3(1.4, 0, 1.6), Vector3(-0.7, 0, 2.3), Vector3(0.6, 0, -0.7)]
 const MESS := ["sock", "can", "paper", "peel", "cup", "fish"] ## What lies on each spot.
+const MODELS := "res://assets/models/garage/"
+## Surface of the garage's models -> [texture, roughness, metallic, relief]. Their colours are in the vertices.
+const SURFACES := {
+	"concrete": ["concrete", 0.72, 0.0, 0.6], "plaster": ["plaster", 0.9, 0.0, 0.5], "wood": ["wood", 0.62, 0.0, 0.6], "metal": ["metal", 0.45, 0.15, 0.3],
+	"fabric": ["fabric", 0.95, 0.0, 0.8], "pegs": ["pegs", 0.8, 0.0, 0.7], "plain": ["", 0.6, 0.0, 0.0], "art": ["art", 0.75, 0.0, 0.0], "rug": ["art", 0.98, 0.0, 0.0],
+	"town": ["", 1.0, 0.0, 0.0], "sky": ["", 1.0, 0.0, 0.0], "glow": ["", 1.0, 0.0, 0.0],
+}
+const DOOR_PARTS := 5
+const DOOR_PART := 0.48 ## Height of each section of the door.
+const DOOR_BEND := 0.30
+const FAN_AT := [[Vector3(1.45, 0.0, -1.75), 145.0], [Vector3(-1.38, 0.0, -2.70), 100.0]]
 const FLUFF := 260 ## Specks of dust when everything is covered.
 
+static var _surfaces := {} ## name -> StandardMaterial3D
 var sim: GameSim
 var bench: BenchView
 var rack: RackView
@@ -52,7 +66,10 @@ var _shelf_key := ""
 var _outlet: Node3D
 var _fans := Node3D.new()
 var _fan_rotors: Array[Node3D] = []
-var _door: MeshInstance3D
+var _door: Array[Node3D] = [] ## Its sections, from the floor up.
+var _door_open := 0.0
+var _lever: Node3D
+var _lever_turn := 0.0
 var _breaker_light: MeshInstance3D
 var _cooling: Node3D
 
@@ -89,6 +106,9 @@ func _process(delta: float) -> void:
 			_aim_marker()
 	# These change by themselves, without a player's action to refresh them.
 	_fluff.multimesh.visible_instance_count = int(sim.upkeep.dust * FLUFF)
+	_move_door(move_toward(_door_open, _door_goal(), delta * 0.9))
+	_lever_turn = move_toward(_lever_turn, 1.0 if sim.tripped else 0.0, delta * 5.0)
+	_lever.rotation.x = _lever_turn * 1.75
 	_router_light.visible = sim.upkeep.online or Time.get_ticks_msec() % 600 < 300
 
 
@@ -97,8 +117,8 @@ func refresh() -> void:
 	bench.refresh(bench.transform.affine_inverse() * socket)
 	_refresh_shelf()
 	while _fans.get_child_count() < sim.box_fans:
-		var side := 1.0 if _fans.get_child_count() == 0 else -1.0
-		Build3D.model(_fans, "res://assets/models/prop_box_fan.glb", Vector3(1.45 * side, 0.0, -1.75), -35.0 * side + 180.0)
+		var place: Array = FAN_AT[_fans.get_child_count()]
+		Build3D.model(_fans, "res://assets/models/prop_box_fan.glb", place[0], place[1])
 		_fan_rotors = Build3D.rotors(_fans)
 	if rack != null:
 		rack.refresh()
@@ -120,8 +140,28 @@ func refresh() -> void:
 	_aim_marker()
 
 
+func _door_goal() -> float:
+	return 1.0 if sim.door_open or delivery.door_needed() else 0.0
+
+
+## The door runs by itself; the first time it is simply where it belongs.
 func update_door() -> void:
-	_door.position.y = 3.55 if sim.door_open or delivery.door_needed() else 1.2
+	if not is_inside_tree() or Engine.get_process_frames() < 5:
+		_move_door(_door_goal())
+
+
+## Each section follows the rails: up the wall, round the bend and back under the ceiling. `open`: 0 to 1.
+func _move_door(open: float) -> void:
+	if open == _door_open and _door[0].position != Vector3.ZERO:
+		return
+	_door_open = open
+	for i in DOOR_PARTS:
+		var along := (i + 0.5) * DOOR_PART + smoothstep(0.0, 1.0, open) * (DOOR_PARTS * DOOR_PART + 0.12)
+		var bend := DOOR_BEND * PI * 0.5
+		var turn := clampf((along - 2.42) / bend, 0.0, 1.0) * PI * 0.5
+		var past := maxf(0.0, along - 2.42 - bend)
+		_door[i].position = Vector3(0, minf(along, 2.42) + DOOR_BEND * sin(turn), 2.97 - DOOR_BEND * (1.0 - cos(turn)) - past)
+		_door[i].rotation.x = -turn
 
 
 ## The marker shows what Blubi pointed at for a while, and otherwise the next step.
@@ -164,26 +204,65 @@ func guide_spot(target: String) -> Hotspot:
 	return null
 
 
+## One of the garage's own models, dressed with its painted surfaces.
+func _garage_model(name: String, at: Vector3 = Vector3.ZERO) -> Node3D:
+	var node := Build3D.model(self, MODELS + name + ".glb", at)
+	for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		for i in mesh.mesh.get_surface_count():
+			mesh.set_surface_override_material(i, _surface(mesh.mesh.surface_get_material(i).resource_name))
+	return node
+
+
+static func _surface(name: String) -> StandardMaterial3D:
+	if _surfaces.has(name):
+		return _surfaces[name]
+	var spec: Array = SURFACES[name]
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = spec[1]
+	mat.metallic = spec[2]
+	if spec[0] != "":
+		mat.albedo_texture = load(MODELS + spec[0] + ".webp")
+	if spec[3] > 0.0:
+		mat.normal_enabled = true
+		mat.normal_scale = spec[3]
+		mat.normal_texture = load(MODELS + spec[0] + "_n.webp")
+	if name in ["town", "sky", "glow"]:
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if name in ["town", "sky"]:
+		mat.albedo_color = Color(1.3, 1.3, 1.3) # Brighter than the room, as a day is.
+	if name == "sky":
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_surfaces[name] = mat
+	return mat
+
+
 func _build_room() -> void:
-	var wall := Color("a59f94")
-	Build3D.box(self, Vector3(7.2, 0.2, 6.2), Vector3(0, -0.1, 0), Color("6a625a"), true)
-	Build3D.box(self, Vector3(7.2, 0.2, 6.2), Vector3(0, 3.1, 0), Color("2b2e31"))
-	Build3D.box(self, Vector3(7.2, 3.0, 0.2), Vector3(0, 1.5, -3.1), wall, true)
-	# The front wall leaves the door's opening free; the player still cannot walk out.
-	for side: float in [-1.0, 1.0]:
-		Build3D.box(self, Vector3(2.2, 3.0, 0.2), Vector3(2.5 * side, 1.5, 3.1), wall, true)
-	Build3D.box(self, Vector3(2.8, 0.6, 0.2), Vector3(0, 2.7, 3.1), wall, true)
-	_solid(Vector3(2.8, 2.4, 0.2), Vector3(0, 1.2, 3.1))
-	_build_street()
-	Build3D.box(self, Vector3(0.2, 3.0, 6.2), Vector3(-3.6, 1.5, 0), wall, true)
-	Build3D.box(self, Vector3(0.2, 3.0, 6.2), Vector3(3.6, 1.5, 0), wall, true)
-	Build3D.model(self, "res://assets/props/lab/prop_lab_ceiling_light.glb", Vector3(0, 2.9, -1.4))
-	Build3D.model(self, "res://assets/props/lab/prop_lab_whiteboard.glb", Vector3(-1.9, 0.95, -2.96))
-	var plan := Build3D.label(self, "1  Build the computer\n2  Plug it in and turn it on\n3  Teach it at the desk", Vector3(-2.52, 1.5, -2.92), 0.085)
+	(_garage_model("room").find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	for mesh: MeshInstance3D in _garage_model("town").find_children("*", "MeshInstance3D", true, false):
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in DOOR_PARTS:
+		_door.append(_garage_model("door"))
+	_lever = _garage_model("lever", LEVER_AT - Vector3(0, 0.10, 0.07))
+	_solid(Vector3(7.2, 0.2, 6.2), Vector3(0, -0.1, 0))
+	_solid(Vector3(7.2, 3.0, 0.2), Vector3(0, 1.5, -3.1))
+	_solid(Vector3(7.2, 3.0, 0.2), Vector3(0, 1.5, 3.1))
+	_solid(Vector3(0.2, 3.0, 6.2), Vector3(-3.6, 1.5, 0))
+	_solid(Vector3(0.2, 3.0, 6.2), Vector3(3.6, 1.5, 0))
+	# What stands on the floor and has no station of its own.
+	_solid(Vector3(0.52, 0.85, 0.64), Vector3(3.16, 0.42, -2.36))
+	_solid(Vector3(0.42, 1.8, 0.82), Vector3(3.29, 0.9, 0.99))
+	_solid(Vector3(1.42, 0.92, 0.40), Vector3(2.74, 0.46, 2.79))
+	_solid(Vector3(0.30, 0.8, 0.30), Vector3(-3.24, 0.4, 0.78))
+	var daylight := OmniLight3D.new()
+	daylight.position = Vector3(0.0, 2.8, 4.3)
+	daylight.omni_range = 5.0
+	daylight.light_energy = 1.1
+	daylight.light_color = Color("fff6e8")
+	add_child(daylight)
+	var plan := Build3D.label(self, "1  Build the computer\n2  Plug it in and turn it on\n3  Teach it at the desk", Vector3(-2.46, 1.52, -2.965), 0.075)
 	plan.modulate = Color("23415e")
 	plan.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-
-	_door = Build3D.box(self, Vector3(2.8, 2.4, 0.06), Vector3(0, 1.2, 2.96), Color("8e969c"))
 
 	var lamp := OmniLight3D.new()
 	lamp.position = Vector3(0, 2.6, -1.4)
@@ -194,7 +273,7 @@ func _build_room() -> void:
 	var back_lamp := OmniLight3D.new()
 	back_lamp.position = Vector3(-0.4, 2.5, 0.6)
 	back_lamp.omni_range = 5.0
-	back_lamp.light_energy = 0.8
+	back_lamp.light_energy = 1.0
 	back_lamp.light_color = Color("e8f0ff")
 	add_child(back_lamp)
 
@@ -207,6 +286,7 @@ func _build_room() -> void:
 	spot.light_energy = 1.5
 	spot.light_color = Color("fff4e2")
 	spot.shadow_enabled = true
+	spot.light_cull_mask &= ~Blubi.LAYER # A lamp with shadows is added on top of the rest and burns her colours.
 	spot.shadow_bias = 0.04
 	spot.shadow_normal_bias = 2.0
 	spot.shadow_blur = 1.5
@@ -221,8 +301,8 @@ func _build_room() -> void:
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = Color("101214")
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("aab4c0")
-	environment.ambient_light_energy = 0.75
+	environment.ambient_light_color = Color("bfc0c4")
+	environment.ambient_light_energy = 0.9
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
 	# Metallic props are black without something to reflect; the sky is never visible.
 	var sky_material := PanoramaSkyMaterial.new()
@@ -239,9 +319,7 @@ func _build_room() -> void:
 
 
 func _build_bench() -> void:
-	_table(Vector3(0, 0, -2.4), Vector2(2.0, 0.9))
-	# A light work mat, almost flush with the bench, so dark parts and cables stand out.
-	Build3D.box(self, Vector3(1.88, 0.01, 0.82), Vector3(0, BENCH_TOP - 0.0045, -2.38), Color("344d59"))
+	_solid(Vector3(2.0, BENCH_TOP, 0.9), Vector3(0, BENCH_TOP * 0.5, -2.4))
 	bench = BenchView.new()
 	bench.position = Vector3(0.05, BENCH_TOP, -2.14)
 	add_child(bench)
@@ -259,15 +337,13 @@ func _build_bench() -> void:
 ## Heat and power management.
 func _build_extras() -> void:
 	Build3D.label(self, "GARAGE DOOR", Vector3(1.75, 1.55, 2.98), 0.07).rotation_degrees.y = 180.0
-	Build3D.box(self, Vector3(0.16, 0.2, 0.06), Vector3(1.75, 1.3, 2.97), Color("e0a526"))
 	door_spot = Hotspot.make(Vector3(0.3, 0.35, 0.15),
 		func() -> String: return Lang.t("Close the garage door") if sim.door_open else Lang.t("Open the garage door (cools the room, lets dust in)"),
 		func() -> String: return sim.toggle_door())
 	door_spot.position = Vector3(1.75, 1.3, 2.92)
 	add_child(door_spot)
-	Build3D.model(self, "res://assets/props/lab/prop_lab_power_panel.glb", Vector3(1.75, 0.95, -2.9))
-	Build3D.label(self, "BREAKER", Vector3(1.75, 1.75, -2.85), 0.06)
-	_breaker_light = Build3D.box(self, Vector3(0.05, 0.05, 0.02), Vector3(1.75, 1.67, -2.82), Color("2ecc71"))
+	Build3D.label(self, "BREAKER", Vector3(1.75, 1.70, -2.9), 0.06)
+	_breaker_light = Build3D.box(self, Vector3(0.04, 0.04, 0.02), Vector3(1.90, 1.50, -2.87), Color("2ecc71"))
 	breaker_spot = Hotspot.make(Vector3(0.45, 0.7, 0.2),
 		func() -> String: return Lang.t("Reset the breaker") if sim.tripped else Lang.t("Check the breaker"),
 		func() -> String: return sim.reset_breaker())
@@ -339,10 +415,10 @@ func _tool_spot(model: Node3D, size: Vector3, describe: Callable, use: Callable)
 
 func _build_shelf() -> void:
 	for level in SHELF_LEVELS:
-		Build3D.box(self, Vector3(0.45, 0.03, SHELF_LENGTH), Vector3(SHELF_X, level - 0.015, SHELF_Z), Color("8a6a45"), true)
+		_solid(Vector3(0.45, 0.03, SHELF_LENGTH), Vector3(SHELF_X, level - 0.015, SHELF_Z))
 	for side: float in [-1.0, 1.0]:
-		Build3D.box(self, Vector3(0.45, 1.95, 0.04), Vector3(SHELF_X, 0.975, SHELF_Z + side * (SHELF_LENGTH * 0.5 + 0.02)), Color("3a3f44"), true)
-	Build3D.label(self, "PARTS SHELF", Vector3(SHELF_X, 2.1, SHELF_Z), 0.1).rotation_degrees.y = 90.0
+		_solid(Vector3(0.45, 1.95, 0.04), Vector3(SHELF_X, 0.975, SHELF_Z + side * (SHELF_LENGTH * 0.5 + 0.02)))
+	Build3D.label(self, "PARTS SHELF", Vector3(-3.47, 2.45, SHELF_Z), 0.1).rotation_degrees.y = 90.0
 
 
 ## With a part in hand the whole shelf front is one big target.
@@ -355,7 +431,7 @@ func _build_return_spot() -> void:
 
 
 func _build_desk() -> void:
-	_table(Vector3(3.0, 0, -0.6), Vector2(0.9, 2.0))
+	_solid(Vector3(0.9, BENCH_TOP, 2.0), Vector3(3.0, BENCH_TOP * 0.5, -0.6))
 	var station := Build3D.model(self, "res://assets/props/lab/prop_lab_monitor_station.glb", Vector3(3.05, BENCH_TOP, -0.6), -90.0)
 	# Lit screens, so the computer is the obvious thing to use across the room.
 	for side: float in [-1.0, 1.0]:
@@ -365,8 +441,8 @@ func _build_desk() -> void:
 		station.add_child(screen)
 		Build3D.box(screen, Vector3(0.45, 0.2, 0.002), Vector3.ZERO, Color.BLACK).material_override = Build3D.material(Color("12527a") if side < 0.0 else Color("0f3d5c"), true)
 		Build3D.label(screen, "AI LAB" if side < 0.0 else "Click to train", Vector3(0, 0, 0.003), 0.055 if side < 0.0 else 0.042).modulate = Color("eaf7ff")
-	Build3D.model(self, "res://assets/props/lab/prop_lab_chair.glb", Vector3(2.35, 0, 0.25), 70.0)
-	Build3D.label(self, "COMPUTER", Vector3(3.0, 1.45, -0.6), 0.08).rotation_degrees.y = -90.0
+	Build3D.model(self, "res://assets/models/blubi_bed.glb", BLUBI_BED, 90.0)
+	Build3D.label(self, "COMPUTER", Vector3(3.47, 1.42, -0.6), 0.08).rotation_degrees.y = -90.0
 	terminal_spot = Hotspot.make(Vector3(0.6, 0.5, 1.0),
 		func() -> String: return "" if sim.held != "" else Lang.t("Use the computer"),
 		func() -> String:
@@ -374,31 +450,6 @@ func _build_desk() -> void:
 			return "")
 	terminal_spot.position = Vector3(2.95, BENCH_TOP + 0.25, -0.6)
 	add_child(terminal_spot)
-
-
-## What shows through the open door: the drive, a hedge and the sky.
-func _build_street() -> void:
-	Build3D.box(self, Vector3(30, 0.2, 7.0), Vector3(0, -0.1, 6.7), Color("77787a"))
-	Build3D.box(self, Vector3(30, 0.9, 0.3), Vector3(0, 0.45, 8.3), Color("4f6b43"))
-	var sky := Build3D.box(self, Vector3(30, 9, 0.1), Vector3(0, 4.0, 10.2), Color.WHITE)
-	sky.material_override = Build3D.material(Color("a9d0ea"), true)
-	var daylight := OmniLight3D.new()
-	daylight.position = Vector3(0.0, 2.8, 4.3)
-	daylight.omni_range = 5.0
-	daylight.light_energy = 1.1
-	daylight.light_color = Color("fff6e8")
-	add_child(daylight)
-
-
-## A wooden top on a steel frame.
-func _table(at: Vector3, size: Vector2) -> void:
-	Build3D.box(self, Vector3(size.x, 0.045, size.y), at + Vector3(0, BENCH_TOP - 0.0225, 0), Color("8f7350"))
-	var steel := Color("2f353b")
-	for x: float in [-1.0, 1.0]:
-		for z: float in [-1.0, 1.0]:
-			Build3D.box(self, Vector3(0.05, BENCH_TOP - 0.045, 0.05), at + Vector3(x * (size.x * 0.5 - 0.06), (BENCH_TOP - 0.045) * 0.5, z * (size.y * 0.5 - 0.06)), steel)
-	Build3D.box(self, Vector3(size.x - 0.14, 0.03, size.y - 0.14), at + Vector3(0, 0.18, 0), steel)
-	_solid(Vector3(size.x, BENCH_TOP, size.y), at + Vector3(0, BENCH_TOP * 0.5, 0))
 
 
 func _solid(size: Vector3, at: Vector3) -> void:

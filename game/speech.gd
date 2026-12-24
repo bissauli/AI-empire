@@ -1,11 +1,13 @@
 class_name Speech
 extends CanvasLayer
 ## What Blubi and the crew say: a name, a line that types itself and a blip per few letters.
-## The voices are the interface recordings at another pitch.
+## The voices are the interface recordings at another pitch; Blubi's is softer and marks only some words.
 
 const TYPING := 42.0 ## Letters per second.
-const VOICES := { ## who -> [colour, pitch]
-	"Blubi": ["5fd8c6", 1.75], "Akane": ["ff7a6b", 1.0], "Hikari": ["ffc24a", 1.15], "Sora": ["8fd6f5", 1.3], "Yuki": ["c9b8ff", 0.9], "Rin": ["2fe0d0", 1.08],
+const LETTERS := 4 ## Between blips.
+const VOICES := { ## who -> [colour, pitch, and for a softer voice, letters between blips and decibels]
+	"Blubi": ["5fd8c6", 1.2, 13, -26.0], "Akane": ["ff7a6b", 1.0], "Hikari": ["ffc24a", 1.15], "Sora": ["8fd6f5", 1.3], "Yuki": ["c9b8ff", 0.9], "Rin": ["2fe0d0", 1.08],
+	"Ameko": ["7fb8ff", 0.95], "Shapell": ["8ff0dc", 1.22], "Shiki": ["b49cf0", 1.03],
 }
 
 var line := "" ## What is on screen, for tests.
@@ -15,6 +17,8 @@ var _text := Label.new()
 var _shown := 0.0
 var _left := 0.0
 var _pitch := 1.0
+var _every := LETTERS
+var _loud := Sfx.VOICE_DB
 var _blips := 0
 var _strip := false
 var _who := ""
@@ -47,6 +51,8 @@ func _ready() -> void:
 func say(who: String, title: String, text: String) -> void:
 	var color := Color(VOICES[who][0])
 	_pitch = VOICES[who][1]
+	_every = VOICES[who][2] if VOICES[who].size() > 2 else LETTERS
+	_loud = VOICES[who][3] if VOICES[who].size() > 3 else Sfx.VOICE_DB
 	line = text
 	_who = who
 	_name.text = who if title == "" else "%s  ·  %s" % [who, title]
@@ -102,7 +108,7 @@ func _process(delta: float) -> void:
 	_box.modulate.a = clampf(_left * 3.0, 0.0, 1.0)
 	_shown += delta * TYPING
 	_text.visible_characters = int(_shown)
-	if speaking() and int(_shown / 4.0) > _blips:
-		_blips = int(_shown / 4.0)
+	if speaking() and int(_shown / _every) > _blips:
+		_blips = int(_shown / _every)
 		if _text.text.substr(int(_shown), 1) != " ":
-			Sfx.voice(_pitch)
+			Sfx.voice(_pitch, _loud)

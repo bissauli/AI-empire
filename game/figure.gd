@@ -1,92 +1,146 @@
 class_name Figure
 extends Node3D
-## One of the crew: the shared body with her own hair, clothes and tools, moved by code. She faces -Z.
-## The courier is a model of her own with the same bone and face shape names.
+## One of the crew, moved by code: she walks, looks, talks and works with real tools in her hands. She faces -Z.
+## Every girl has her own model with the same bone, material and face shape names.
 ## Turns are given in the model's axes: X her right, Y up, -Z ahead, from a pose with the arms out.
+## A tool is placed first and the hands are brought to it, so what she holds is always inside them.
 
-const MODEL := "res://assets/characters/crew/crew.glb"
-const TEXTURES := "res://assets/characters/crew/%s_%s.webp"
-const COURIER := "res://assets/characters/hiyori/"
-const SHIRTS := {"engineer": "4a2f2c", "electrician": "2f4668", "cleaner": "f7fbfa", "curator": "2f3a5c", "network": "1d2030"}
-const PANTS := {"engineer": "4a5058", "electrician": "2f4668", "cleaner": "56707a", "curator": "34384a", "network": "272a3d"}
-const HEIGHT := {"engineer": 1.0, "electrician": 1.03, "cleaner": 0.97, "curator": 1.02, "network": 0.95, "courier": 1.0}
-const HOLDING := {"cleaner": "R", "curator": "L"} ## The hand that carries something.
-## Bones that swing by themselves: first of the chain -> last.
-const SPRINGS := {
-	"back.001": "back.003", "back_.L.001": "back_.L.003", "back_.R.001": "back_.R.003",
-	"front_.L.001": "front_.L.003", "front_.R.001": "front_.R.003", "hair_front.001": "hair_front.003", "ahoge.001": "ahoge.004",
-	"dog_ear.L.001": "dog_ear.L.002", "dog_ear.R.001": "dog_ear.R.002",
-}
-const COURIER_SPRINGS := {
-	"HairSide_L.001": "HairSide_L.006", "HairSide_R.001": "HairSide_R.006", "HairBackA.001": "HairBackA.005",
-	"HairBack_L.001": "HairBack_L.003", "HairBack_R.001": "HairBack_R.003",
-}
+const PATH := "res://assets/characters/%s/"
+const HEIGHT := {"engineer": 1.0, "electrician": 1.03, "cleaner": 0.97, "curator": 1.02, "network": 0.95, "courier": 0.99, "support": 0.98, "cooler": 1.01, "assembler": 1.0}
 const ARM_DOWN := 1.28
+const SWITCH := 0.35 ## Seconds from one thing in the hands to the next.
+const STRIDE := {"cleaner": 0.72, "curator": 0.72, "cooler": 0.72, "support": 0.72} ## Shorter steps under a skirt.
+## What her hands do when nothing calls: "broom" and "clipboard" stay with her while she walks.
+const IDLE := {"engineer": "hips", "electrician": "hip", "cleaner": "broom", "curator": "clipboard", "network": "rest", "courier": "rest", "support": "front", "cooler": "front", "assembler": "hip"}
+const KEPT := ["broom", "clipboard", "carry"]
+## Tools seen in each task.
+const TOOLS := {
+	"broom": ["broom"], "sweep": ["broom"], "dust": ["duster"], "service": ["screwdriver"], "breaker": ["tester"], "plug": ["plug"],
+	"clipboard": ["clipboard", "pen"], "write": ["clipboard", "pen"], "tablet": ["tablet"], "measure": ["thermometer", "tablet"],
+}
+## Expression -> how much of each shape of the face.
+const MOODS := {
+	"": {"smile": 0.35}, "smile": {"smile": 1.0, "smile_eye": 0.12}, "happy": {"smile_eye": 1.0, "grin": 0.6, "blush": 0.5, "brow_up": 0.3},
+	"grin": {"grin": 1.0, "narrow": 0.2}, "cat": {"cat": 1.0, "smile_eye": 0.25}, "wink": {"wink": 1.0, "smile": 0.9, "blush": 0.3},
+	"focus": {"narrow": 0.35, "angry": 0.18, "pout": 0.25}, "calm": {"smile": 0.6, "narrow": 0.25}, "shy": {"blush": 1.0, "smile": 0.5, "sad": 0.25},
+	"pout": {"pout": 1.0, "brow_up": 0.2, "blush": 0.4}, "wow": {"wide": 0.7, "oh": 0.6, "brow_up": 0.6}, "sad": {"sad": 1.0, "frown": 0.6},
+	"scolded": {"sad": 0.9, "frown": 0.5, "brow_up": 0.6, "blush": 0.7}, "angry": {"angry": 0.8, "frown": 0.6}, "oh": {"oh": 0.8, "brow_up": 0.4},
+}
+## What ears and tail say: [ears out, ears back, how far the tail swings, how fast, how low it hangs].
+const FEELINGS := {
+	"": [0.0, 0.0, 0.10, 1.0, 0.0], "smile": [0.05, -0.05, 0.24, 2.4, -0.1], "happy": [0.16, -0.12, 0.34, 3.4, -0.2], "grin": [-0.06, -0.10, 0.26, 2.6, -0.1],
+	"cat": [-0.08, -0.12, 0.18, 1.3, -0.2], "wink": [0.05, -0.08, 0.26, 2.6, -0.1], "focus": [-0.10, -0.16, 0.05, 0.8, 0.0], "calm": [0.04, 0.0, 0.10, 0.8, 0.0],
+	"shy": [0.42, 0.25, 0.10, 1.8, 0.35], "pout": [0.28, 0.30, 0.13, 1.6, 0.1], "wow": [-0.14, -0.22, 0.02, 1.0, -0.35], "oh": [-0.10, -0.18, 0.08, 1.4, -0.1],
+	"sad": [0.60, 0.25, 0.03, 0.6, 0.75], "scolded": [0.92, 0.50, 0.022, 9.0, 0.95], "angry": [0.35, 0.65, 0.12, 2.2, -0.2],
+}
+const EAR_SHARE := {"engineer": -0.45, "cooler": 0.55} ## Hers hang already, so they press inwards; the wide ones only dip.
+## Faces each one pulls by herself: at rest and at work.
+const HABITS := {
+	"engineer": [["grin", "smile", "wink"], ["focus", "grin", "focus"]], "electrician": [["smile", "cat", "grin"], ["focus", "wow", "focus"]],
+	"cleaner": [["happy", "smile", "shy"], ["smile", "happy", "pout"]], "curator": [["calm", "pout", "calm"], ["focus", "calm", "focus"]],
+	"network": [["cat", "calm", "grin"], ["focus", "cat", "pout"]], "courier": [["smile", "happy", "wink"], ["smile"]],
+	"support": [["smile", "shy", "happy"], ["smile", "happy", "oh"]], "cooler": [["calm", "smile", "cat"], ["focus", "calm"]],
+	"assembler": [["calm", "pout", "shy"], ["focus", "calm", "smile"]],
+}
+const DOGS := ["engineer", "electrician", "courier"] ## They wag; the others sway.
 
 var role := ""
 var look := Vector2.ZERO ## Yaw and pitch of the gaze, from her own front.
 var pace := 0.0 ## Walking speed, metres per second.
-var work := 0.0 ## 0 to 1: hands busy ahead of her.
+var task := "" ## What her hands do; "" is her own way of waiting.
+var focus := Vector3.INF ## The point she works on, in the world. INF is a spot in front of her.
+var span := 0.42 ## Width of what she carries.
+var cargo_at := Vector3(0, 1.04, -0.34) ## Where the middle of what she carries is, for whoever draws it.
 var wave := 0.0 ## 0 to 1: right arm up.
-var carry := 0.0 ## 0 to 1: both hands holding something in front.
 var talking := false
-var mood := "" ## A shape held on the face: "smile", "sad", "angry", "oh" or "".
+var mood := "" ## One of MOODS, or "" to follow her habits.
+var held_error := 0.0 ## Metres between the hands and what they should hold. For tests.
 
 var _skeleton: Skeleton3D
 var _face: MeshInstance3D
-var _rest := {} ## bone -> [index, local rest rotation, model-space rest rotation]
+var _springs: SpringBoneSimulator3D
+var _rest := {} ## bone -> [index, local rest rotation, model-space rest rotation, model-space rest position]
+var _skirts: Array[Array] = [] ## [bone, side, 1.0 in front or -1.0 behind]
+var _ears := {}
+var _tools := {} ## name -> Node3D
+var _cable: MeshInstance3D
 var _time := randf() * 10.0
 var _stride := 0.0
 var _blink := 2.0
+var _twitch := 3.0
+var _habit := 0
+var _habit_left := 4.0
 var _eased := {}
+var _doing := "?" ## The task on show.
+var _since := 1.0 ## Seconds in it.
+var _before := {} ## Turns of the arm bones when it began.
+var _hands := {} ## side -> [wrist position, rotation, curl, index finger curl]
 
 
 func setup(p_role: String) -> void:
 	role = p_role
-	var model := (load(COURIER + "hiyori.glb" if role == "courier" else MODEL) as PackedScene).instantiate() as Node3D
+	var model := (load(PATH % role + "model.glb") as PackedScene).instantiate() as Node3D
 	add_child(model)
 	model.scale = Vector3.ONE * float(HEIGHT[role])
 	_skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
 	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		var owner_role := mesh.name.get_slice("_", 1) if role != "courier" and "_" in mesh.name else role
-		if owner_role != role:
-			mesh.free()
-			continue
 		for i in mesh.mesh.get_surface_count():
 			mesh.set_surface_override_material(i, _material(mesh.mesh.surface_get_material(i)))
 		if mesh.name == "Face":
 			_face = mesh
 	for i in _skeleton.get_bone_count():
-		_rest[_skeleton.get_bone_name(i)] = [i, _skeleton.get_bone_rest(i).basis.get_rotation_quaternion(), _skeleton.get_bone_global_rest(i).basis.get_rotation_quaternion()]
-	var springs := SpringBoneSimulator3D.new()
-	_skeleton.add_child(springs)
-	var chains: Dictionary = COURIER_SPRINGS if role == "courier" else SPRINGS
-	springs.setting_count = chains.size()
-	for i in chains.size():
-		springs.set_root_bone_name(i, chains.keys()[i])
-		springs.set_end_bone_name(i, chains.values()[i])
-		springs.set_extend_end_bone(i, true)
-		springs.set_end_bone_length(i, 0.05)
-		springs.set_stiffness(i, 1.6)
-		springs.set_drag(i, 0.45)
-		springs.set_gravity(i, 0.25)
+		var whole := _skeleton.get_bone_global_rest(i)
+		_rest[_skeleton.get_bone_name(i)] = [i, _skeleton.get_bone_rest(i).basis.get_rotation_quaternion(), whole.basis.get_rotation_quaternion(), whole.origin]
+	for bone: String in _rest:
+		if bone.begins_with("SkirtFront") or (bone.begins_with("Skirt_") and ".001" in bone):
+			_skirts.append([bone, "L" if ".L" in bone else "R", 1.0 if (_rest[bone][3] as Vector3).z < 0.0 else -1.0])
+	for side: String in ["L", "R"]:
+		_ears[side] = "dog_ear.%s.001" % side if _rest.has("dog_ear.%s.001" % side) else "HairEar_%s.001" % side
+	_add_springs()
 	_pose(0.0)
 
 
 func _material(source: Material) -> Material:
-	var name := source.resource_name.get_slice(".", 0)
-	if role == "courier":
-		return Toon.make(load(COURIER + name + ".webp"), Color.WHITE, name == "face", 0.0 if name == "face" else 0.0012)
-	match name:
-		"face", "hair", "skin", "cloth": return Toon.make(load(TEXTURES % [role, name]), Color.WHITE, name == "face", 0.0 if name == "face" else 0.0016)
-		"shirt": return Toon.make(null, Color(SHIRTS[role]))
-		"pants": return Toon.make(null, Color(PANTS[role]))
-	return Toon.make(null, (source as BaseMaterial3D).albedo_color, false, 0.0012)
+	var material_name := source.resource_name.get_slice(".", 0)
+	var picture := PATH % role + material_name + ".webp"
+	if ResourceLoader.exists(picture):
+		var drawn := material_name in ["face", "iris"]
+		return Toon.make(load(picture), Color.WHITE, drawn, 0.0 if drawn else 0.0013, true)
+	return Toon.make(null, (source as BaseMaterial3D).albedo_color, material_name.begins_with("lash"), 0.0 if material_name.begins_with("lash") else 0.0012, true)
+
+
+## Hair and ribbons swing by themselves: every run of such bones becomes a chain.
+func _add_springs() -> void:
+	var free := RegEx.create_from_string("^(back\\.|back_|front_|hair_front\\.|ahoge\\.|Hair(?!_?Root|Ear)|BackRibbon_|strap_)")
+	var chains: Array[Array] = []
+	for bone: String in _rest:
+		if free.search(bone) == null:
+			continue
+		var parent := _skeleton.get_bone_parent(_rest[bone][0])
+		if parent >= 0 and free.search(_skeleton.get_bone_name(parent)) != null and _skeleton.get_bone_children(parent)[0] == _rest[bone][0]:
+			continue
+		var last: int = _rest[bone][0]
+		while not _skeleton.get_bone_children(last).is_empty():
+			last = _skeleton.get_bone_children(last)[0]
+		chains.append([bone, _skeleton.get_bone_name(last)])
+	_springs = SpringBoneSimulator3D.new()
+	_skeleton.add_child(_springs)
+	_springs.setting_count = chains.size()
+	for i in chains.size():
+		_springs.set_root_bone_name(i, chains[i][0])
+		_springs.set_end_bone_name(i, chains[i][1])
+		_springs.set_extend_end_bone(i, true)
+		_springs.set_end_bone_length(i, 0.05)
+		_springs.set_stiffness(i, 1.8)
+		_springs.set_drag(i, 0.45)
+		_springs.set_gravity(i, 0.2)
 
 
 func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		return
 	_time += delta
-	_stride += pace * delta * 4.4
+	_stride += pace * delta * 4.4 / float(STRIDE.get(role, 1.0))
 	_pose(delta)
 	_shapes(delta)
 
@@ -96,59 +150,404 @@ func _ease(key: String, target: float, speed: float, delta: float) -> float:
 	return _eased[key]
 
 
+# --- The body ---
+
 func _pose(delta: float) -> void:
+	var now := task if task != "" else str(IDLE[role])
+	if mood == "scolded" and not now in ["carry", "take", "install", "broom", "clipboard"]:
+		now = "front"
+	if now != _doing:
+		_begin(now)
+	_since += delta
+	var working := not now in ["hips", "hip", "front", "rest", "broom", "clipboard", "carry"]
 	var step := _ease("step", clampf(pace / 1.1, 0.0, 1.0), 8.0, delta)
-	var busy := _ease("busy", work, 5.0, delta)
 	var hello := _ease("hello", wave, 7.0, delta)
 	var yaw := _ease("yaw", clampf(look.x, -1.0, 1.0), 7.0, delta)
-	var pitch := _ease("pitch", clampf(look.y, -0.5, 0.4), 7.0, delta)
+	var pitch := _ease("pitch", clampf(look.y, -0.6, 0.4), 7.0, delta)
+	var bend := _ease("bend", {"sweep": 0.26, "dust": 0.30, "service": 0.24, "install": 0.24, "take": 0.10, "plug": 0.26, "breaker": 0.04, "measure": 0.05}.get(now, 0.0), 5.0, delta)
+	var twist := _ease("twist", 0.16 * sin(_time * 2.6) if now == "sweep" else 0.0, 12.0, delta)
 	var breath := sin(_time * 1.8)
 	var swing := sin(_stride)
+	var still := 1.0 - step
+	var lean := sin(_time * 0.55) * still # Her weight goes from one leg to the other.
 	var hips := _skeleton.get_bone_rest(_rest["Hips"][0]).origin
-	_skeleton.set_bone_pose_position(_rest["Hips"][0], hips + Vector3(0, -0.012 * step * (0.5 + 0.5 * cos(_stride * 2.0)) - 0.004 * absf(breath), 0))
-	_turn("Hips", _about(Vector3.UP, swing * 0.09 * step))
-	_turn("Spine", _about(Vector3.RIGHT, breath * 0.012 - 0.05 * step - 0.16 * busy) * _about(Vector3.UP, -swing * 0.1 * step))
-	_turn("Neck", _about(Vector3.UP, yaw * 0.4) * _about(Vector3.RIGHT, pitch * 0.4))
-	_turn("Head", _about(Vector3.UP, yaw * 0.5) * _about(Vector3.RIGHT, pitch * 0.5) * _about(Vector3.BACK, 0.1 * hello + 0.03 * sin(_time * 0.7)))
+	_skeleton.set_bone_pose_position(_rest["Hips"][0], hips + Vector3(lean * 0.010, -0.012 * step * (0.5 + 0.5 * cos(_stride * 2.0)) - 0.003 * absf(breath), 0.02 * bend))
+	_turn("Hips", _about(Vector3.UP, swing * 0.09 * step) * _about(Vector3.BACK, 0.02 * lean))
+	_turn("Spine", _about(Vector3.RIGHT, breath * 0.010 - 0.05 * step - bend) * _about(Vector3.UP, -swing * 0.1 * step + twist) * _about(Vector3.BACK, -0.03 * lean))
+	_turn("Chest", _about(Vector3.RIGHT, breath * 0.012 - bend * 0.35) * _about(Vector3.UP, twist * 0.5))
+	_turn("Neck", _about(Vector3.UP, yaw * 0.4) * _about(Vector3.RIGHT, pitch * 0.4 + bend * 0.4))
+	var tilt := 0.10 * hello + 0.03 * sin(_time * 0.7) + _ease("tilt", {"wink": 0.14, "cat": -0.12, "shy": 0.12, "happy": 0.08, "pout": -0.08}.get(_expression(), 0.0), 4.0, delta)
+	var ashamed := _ease("ashamed", 1.0 if _expression() == "scolded" else 0.0, 6.0, delta)
+	var nod := 0.05 * sin(_time * 5.0) * _ease("nod", 1.0 if talking else 0.0, 6.0, delta)
+	_turn("Head", _about(Vector3.UP, yaw * 0.5) * _about(Vector3.RIGHT, pitch * 0.5 * (1.0 - ashamed) + bend * 0.3 + nod - 0.32 * ashamed) * _about(Vector3.BACK, tilt))
+	var reach_of_step := float(STRIDE.get(role, 1.0))
+	var legs := {}
 	for side: String in ["L", "R"]:
 		var sign := 1.0 if side == "R" else -1.0
 		var leg := swing * sign
-		_turn("UpperLeg_" + side, _about(Vector3.RIGHT, (0.16 + leg * 0.46) * step))
-		_turn("LowerLeg_" + side, _about(Vector3.RIGHT, -(0.12 + maxf(0.0, -cos(_stride) * sign) * 0.85) * step))
+		legs[side] = (0.14 + leg * 0.46) * step * reach_of_step
+		_turn("UpperLeg_" + side, _about(Vector3.RIGHT, legs[side]) * _about(Vector3.BACK, (0.045 if now in ["sweep", "service", "hips"] else 0.015) * sign * still - 0.02 * lean))
+		_turn("LowerLeg_" + side, _about(Vector3.RIGHT, -(0.12 + maxf(0.0, -cos(_stride) * sign) * 0.85) * step * reach_of_step))
 		_turn("Foot_" + side, _about(Vector3.RIGHT, 0.16 * leg * step))
-		var free := 0.25 if HOLDING.get(role, "") == side else 1.0
-		var reach := busy * free
-		var arm := _about(Vector3.RIGHT, -leg * 0.42 * step * free + reach * (0.62 + 0.06 * sin(_time * 5.0 + sign))) * _about(Vector3.BACK, -(ARM_DOWN + breath * 0.015 - 0.12 * step) * sign)
-		var elbow := _about(Vector3.UP, (0.14 + 0.3 * step * free + reach * (0.95 + 0.16 * sin(_time * 7.0 + sign * 1.4))) * sign)
-		if role == "curator" and side == "L":
-			elbow = _about(Vector3.UP, -1.35)
-		if side == "R" and HOLDING.get(role, "") != "R":
-			arm = arm.slerp(_about(Vector3.BACK, -0.75), hello)
-			elbow = elbow.slerp(_about(Vector3.BACK, 2.1 + sin(_time * 9.0) * 0.28) * _about(Vector3.RIGHT, PI * 0.5), hello)
-		var held := _ease("carry", carry, 6.0, delta)
-		if held > 0.001:
-			arm = arm.slerp(_about(Vector3.RIGHT, 0.45) * _about(Vector3.BACK, -ARM_DOWN * sign), held)
-			elbow = elbow.slerp(_about(Vector3.UP, 1.45 * sign), held)
-		_turn("UpperArm_" + side, arm)
-		_turn("LowerArm_" + side, elbow)
-		# Half-closed fingers; a closed hand around whatever it carries.
-		var grip := 1.25 if HOLDING.get(role, "") == side else 0.35
+	for skirt in _skirts:
+		_turn(skirt[0], _about(Vector3.RIGHT, skirt[2] * maxf(0.0, skirt[2] * float(legs[skirt[1]])) * 0.75))
+	_tail(delta)
+	for side: String in ["L", "R"]:
+		var sign := 1.0 if side == "R" else -1.0
+		var leg := swing * sign
+		_turn("Shoulder_" + side, _about(Vector3.BACK, 0.20 * ashamed * sign))
+		_turn("UpperArm_" + side, _about(Vector3.RIGHT, -leg * 0.42 * step) * _about(Vector3.BACK, -(ARM_DOWN + breath * 0.015 - 0.10 * step) * sign))
+		_turn("LowerArm_" + side, _about(Vector3.UP, (0.16 + 0.3 * step) * sign))
+		_turn("Hand_" + side, Quaternion.IDENTITY)
+	_hands.clear()
+	_place_hands(now, step)
+	_reach(step, hello, working)
+
+
+## Remembers where the arms were, so that they go over smoothly to the new task.
+func _begin(now: String) -> void:
+	for side: String in ["L", "R"]:
+		for bone: String in ["UpperArm_", "LowerArm_", "Hand_"]:
+			var index: int = _rest[bone + side][0]
+			_before[bone + side] = _skeleton.get_bone_pose_rotation(index)
+	_since = SWITCH if _doing == "?" else 0.0
+	_doing = now
+	for tool_name: String in TOOLS.get(now, []):
+		_tool(tool_name)
+	for tool_name: String in _tools:
+		(_tools[tool_name] as Node3D).visible = tool_name in TOOLS.get(now, [])
+	if now == "plug" and _cable == null:
+		_cable = MeshInstance3D.new()
+		_cable.mesh = ImmediateMesh.new()
+		_cable.material_override = Toon.make(null, Color("2fe0d0"), false, 0.0)
+		add_child(_cable)
+	if _cable != null:
+		_cable.visible = now == "plug"
+
+
+func _tool(tool_name: String) -> Node3D:
+	if not _tools.has(tool_name):
+		var node := Build3D.model(self, "res://assets/models/props/%s.glb" % tool_name, Vector3.ZERO)
+		for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+			for i in mesh.mesh.get_surface_count():
+				mesh.set_surface_override_material(i, Toon.make(null, (mesh.mesh.surface_get_material(i) as BaseMaterial3D).albedo_color, false, 0.0010))
+		_tools[tool_name] = node
+	return _tools[tool_name]
+
+
+## Puts a tool with its +Y along `up` and its +Z towards `out`.
+func _set_tool(tool_name: String, at: Vector3, up: Vector3, out: Vector3) -> void:
+	var y := up.normalized()
+	var z := (out - y * out.dot(y)).normalized()
+	_tool(tool_name).transform = Transform3D(Basis(y.cross(z), y, z), at)
+
+
+# --- The hands ---
+
+## A closed hand around something: `thumb` runs along it, `palm` is where the palm faces.
+func _grip(side: String, at: Vector3, thumb: Vector3, palm: Vector3, curl: float = 1.15, index: float = -1.0) -> void:
+	var along := thumb.normalized()
+	var facing := (palm - along * palm.dot(along)).normalized()
+	_flat_hand(side, at, facing.cross(along) if side == "R" else along.cross(facing), facing, curl, 1.08, 0.024, index)
+
+
+## `at` is where the hand touches, `reach` how far from the wrist: 1 is the root of the fingers and 2 their tips.
+func _flat_hand(side: String, at: Vector3, fingers: Vector3, palm: Vector3, curl: float = 0.15, reach: float = 1.0, depth: float = 0.014, index: float = -1.0) -> void:
+	var f := fingers.normalized()
+	var n := (palm - f * palm.dot(f)).normalized()
+	var size := float(HEIGHT[role])
+	var knuckle := (_rest["MiddleProximal_" + side][3] as Vector3).distance_to(_rest["Hand_" + side][3])
+	var wrist := at / size - f * knuckle * reach - n * depth
+	var out := Vector3.RIGHT if side == "R" else Vector3.LEFT
+	var turn := Basis(f, n, f.cross(n)) * Basis(out, Vector3.DOWN, out.cross(Vector3.DOWN)).inverse()
+	_hands[side] = [wrist, turn.get_rotation_quaternion(), curl, curl if index < 0.0 else index]
+
+
+## The point she works on, in her own space.
+func _spot(otherwise: Vector3) -> Vector3:
+	return to_local(focus) if focus != Vector3.INF else otherwise
+
+
+func _place_hands(now: String, step: float) -> void:
+	match now:
+		"broom":
+			# Upright beside her; a little off the floor and leaning while she walks.
+			var foot := Vector3(0.27, 0.05 * step, -0.17 - 0.10 * step)
+			var up := Vector3(0.02, 1.0, 0.04 + 0.22 * step).normalized()
+			_set_tool("broom", foot, up, Vector3.RIGHT)
+			_grip("R", foot + up * 1.02, up, Vector3(-1, 0, -0.25))
+		"sweep":
+			var beat := _time * 2.6
+			var top := Vector3(0.07 - 0.05 * sin(beat), 1.18, -0.32)
+			var foot := Vector3(0.30 * sin(beat), 0.055 * maxf(0.0, -cos(beat)), -0.66 + 0.05 * cos(beat))
+			var up := (top - foot).normalized()
+			foot = top - up * 1.24
+			_set_tool("broom", foot, up, Vector3(0.0, 0.3, 1.0))
+			_grip("R", top - up * 0.02, up, Vector3(-1, 0, -0.35))
+			_grip("L", top - up * 0.19, up, Vector3(1, 0, -0.30))
+		"dust":
+			var beat := _time * 5.0
+			var at := _spot(Vector3(0.05, 0.98, -0.52)) + Vector3(0.10 * sin(beat), 0.02 * absf(cos(beat)), 0.05 * cos(beat * 0.5))
+			var way := Vector3(-0.25, -0.50, -0.80).normalized()
+			_set_tool("duster", at - way * 0.20, way, Vector3.UP)
+			_grip("R", at - way * 0.20, way, Vector3(-1, 0.1, 0))
+			_flat_hand("L", Vector3(-0.17, 0.99, -0.30), Vector3(0.25, -0.15, -1), Vector3(0, -1, 0), 0.25)
+		"service":
+			var at := _spot(Vector3(0.06, 1.02, -0.50))
+			var way := Vector3(-0.30, -0.42, -0.85).normalized()
+			var roll := 0.55 * sin(_time * 4.2)
+			var bite := 0.010 * maxf(0.0, cos(_time * 4.2)) # Out of the screw while the wrist goes back.
+			var grip := at - way * (0.150 + bite)
+			_set_tool("screwdriver", grip, way, Vector3.UP.rotated(way, roll))
+			_grip("R", grip, way, Vector3(-1, 0.2, 0).rotated(way, roll), 1.25)
+			_flat_hand("L", at + Vector3(-0.17, 0.02, 0.03), Vector3(0.35, -0.35, -0.85), Vector3(0.7, -0.6, -0.1), 0.45, 1.5)
+		"breaker":
+			var at := _spot(Vector3(0.10, 1.25, -0.44))
+			_flat_hand("R", at + Vector3(0, 0.012, 0), Vector3(-0.12, 0.05, -1), Vector3(0, -1, 0), 1.1, 1.35, 0.018)
+			var meter := Vector3(-0.13, 1.10, -0.27)
+			_set_tool("tester", meter, Vector3(0.05, 1.0, -0.25), Vector3(0.25, 0.35, 1.0))
+			_grip("L", meter, Vector3(0.05, 1.0, -0.25), Vector3(1, 0, -0.35), 0.95)
+		"plug":
+			var port := _spot(Vector3(0.05, 0.98, -0.50))
+			var way := Vector3(-0.10, -0.22, -0.95).normalized()
+			var out := 0.045 + 0.075 * smoothstep(-0.2, 0.7, sin(_time * 1.7))
+			var at := port - way * out
+			_set_tool("plug", at, way, Vector3.UP)
+			_grip("R", at - way * 0.012, way, Vector3(-1, 0.15, 0), 1.05)
+			var loop := Vector3(-0.15, 1.03, -0.26)
+			_grip("L", loop, Vector3(0.45, 0.85, -0.1), Vector3(1, -0.4, -0.4), 1.3)
+			_draw_cable([at - way * 0.03, at - way * 0.13 + Vector3(0.0, -0.05, 0), loop + Vector3(0.10, 0.06, -0.02), loop, loop + Vector3(-0.05, -0.12, 0.0), Vector3(-0.21, 0.55, -0.22), Vector3(-0.24, 0.12, -0.25), Vector3(-0.32, 0.012, -0.40), Vector3(-0.12, 0.012, -0.52)])
+		"clipboard", "write":
+			var middle := Vector3(-0.07, 1.07, -0.28)
+			var up := Vector3(0.10, 0.62, -0.78).normalized()
+			var out := Vector3(0.05, 0.78, 0.62)
+			_set_tool("clipboard", middle, up, out)
+			var page: Basis = _tool("clipboard").transform.basis
+			_flat_hand("L", middle - page.x * 0.045 - page.y * 0.03 - page.z * 0.010, page.x + page.y * 0.25, page.z, 0.30)
+			if now == "write" or step < 0.1 and not talking and fmod(_time, 9.0) < 4.0:
+				var word := fmod(_time * 0.8, 1.0)
+				var line := floorf(fmod(_time * 0.8, 5.0))
+				var tip := middle + page.x * (-0.06 + 0.13 * word) + page.y * (0.06 - 0.022 * line + 0.004 * sin(_time * 21.0)) + page.z * 0.007
+				var way := (-page.z * 0.80 - page.x * 0.35 + page.y * 0.30).normalized()
+				_set_tool("pen", tip - way * 0.070, way, page.y)
+				_grip("R", tip - way * 0.062, way, -page.x + page.y * 0.2, 0.95)
+			else:
+				var at := Vector3(0.10, 1.02, -0.27)
+				var way := Vector3(-0.55, 0.65, -0.45).normalized()
+				_set_tool("pen", at, way, Vector3.BACK)
+				_grip("R", at, way, Vector3(-0.8, -0.5, -0.2), 1.05)
+		"tablet", "measure":
+			var side := now == "measure"
+			var middle := Vector3(-0.14, 1.03, -0.27) if side else Vector3(-0.05, 1.08, -0.29)
+			var up := Vector3(0.12, 0.66, -0.74).normalized()
+			_set_tool("tablet", middle, up, Vector3(0.05, 0.74, 0.66))
+			var page: Basis = _tool("tablet").transform.basis
+			_flat_hand("L", middle - page.x * 0.035 - page.y * 0.03 - page.z * 0.011, page.x + page.y * 0.25, page.z, 0.30)
+			if side:
+				var at := Vector3(0.15, 1.22, -0.40)
+				var aim := (_spot(Vector3(0.0, 1.0, -1.2)) - at).normalized()
+				var top := (Vector3.UP - aim * aim.y).normalized()
+				_set_tool("thermometer", at, top, -aim)
+				_grip("R", at, top, Vector3(-1, 0, 0), 1.25, 0.75)
+			else:
+				var beat := _time * 1.9
+				var place := Vector2(sin(floorf(beat) * 2.3) * 0.055, cos(floorf(beat) * 1.7) * 0.075)
+				var press := 0.028 * (1.0 - smoothstep(0.25, 0.5, fmod(beat, 1.0)) + smoothstep(0.75, 1.0, fmod(beat, 1.0)))
+				_flat_hand("R", middle + page.x * place.x + page.y * place.y + page.z * (0.010 + press), Vector3(-0.35, -0.42, -0.84), -page.z - page.x * 0.35, 1.25, 1.95, 0.0, 0.12)
+		"carry", "take", "install":
+			var at := Vector3(0, 1.04, -0.34)
+			if now != "carry":
+				at = at.lerp(_spot(Vector3(0, 1.0, -0.46)), smoothstep(0.1, 0.9, _since) * (0.85 + 0.15 * sin(_time * 3.0)))
+			at += Vector3(0, 0.008 * absf(sin(_stride)) * step, 0)
+			cargo_at = at
+			var wide := span * 0.5
+			var small := span < 0.14 # Small parts go between the finger tips.
+			for side: String in ["L", "R"]:
+				var sign := 1.0 if side == "R" else -1.0
+				if small:
+					_flat_hand(side, at + Vector3(wide * sign, 0, 0.0), Vector3(-0.45 * sign, 0.05, -0.9), Vector3(-0.9 * sign, 0, 0.45), 0.35, 1.85, 0.004)
+				else:
+					_flat_hand(side, at + Vector3(wide * sign, -0.02, 0.02), Vector3(-0.10 * sign, -0.15, -1), Vector3(-1 * sign, 0.25, 0), 0.18)
+		"hips", "hip":
+			for side: String in (["L", "R"] if now == "hips" else ["L"]):
+				var sign := 1.0 if side == "R" else -1.0
+				_flat_hand(side, Vector3(0.150 * sign, 1.005, -0.03), Vector3(-0.42 * sign, -0.25, -0.86), Vector3(-0.92 * sign, 0, 0.35), 0.45)
+		"front":
+			_flat_hand("R", Vector3(-0.015, 0.93, -0.185), Vector3(-0.92, -0.30, -0.10), Vector3(-0.1, 0.1, 1), 0.30)
+			_flat_hand("L", Vector3(0.015, 0.94, -0.205), Vector3(0.92, -0.30, -0.10), Vector3(0.1, 0.1, 1), 0.30)
+	if talking and mood != "scolded" and not _hands.has("R") and pace < 0.1:
+		_flat_hand("R", Vector3(0.21 + 0.03 * sin(_time * 2.2), 1.10 + 0.04 * sin(_time * 3.1), -0.29), Vector3(0.25, 0.35, -0.9), Vector3(-0.45, 0.8, 0.1), 0.30)
+
+
+## Bends each arm so that the wrist gets where the tool wants it.
+func _reach(step: float, hello: float, working: bool) -> void:
+	var blend := smoothstep(0.0, SWITCH, _since)
+	held_error = 0.0
+	for side: String in ["L", "R"]:
+		var sign := 1.0 if side == "R" else -1.0
+		var curl := 0.35
+		var index_curl := 0.35
+		if _hands.has(side):
+			var hand: Array = _hands[side]
+			var share := 1.0 if working or _doing in KEPT or talking else 1.0 - step
+			_solve(side, sign, hand[0], hand[1], share)
+			curl = lerpf(0.35, hand[2], share)
+			index_curl = lerpf(0.35, hand[3], share)
+			if share > 0.99 and blend >= 1.0:
+				held_error = maxf(held_error, _skeleton.get_bone_global_pose(_rest["Hand_" + side][0]).origin.distance_to(hand[0]))
+		if side == "R" and hello > 0.001 and not _doing in KEPT:
+			for pair: Array in [["UpperArm_R", _about(Vector3.BACK, -0.75)], ["LowerArm_R", _about(Vector3.BACK, 2.1 + sin(_time * 9.0) * 0.28) * _about(Vector3.RIGHT, PI * 0.5)], ["Hand_R", Quaternion.IDENTITY]]:
+				_mix(pair[0], _local(pair[0], pair[1]), hello)
+			curl = lerpf(curl, 0.05, hello)
+			index_curl = curl
+		if blend < 1.0:
+			for bone: String in ["UpperArm_", "LowerArm_", "Hand_"]:
+				_mix(bone + side, _before[bone + side], 1.0 - blend)
 		for finger: String in ["Index", "Middle", "Ring", "Little"]:
+			var bent := index_curl if finger == "Index" else curl
 			for joint: String in ["Proximal", "Intermediate", "Distal"]:
-				_turn("%s%s_%s" % [finger, joint, side], _about(Vector3.BACK, -grip * sign * (1.0 - 0.8 * (hello if side == "R" else 0.0))))
+				_turn("%s%s_%s" % [finger, joint, side], _about(Vector3.BACK, -bent * sign))
+		# The thumb closes across the palm.
+		var hold := clampf((curl - 0.35) / 0.8, 0.0, 1.0)
+		_turn("ThumbProximal_" + side, _about(Vector3.BACK, -0.55 * hold * sign))
+		_turn("ThumbIntermediate_" + side, _about(Vector3.UP, -0.35 * hold * sign) * _about(Vector3.BACK, -0.25 * hold * sign))
+
+
+func _solve(side: String, sign: float, wrist: Vector3, turn: Quaternion, share: float) -> void:
+	var out := Vector3.RIGHT * sign
+	var hinge0 := Vector3.UP * sign
+	var shoulder := _skeleton.get_bone_global_pose(_rest["UpperArm_" + side][0]).origin
+	var upper := (_rest["LowerArm_" + side][3] as Vector3).distance_to(_rest["UpperArm_" + side][3])
+	var lower := (_rest["Hand_" + side][3] as Vector3).distance_to(_rest["LowerArm_" + side][3])
+	var way := wrist - shoulder
+	var far := clampf(way.length(), absf(upper - lower) + 0.02, (upper + lower) * 0.998)
+	way = way.normalized()
+	var along := (upper * upper - lower * lower + far * far) / (2.0 * far)
+	var aside := sqrt(maxf(0.0, upper * upper - along * along))
+	var pole := Vector3(0.75 * sign, -1.0, 0.45)
+	pole = (pole - way * pole.dot(way)).normalized()
+	var elbow := shoulder + way * along + pole * aside
+	var hand := shoulder + way * far
+	var d1 := (elbow - shoulder).normalized()
+	var d2 := (hand - elbow).normalized()
+	var hinge := d1.cross(d2).normalized()
+	var arm := _frame(d1, hinge) * _frame((_rest["LowerArm_" + side][3] - _rest["UpperArm_" + side][3]).normalized(), hinge0).inverse()
+	var fore := _frame(d2, hinge) * _frame((_rest["Hand_" + side][3] - _rest["LowerArm_" + side][3]).normalized(), hinge0).inverse()
+	# Half of the wrist's roll is taken by the forearm, as in a real arm.
+	var roll := turn * fore.inverse()
+	var twist := d2 * Vector3(roll.x, roll.y, roll.z).dot(d2)
+	var part := Quaternion(twist.x, twist.y, twist.z, roll.w)
+	if part.length_squared() > 0.001:
+		part = part.normalized()
+		if part.w < 0.0:
+			part = -part
+		fore = Quaternion.IDENTITY.slerp(part, 0.5) * fore
+	for pair: Array in [["UpperArm_", arm], ["LowerArm_", fore], ["Hand_", turn]]:
+		var bone: String = pair[0] + side
+		var parent := _skeleton.get_bone_global_pose(_skeleton.get_bone_parent(_rest[bone][0])).basis.get_rotation_quaternion()
+		_mix(bone, parent.inverse() * (pair[1] as Quaternion) * (_rest[bone][2] as Quaternion), share)
+
+
+static func _frame(way: Vector3, hinge: Vector3) -> Quaternion:
+	var h := (hinge - way * hinge.dot(way)).normalized()
+	return Basis(way, h, way.cross(h)).get_rotation_quaternion()
+
+
+func _mix(bone: String, turn: Quaternion, share: float) -> void:
+	var index: int = _rest[bone][0]
+	_skeleton.set_bone_pose_rotation(index, _skeleton.get_bone_pose_rotation(index).slerp(turn.normalized(), share))
+
+
+## The network cable: from the plug, through her other hand, down to the floor.
+func _draw_cable(points: Array) -> void:
+	var line := Curve3D.new()
+	for i in points.size():
+		var slope: Vector3 = ((points[mini(i + 1, points.size() - 1)] as Vector3) - (points[maxi(i - 1, 0)] as Vector3)) * 0.18
+		line.add_point(points[i], -slope, slope)
+	var baked := line.tessellate(3, 6.0)
+	var mesh := _cable.mesh as ImmediateMesh
+	mesh.clear_surfaces()
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	mesh.surface_set_color(Color.WHITE)
+	var before: Array[Vector3] = []
+	for i in baked.size():
+		var way := (baked[mini(i + 1, baked.size() - 1)] - baked[maxi(i - 1, 0)]).normalized()
+		var side := way.cross(Vector3.UP if absf(way.y) < 0.9 else Vector3.RIGHT).normalized()
+		var over := side.cross(way)
+		var ring: Array[Vector3] = []
+		for k in 6:
+			ring.append(side * cos(k * TAU / 6.0) + over * sin(k * TAU / 6.0))
+		if i > 0:
+			for k in 6:
+				var n := (k + 1) % 6
+				for corner: Array in [[baked[i - 1], before[k]], [baked[i], ring[k]], [baked[i], ring[n]], [baked[i - 1], before[k]], [baked[i], ring[n]], [baked[i - 1], before[n]]]:
+					mesh.surface_set_normal(corner[1])
+					mesh.surface_add_vertex(corner[0] + corner[1] * 0.0042)
+		before = ring
+	mesh.surface_end()
+
+
+# --- Tail, ears and face ---
+
+func _tail(delta: float) -> void:
+	var expression := _expression()
+	var feeling: Array = FEELINGS["smile" if talking and expression != "scolded" and expression != "sad" else expression]
+	var dog := role in DOGS
+	var size := _ease("tail_size", float(feeling[2]) * (1.0 if dog else 0.8), 4.0, delta)
+	var low := _ease("tail_low", feeling[4], 5.0, delta)
+	var tense := _ease("tail_tense", 1.0 if expression in ["scolded", "wow"] else 0.0, 8.0, delta)
+	_eased["tail_time"] = float(_eased.get("tail_time", _time)) + delta * _ease("tail_speed", float(feeling[3]) * (3.0 if dog else 1.6), 4.0, delta)
+	var beat: float = _eased["tail_time"]
+	for i in 6:
+		var wag := sin(beat - i * (0.35 if dog else 0.75) * (1.0 - tense)) * size * (0.8 if dog else 0.45 + 0.2 * i)
+		# Tense, it goes straight: each joint undoes its part of the curl.
+		var curl := cos(beat * 0.6 - i * 0.5) * 0.05 * (1.0 - tense) + (low * 0.85 + 0.06 * pace if i == 0 else 0.10 * low) + (0.10 * tense if i > 1 else 0.0)
+		_turn("Tail.%03d" % (i + 1), _about(Vector3.UP, wag) * _about(Vector3.RIGHT, curl))
+	_twitch -= delta
+	if _twitch < -0.32:
+		_twitch = randf_range(1.2, 3.0) if talking else randf_range(2.0, 6.5)
+	var flick := sin(clampf(-_twitch / 0.32, 0.0, 1.0) * TAU * 1.5) * 0.26 if _twitch < 0.0 and expression != "scolded" else 0.0
+	var share := float(EAR_SHARE.get(role, 1.0))
+	var out := _ease("ear_out", feeling[0], 9.0, delta) * share + (0.03 * sin(_time * 34.0) if expression == "scolded" else 0.0)
+	var back := _ease("ear_back", feeling[1], 9.0, delta) * absf(share)
+	for side: String in ["L", "R"]:
+		var sign := 1.0 if side == "R" else -1.0
+		var mine := flick if (int(_time) % 2 == 0) == (side == "R") else 0.0
+		_turn(_ears[side], _about(Vector3.BACK, -sign * (out + mine)) * _about(Vector3.RIGHT, back))
+		_turn(str(_ears[side]).replace(".001", ".002"), _about(Vector3.BACK, -sign * (out * 0.35 + mine * 0.4)) * _about(Vector3.RIGHT, back * 0.3))
+
+
+func _expression() -> String:
+	if mood != "":
+		return mood
+	var busy := task != "" and task != "carry"
+	if _habit_left > 2.6:
+		return "focus" if busy else ""
+	var faces: Array = HABITS[role][1 if busy else 0]
+	return faces[_habit % faces.size()]
 
 
 func _shapes(delta: float) -> void:
 	if _face == null:
 		return
+	_habit_left -= delta
+	if _habit_left < 0.0:
+		_habit += 1
+		_habit_left = randf_range(5.0, 9.0)
 	_blink -= delta
-	if _blink < -0.12:
-		_blink = randf_range(1.8, 5.0)
-	_shape("blink", 1.0 if _blink < 0.0 else 0.0)
-	_shape("open", _ease("mouth", absf(sin(_time * 12.0)) * 0.75 if talking else 0.0, 25.0, delta))
-	for shape: String in ["smile", "sad", "angry", "oh"]:
-		_shape(shape, _ease(shape, 1.0 if mood == shape and not (talking and shape in ["smile", "oh"]) else 0.0, 9.0, delta))
-	_shape("smile_eye", _ease("eyes", (0.15 if role == "courier" else 0.55) if mood == "smile" else 0.0, 9.0, delta))
+	if _blink < -0.13:
+		_blink = 0.18 if randf() < 0.15 else randf_range(1.8, 5.0) # Now and then she blinks twice.
+	var face: Dictionary = MOODS[_expression()]
+	var shut := maxf(float(face.get("smile_eye", 0.0)), float(face.get("wink", 0.0)))
+	_shape("blink", (1.0 - shut) * sin(clampf(-_blink / 0.13, 0.0, 1.0) * PI) if _blink < 0.0 else 0.0)
+	var mouth := absf(sin(_time * 12.0)) * (0.6 + 0.4 * sin(_time * 3.7)) if talking else 0.0
+	_shape("open", _ease("open", mouth * 0.75, 25.0, delta))
+	_shape("ee", _ease("ee", (0.4 if sin(_time * 5.3) > 0.4 else 0.0) if talking else 0.0, 18.0, delta))
+	for shape: String in ["smile", "smile_eye", "grin", "cat", "frown", "angry", "sad", "wide", "narrow", "pout", "brow_up", "blush", "oh", "wink"]:
+		var target := float(face.get(shape, 0.0))
+		if talking and shape in ["smile", "grin", "cat", "pout", "oh", "frown"]:
+			target *= 0.25 # The mouth is busy.
+		_shape(shape, _ease("face_" + shape, target, 9.0, delta))
 
 
 func _shape(shape: String, value: float) -> void:
@@ -161,7 +560,11 @@ static func _about(axis: Vector3, angle: float) -> Quaternion:
 	return Quaternion(axis, angle)
 
 
+func _local(bone: String, turn: Quaternion) -> Quaternion:
+	var world: Quaternion = _rest[bone][2]
+	return (_rest[bone][1] as Quaternion) * world.inverse() * turn * world
+
+
 func _turn(bone: String, turn: Quaternion) -> void:
-	var rest: Array = _rest[bone]
-	var world: Quaternion = rest[2]
-	_skeleton.set_bone_pose_rotation(rest[0], (rest[1] as Quaternion) * world.inverse() * turn * world)
+	if _rest.has(bone):
+		_skeleton.set_bone_pose_rotation(_rest[bone][0], _local(bone, turn))

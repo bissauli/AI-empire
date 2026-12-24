@@ -7,6 +7,7 @@ const LAYER := 2
 
 var describe: Callable
 var use: Callable
+var other: Callable ## Optional: what the right button or R does, answering like `use`.
 var visual: Callable ## Optional: returns the Node3D to highlight while aimed at.
 var hovered := false
 
