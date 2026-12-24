@@ -522,5 +522,13 @@
 	"%.0f card slots": "%.0f ranuras de placa",
 	"earns $%.0f/min": "gana $%.0f/min",
 	"holds %.0f AIs": "guarda %.0f IA",
-	"Fans": "Ventiladores"
+	"Fans": "Ventiladores",
+	"There is nothing to sign for.": "No hay nada que firmar.",
+	"Your order is on the way.": "Tu pedido está en camino.",
+	"The courier is at the door. Sign for your delivery.": "La repartidora está en la puerta. Firma tu pedido.",
+	"Sign for the delivery (%d items)": "Firmar la entrega (%d artículos)",
+	"Thank you! See you next time.": "¡Gracias! ¡Hasta la próxima!",
+	"Delivery! Please sign here.": "¡Entrega! Firma aquí, por favor.",
+	"Ordered. The courier is on the way.": "Pedido hecho. La repartidora ya va en camino.",
+	"%d on the way": "%d en camino"
 }

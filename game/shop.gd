@@ -73,7 +73,13 @@ func refresh() -> void:
 		var buy: Button = card.buy
 		buy.disabled = done or sim.money < float(spec.price)
 		buy.text = Lang.t("INSTALLED") if done else Lang.t("BUY") if sim.money >= float(spec.price) else Lang.t("need $%d more", [ceili(float(spec.price) - sim.money)])
-		(card.owned as Label).text = Lang.t("you have %d", [owned]) if owned > 0 else ""
+		var coming := sim.delivery.orders.count(spec.photo)
+		var lines: Array[String] = []
+		if owned > 0:
+			lines.append(Lang.t("you have %d", [owned]))
+		if coming > 0:
+			lines.append(Lang.t("%d on the way", [coming]))
+		(card.owned as Label).text = "\n".join(lines)
 		(card.warning as Label).text = spec.warning.call()
 
 

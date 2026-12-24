@@ -71,6 +71,7 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	main._new_game()
 	await _frames()
 	check(main.sim.rig.part_in("cpu") == "" and main.sim.money == GameSim.START_MONEY, "new game resets")
+	await _courier_visit()
 	main.queue_free()
 	await _frames()
 
@@ -82,3 +83,24 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	main.queue_free()
 	await _frames()
 	return failures
+
+
+## The whole visit: order, truck, signature at the door and the truck leaving.
+func _courier_visit() -> void:
+	var view: DeliveryView = main.garage.delivery
+	check(main.sim.delivery.enabled, "a new game has the courier")
+	var parts: int = main.sim.inventory.size()
+	main.sim.buy("cooler_stock")
+	main.sim.tick(Delivery.SECONDS + 0.1)
+	for i in 1200:
+		if view.state == DeliveryView.WAITING:
+			break
+		await _frames(1)
+	check(view.state == DeliveryView.WAITING and view.door_needed(), "she reaches the door and waits")
+	await _use(view.spot, Vector3(0.35, 0.0, 0.8), "signature")
+	check(main.sim.inventory.size() == parts + 1 and main.sim.delivery.orders.is_empty(), "the parcel reaches the shelf")
+	for i in 1800:
+		if view.state == DeliveryView.AWAY:
+			break
+		await _frames(1)
+	check(view.state == DeliveryView.AWAY and not view.door_needed(), "she leaves and the door closes")

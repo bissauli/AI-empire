@@ -35,9 +35,31 @@ func run() -> int:
 	_upkeep()
 	_crew()
 	_mascot()
+	_delivery()
 	_language()
 	_playthrough()
 	return failures
+
+
+func _delivery() -> void:
+	var sim := GameSim.new()
+	sim.delivery.enabled = true
+	var parts := sim.inventory.size()
+	check(sim.delivery.sign_for(sim) != "", "nothing to sign for")
+	check(sim.buy("cooler_stock") == "" and sim.money == GameSim.START_MONEY - PartDB.price("cooler_stock"), "an order is paid at once")
+	check(sim.inventory.size() == parts and sim.delivery.expects("cooler"), "the part is on the way, not on the shelf")
+	check(sim.delivery.sign_for(sim) != "", "nothing to sign before she arrives")
+	sim.tick(Delivery.SECONDS * 0.5)
+	sim.buy("cooler_stock")
+	sim.tick(Delivery.SECONDS * 0.6)
+	check(sim.delivery.arrived() and sim.delivery.orders.size() == 2, "both orders come on one trip")
+	check(sim.guide().target == "delivery", "the guide points at the courier")
+	var loaded := GameSim.from_dict(JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(loaded != null and loaded.delivery.orders.size() == 2 and not loaded.delivery.arrived(), "a paid order survives saving")
+	var old := sim.to_dict()
+	old.erase("orders")
+	check(GameSim.from_dict(old) != null, "a save without orders loads")
+	check(sim.delivery.sign_for(sim) == "" and sim.inventory.size() == parts + 2 and sim.delivery.orders.is_empty(), "signing puts them on the shelf")
 
 
 func _assembly() -> void:

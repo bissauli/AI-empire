@@ -42,6 +42,7 @@ var service_spot: Hotspot
 var router_spot: Hotspot
 var mess_spots: Array[Hotspot] = []
 var crew := CrewView.new()
+var delivery := DeliveryView.new()
 var _hint := ""
 var _hint_left := 0.0
 var _fluff: MultiMeshInstance3D
@@ -75,6 +76,8 @@ func setup(p_sim: GameSim) -> void:
 	_build_upkeep()
 	add_child(crew)
 	crew.setup(self)
+	add_child(delivery)
+	delivery.setup(self)
 
 
 func _process(delta: float) -> void:
@@ -105,7 +108,7 @@ func refresh() -> void:
 			_cooling.position = COOLING_AT
 			_cooling.rotation_degrees.y = -90.0
 			_solid(Vector3(0.47, 1.65, 0.86), COOLING_AT + Vector3(0, 0.82, 0))
-	_door.position.y = 2.95 if sim.door_open else 1.2
+	update_door()
 	for spot: Hotspot in [outlet_spot, breaker_spot, terminal_spot, door_spot, return_spot, dust_spot, service_spot, router_spot] + mess_spots:
 		if spot != null:
 			spot.refresh()
@@ -115,6 +118,10 @@ func refresh() -> void:
 		_router_light.material_override = Build3D.material(Color("2ecc71") if sim.upkeep.online else Color("ff3b24"), true)
 	crew.refresh()
 	_aim_marker()
+
+
+func update_door() -> void:
+	_door.position.y = 3.55 if sim.door_open or delivery.door_needed() else 1.2
 
 
 ## The marker shows what Blubi pointed at for a while, and otherwise the next step.
@@ -140,6 +147,7 @@ func guide_spot(target: String) -> Hotspot:
 		"computer": return terminal_spot
 		"breaker": return breaker_spot
 		"door": return door_spot
+		"delivery": return delivery.spot if delivery.state == DeliveryView.WAITING else null
 		"dust": return dust_spot
 		"service": return service_spot
 		"router": return router_spot
@@ -161,7 +169,12 @@ func _build_room() -> void:
 	Build3D.box(self, Vector3(7.2, 0.2, 6.2), Vector3(0, -0.1, 0), Color("6a625a"), true)
 	Build3D.box(self, Vector3(7.2, 0.2, 6.2), Vector3(0, 3.1, 0), Color("2b2e31"))
 	Build3D.box(self, Vector3(7.2, 3.0, 0.2), Vector3(0, 1.5, -3.1), wall, true)
-	Build3D.box(self, Vector3(7.2, 3.0, 0.2), Vector3(0, 1.5, 3.1), wall, true)
+	# The front wall leaves the door's opening free; the player still cannot walk out.
+	for side: float in [-1.0, 1.0]:
+		Build3D.box(self, Vector3(2.2, 3.0, 0.2), Vector3(2.5 * side, 1.5, 3.1), wall, true)
+	Build3D.box(self, Vector3(2.8, 0.6, 0.2), Vector3(0, 2.7, 3.1), wall, true)
+	_solid(Vector3(2.8, 2.4, 0.2), Vector3(0, 1.2, 3.1))
+	_build_street()
 	Build3D.box(self, Vector3(0.2, 3.0, 6.2), Vector3(-3.6, 1.5, 0), wall, true)
 	Build3D.box(self, Vector3(0.2, 3.0, 6.2), Vector3(3.6, 1.5, 0), wall, true)
 	Build3D.model(self, "res://assets/props/lab/prop_lab_ceiling_light.glb", Vector3(0, 2.9, -1.4))
@@ -361,6 +374,20 @@ func _build_desk() -> void:
 			return "")
 	terminal_spot.position = Vector3(2.95, BENCH_TOP + 0.25, -0.6)
 	add_child(terminal_spot)
+
+
+## What shows through the open door: the drive, a hedge and the sky.
+func _build_street() -> void:
+	Build3D.box(self, Vector3(30, 0.2, 7.0), Vector3(0, -0.1, 6.7), Color("77787a"))
+	Build3D.box(self, Vector3(30, 0.9, 0.3), Vector3(0, 0.45, 8.3), Color("4f6b43"))
+	var sky := Build3D.box(self, Vector3(30, 9, 0.1), Vector3(0, 4.0, 10.2), Color.WHITE)
+	sky.material_override = Build3D.material(Color("a9d0ea"), true)
+	var daylight := OmniLight3D.new()
+	daylight.position = Vector3(0.0, 2.8, 4.3)
+	daylight.omni_range = 5.0
+	daylight.light_energy = 1.1
+	daylight.light_color = Color("fff6e8")
+	add_child(daylight)
 
 
 ## A wooden top on a steel frame.

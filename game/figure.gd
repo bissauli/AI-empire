@@ -1,19 +1,25 @@
 class_name Figure
 extends Node3D
 ## One of the crew: the shared body with her own hair, clothes and tools, moved by code. She faces -Z.
+## The courier is a model of her own with the same bone and face shape names.
 ## Turns are given in the model's axes: X her right, Y up, -Z ahead, from a pose with the arms out.
 
 const MODEL := "res://assets/characters/crew/crew.glb"
 const TEXTURES := "res://assets/characters/crew/%s_%s.webp"
+const COURIER := "res://assets/characters/hiyori/"
 const SHIRTS := {"engineer": "4a2f2c", "electrician": "2f4668", "cleaner": "f7fbfa", "curator": "2f3a5c", "network": "1d2030"}
 const PANTS := {"engineer": "4a5058", "electrician": "2f4668", "cleaner": "56707a", "curator": "34384a", "network": "272a3d"}
-const HEIGHT := {"engineer": 1.0, "electrician": 1.03, "cleaner": 0.97, "curator": 1.02, "network": 0.95}
+const HEIGHT := {"engineer": 1.0, "electrician": 1.03, "cleaner": 0.97, "curator": 1.02, "network": 0.95, "courier": 1.0}
 const HOLDING := {"cleaner": "R", "curator": "L"} ## The hand that carries something.
 ## Bones that swing by themselves: first of the chain -> last.
 const SPRINGS := {
 	"back.001": "back.003", "back_.L.001": "back_.L.003", "back_.R.001": "back_.R.003",
 	"front_.L.001": "front_.L.003", "front_.R.001": "front_.R.003", "hair_front.001": "hair_front.003", "ahoge.001": "ahoge.004",
 	"dog_ear.L.001": "dog_ear.L.002", "dog_ear.R.001": "dog_ear.R.002",
+}
+const COURIER_SPRINGS := {
+	"HairSide_L.001": "HairSide_L.006", "HairSide_R.001": "HairSide_R.006", "HairBackA.001": "HairBackA.005",
+	"HairBack_L.001": "HairBack_L.003", "HairBack_R.001": "HairBack_R.003",
 }
 const ARM_DOWN := 1.28
 
@@ -22,6 +28,7 @@ var look := Vector2.ZERO ## Yaw and pitch of the gaze, from her own front.
 var pace := 0.0 ## Walking speed, metres per second.
 var work := 0.0 ## 0 to 1: hands busy ahead of her.
 var wave := 0.0 ## 0 to 1: right arm up.
+var carry := 0.0 ## 0 to 1: both hands holding something in front.
 var talking := false
 var mood := "" ## A shape held on the face: "smile", "sad", "angry", "oh" or "".
 
@@ -36,12 +43,12 @@ var _eased := {}
 
 func setup(p_role: String) -> void:
 	role = p_role
-	var model := (load(MODEL) as PackedScene).instantiate() as Node3D
+	var model := (load(COURIER + "hiyori.glb" if role == "courier" else MODEL) as PackedScene).instantiate() as Node3D
 	add_child(model)
 	model.scale = Vector3.ONE * float(HEIGHT[role])
 	_skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
 	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		var owner_role := mesh.name.get_slice("_", 1) if "_" in mesh.name else role
+		var owner_role := mesh.name.get_slice("_", 1) if role != "courier" and "_" in mesh.name else role
 		if owner_role != role:
 			mesh.free()
 			continue
@@ -53,10 +60,11 @@ func setup(p_role: String) -> void:
 		_rest[_skeleton.get_bone_name(i)] = [i, _skeleton.get_bone_rest(i).basis.get_rotation_quaternion(), _skeleton.get_bone_global_rest(i).basis.get_rotation_quaternion()]
 	var springs := SpringBoneSimulator3D.new()
 	_skeleton.add_child(springs)
-	springs.setting_count = SPRINGS.size()
-	for i in SPRINGS.size():
-		springs.set_root_bone_name(i, SPRINGS.keys()[i])
-		springs.set_end_bone_name(i, SPRINGS.values()[i])
+	var chains: Dictionary = COURIER_SPRINGS if role == "courier" else SPRINGS
+	springs.setting_count = chains.size()
+	for i in chains.size():
+		springs.set_root_bone_name(i, chains.keys()[i])
+		springs.set_end_bone_name(i, chains.values()[i])
 		springs.set_extend_end_bone(i, true)
 		springs.set_end_bone_length(i, 0.05)
 		springs.set_stiffness(i, 1.6)
@@ -67,6 +75,8 @@ func setup(p_role: String) -> void:
 
 func _material(source: Material) -> Material:
 	var name := source.resource_name.get_slice(".", 0)
+	if role == "courier":
+		return Toon.make(load(COURIER + name + ".webp"), Color.WHITE, name == "face", 0.0 if name == "face" else 0.0012)
 	match name:
 		"face", "hair", "skin", "cloth": return Toon.make(load(TEXTURES % [role, name]), Color.WHITE, name == "face", 0.0 if name == "face" else 0.0016)
 		"shirt": return Toon.make(null, Color(SHIRTS[role]))
@@ -115,6 +125,10 @@ func _pose(delta: float) -> void:
 		if side == "R" and HOLDING.get(role, "") != "R":
 			arm = arm.slerp(_about(Vector3.BACK, -0.75), hello)
 			elbow = elbow.slerp(_about(Vector3.BACK, 2.1 + sin(_time * 9.0) * 0.28) * _about(Vector3.RIGHT, PI * 0.5), hello)
+		var held := _ease("carry", carry, 6.0, delta)
+		if held > 0.001:
+			arm = arm.slerp(_about(Vector3.RIGHT, 0.45) * _about(Vector3.BACK, -ARM_DOWN * sign), held)
+			elbow = elbow.slerp(_about(Vector3.UP, 1.45 * sign), held)
 		_turn("UpperArm_" + side, arm)
 		_turn("LowerArm_" + side, elbow)
 		# Half-closed fingers; a closed hand around whatever it carries.
@@ -134,7 +148,7 @@ func _shapes(delta: float) -> void:
 	_shape("open", _ease("mouth", absf(sin(_time * 12.0)) * 0.75 if talking else 0.0, 25.0, delta))
 	for shape: String in ["smile", "sad", "angry", "oh"]:
 		_shape(shape, _ease(shape, 1.0 if mood == shape and not (talking and shape in ["smile", "oh"]) else 0.0, 9.0, delta))
-	_shape("smile_eye", _ease("eyes", 0.55 if mood == "smile" else 0.0, 9.0, delta))
+	_shape("smile_eye", _ease("eyes", (0.15 if role == "courier" else 0.55) if mood == "smile" else 0.0, 9.0, delta))
 
 
 func _shape(shape: String, value: float) -> void:

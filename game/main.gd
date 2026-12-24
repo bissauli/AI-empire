@@ -63,6 +63,7 @@ func _start(p_sim: GameSim) -> void:
 			remove_child(node)
 			node.queue_free()
 	sim = p_sim
+	sim.delivery.enabled = true
 	_focus = null
 	_focus_node = null
 	garage = Garage.new()
@@ -295,6 +296,11 @@ func _on_happened(kind: String, data: Dictionary) -> void:
 			Sfx.play("power_off", 0.0)
 			hud.toast(Lang.t("It overheated and shut down."))
 		"stage": Sfx.play("done", -3.0)
+		"ordered": hud.toast(Lang.t("Ordered. The courier is on the way."), true)
+		"delivery":
+			Sfx.play("done", -3.0)
+			hud.toast(Lang.t("The courier is at the door. Sign for your delivery."), true)
+		"courier": hud.toast(data.line, true)
 		"unlocked": Sfx.play("success", -4.0)
 		"prank":
 			if data.idea == "door":

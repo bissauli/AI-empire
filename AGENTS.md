@@ -7,6 +7,7 @@
 | `sim/` | All game state and rules (`GameSim`, `Rig`, `PartDB`, `ai/`). No nodes. |
 | `game/` | 3D view and UI. Reads the sim; changes it only through `GameSim` methods. |
 | `sim/crew.gd`, `sim/mascot.gd`, `sim/upkeep.gd` | The girls and their roles, Blubi (stages, advice, pranks), and dust, wear, mess and the router. |
+| `sim/delivery.gd`, `game/delivery_view.gd` | Parts on their way, and the courier (Hiyori) who brings them and takes the signature. |
 | `data/es.json` | Spanish text, keyed by the English text. |
 | `data/parts.json` | Part catalog. A new part is one entry plus `assets/models/<id>.glb`. |
 | `tools/import_pack.py` | Turns the PC parts pack into the game's models: three levels of detail and shared WebP textures. |
@@ -52,6 +53,7 @@ python tools\blender\make_blubi_face.py
 blender -b --factory-startup --python tools\blender\build_blubi.py
 python tools\blender\make_crew_textures.py path\to\akane
 blender -b --factory-startup --python tools\blender\build_crew.py -- path\to\akane\akane.glb
+blender -b --factory-startup --python tools\blender\build_hiyori.py -- path\to\Henge_MizunashiHiyori_20240922
 ```
 
 `build_blubi.py` also makes the `mess_*` models and the air duster.

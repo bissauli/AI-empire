@@ -1,0 +1,45 @@
+class_name Delivery
+extends RefCounted
+## Parts that are paid for and on their way. The courier brings them; they reach the shelf when the player signs.
+
+const SECONDS := 10.0 ## From the order to the courier at the door.
+const COURIER := "Hiyori"
+
+var enabled := false ## The game turns it on. Off, a purchase reaches the shelf at once.
+var orders: Array[String] = []
+var wait := 0.0
+
+
+## What is bought before the signature comes on the same trip.
+func order(id: String) -> void:
+	if orders.is_empty():
+		wait = SECONDS
+	orders.append(id)
+
+
+func arrived() -> bool:
+	return not orders.is_empty() and wait <= 0.0
+
+
+func expects(category: String) -> bool:
+	return orders.any(func(id: String) -> bool: return PartDB.category(id) == category)
+
+
+func tick(sim: GameSim, delta: float) -> void:
+	if wait > 0.0:
+		wait -= delta
+		if wait <= 0.0:
+			sim.happened.emit("delivery", {})
+			sim.changed.emit()
+
+
+## Moves the order to the shelf. Returns "" or why not.
+func sign_for(sim: GameSim) -> String:
+	if orders.is_empty():
+		return Lang.t("There is nothing to sign for.")
+	if not arrived():
+		return Lang.t("Your order is on the way.")
+	sim.inventory.append_array(orders)
+	orders.clear()
+	sim.changed.emit()
+	return ""

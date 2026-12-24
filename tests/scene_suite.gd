@@ -29,6 +29,7 @@ func _spawn() -> void:
 	main.save_path = save_path
 	tree.root.add_child(main)
 	await _frames(3)
+	main.sim.delivery.enabled = false # Parts at once; the courier has her own test.
 
 
 func _clear_saves() -> void:

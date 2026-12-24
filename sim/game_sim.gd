@@ -73,6 +73,7 @@ var renting := false ## The PC works for others instead of training.
 var broke := false
 var breaker_resets := 0
 var upkeep := Upkeep.new()
+var delivery := Delivery.new()
 var crew := Crew.new()
 var mascot := Mascot.new()
 
@@ -458,7 +459,11 @@ func buy(id: String) -> String:
 		return Lang.t("Unknown part.")
 	if not _pay(PartDB.price(id)):
 		return Lang.t("Not enough money.")
-	inventory.append(id)
+	if delivery.enabled:
+		delivery.order(id)
+		happened.emit("ordered", {"id": id})
+	else:
+		inventory.append(id)
 	return _done()
 
 
@@ -690,6 +695,7 @@ func publish() -> String:
 func tick(delta: float) -> void:
 	_tick_thermals(delta)
 	_tick_qualities(delta)
+	delivery.tick(self, delta)
 	upkeep.tick(self, delta, _rng)
 	crew.tick(self, delta, _rng)
 	mascot.tick(self, delta, _rng)
@@ -753,6 +759,8 @@ func guide() -> Dictionary:
 		return _hint(Lang.t("Too much power was drawn. Reset the breaker."), "breaker")
 	if held != "":
 		return _guide_held()
+	if delivery.arrived():
+		return _hint(Lang.t("The courier is at the door. Sign for your delivery."), "delivery")
 	if not upkeep.online and users() >= 1.0:
 		return _hint(Lang.t("The internet is down. Restart the router."), "router")
 	for slot: String in BUILD_ORDER:
@@ -768,6 +776,8 @@ func guide() -> Dictionary:
 				wrong = reason
 		if powered:
 			return _hint(Lang.t("Turn the rig off to add the %s.", [Lang.t(BUILD_ORDER[slot]).to_lower()]), "power")
+		if delivery.expects(kind):
+			return _hint(Lang.t("Your order is on the way."), "")
 		return _hint(wrong if wrong != "" else Lang.t("Buy a part at the computer: %s.", [Lang.t(BUILD_ORDER[slot]).to_lower()]), "computer")
 	if not plugged:
 		return _hint(Lang.t("Plug the rig into the wall outlet."), "outlet")
@@ -806,6 +816,8 @@ func _guide_rack() -> Dictionary:
 	if not rack.owned:
 		return _hint(Lang.t("Next: buy a server rack at the computer."), "computer")
 	if rack.switch_id == "":
+		if delivery.expects("switch"):
+			return _hint(Lang.t("Your order is on the way."), "")
 		return _hint(Lang.t("Buy a network switch for the rack."), "computer") if not "prop_net_switch" in inventory else _hint(Lang.t("Take the network switch from the shelf."), "part:prop_net_switch")
 	for i in Rack.BAYS:
 		var node := rack.nodes[i]
@@ -818,6 +830,8 @@ func _guide_rack() -> Dictionary:
 		for id in inventory:
 			if PartDB.category(id) == "node":
 				return _hint(Lang.t("Take the server and mount it in the rack."), "part:" + id)
+		if delivery.expects("node"):
+			return _hint(Lang.t("Your order is on the way."), "")
 		return _hint(Lang.t("Buy a server at the computer."), "computer")
 	return _hint(Lang.t("Servers online. Fill the rack!"), "")
 
@@ -833,7 +847,7 @@ func to_dict() -> Dictionary:
 	if held != "":
 		shelf.append(held)
 	return {
-		"version": SAVE_VERSION, "money": money, "inventory": shelf, "slots": rig.slots.duplicate(),
+		"version": SAVE_VERSION, "money": money, "inventory": shelf, "orders": delivery.orders.duplicate(), "slots": rig.slots.duplicate(),
 		"plugged": plugged, "tripped": tripped, "door_open": door_open,
 		"circuit_upgraded": circuit_upgraded, "box_fans": box_fans, "cooling_unit": cooling_unit, "temperature": temperature,
 		"rack": rack.to_dict(), "mode": mode, "breaker_resets": breaker_resets,
@@ -856,6 +870,14 @@ static func from_dict(data: Variant) -> GameSim:
 		if not (id is String and PartDB.has(id)):
 			return null
 		sim.inventory.append(id)
+	# Saves from before the courier have no orders. A paid order drives over again.
+	var orders: Variant = data.get("orders", [])
+	if not orders is Array:
+		return null
+	for id: Variant in orders:
+		if not (id is String and PartDB.has(id)):
+			return null
+		sim.delivery.order(id)
 	# Slots are listed in dependency order, so replaying them validates the build.
 	for slot in Rig.SLOTS:
 		var id := str(data.slots.get(slot, ""))
