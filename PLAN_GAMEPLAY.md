@@ -1,5 +1,7 @@
 # Plan de mecánicas — AI Empire (borrador)
 
+**Estado al 24/12/2026.** Hechos: luz (Fase 1, punto 3), entrenamiento con opciones (punto 2, como ritmo y cuidado), y desgaste, polvo y pasta térmica (Fase 2, punto 4). El modo Turbo cubre parte del overclock (punto 6). Descartados: encargos en el garage, porque el juego es un sandbox.
+
 ## Por qué hoy no se siente como un juego
 
 | Lo que pasa hoy | Dónde | Consecuencia |
@@ -52,7 +54,7 @@ Fuentes: [reseñas](https://steamcommunity.com/app/5178270/reviews/) (unas 50 ca
 **Reglas para nuestro juego**
 1. Todo requisito se muestra donde se toma la decisión.
 2. Una sola pantalla de laboratorio y una de tienda; un objetivo visible a la vez.
-3. Pocos sistemas y profundos, sin tienda, ciudad, empleados, robots ni coop.
+3. Pocos sistemas y profundos, sin tienda, ciudad ni coop. **Cambio del 24/12/2026:** sí hay compañeras con roles y una mascota (ver `DISENO_FASE1.md`); todo lo que hacen se puede hacer a mano.
 4. Cada fallo del modelo se ve con un ejemplo concreto, no con un porcentaje.
 5. Partidas cortas y rendimiento estable en web.
 

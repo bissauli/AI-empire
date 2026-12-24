@@ -2,6 +2,9 @@ class_name Build3D
 extends RefCounted
 ## Small helpers for code-built geometry. Materials are shared to keep draw state low.
 
+const LOD_NEAR := 1.7 ## Metres up to which a part shows its full model.
+const LOD_FAR := 4.2 ## From here on, the lightest one.
+
 static var _materials: Dictionary = {}
 static var _unlit: Dictionary = {}
 static var _glow: ShaderMaterial
@@ -54,6 +57,32 @@ static func model(parent: Node, path: String, at: Vector3, yaw_deg: float = 0.0)
 	# Collision hulls authored in Blender are not visuals; stations define their own shapes.
 	for hull in node.find_children("COL_*", "MeshInstance3D", true, false):
 		hull.free()
+	_set_lods(node)
+	return node
+
+
+## Models from the pack carry lighter copies of themselves under LOD1 and LOD2.
+static func _set_lods(node: Node3D) -> void:
+	if node.find_child("LOD1", true, false) == null:
+		return
+	for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		var lod := _lod_of(mesh)
+		mesh.visibility_range_begin = [0.0, LOD_NEAR, LOD_FAR][lod]
+		mesh.visibility_range_end = [LOD_NEAR, LOD_FAR, 0.0][lod]
+
+
+static func _lod_of(mesh: Node) -> int:
+	return 1 if mesh.name.ends_with("_LOD1") else 2 if mesh.name.ends_with("_LOD2") else 0
+
+
+## Keeps only the full model, for photos and for what is held in the hand.
+static func sharpen(node: Node3D) -> Node3D:
+	for lod: String in ["LOD1", "LOD2"]:
+		var light := node.find_child(lod, true, false)
+		if light != null:
+			light.free()
+	for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		mesh.visibility_range_end = 0.0
 	return node
 
 
@@ -71,11 +100,16 @@ static func relative(root: Node, node: Node3D) -> Transform3D:
 	return result
 
 
+## The meshes of the full model, without the lighter copies.
+static func meshes(root: Node3D) -> Array[Node]:
+	return root.find_children("*", "MeshInstance3D", true, false).filter(func(mesh: Node) -> bool: return _lod_of(mesh) == 0)
+
+
 ## Box around every mesh under `root`, in root's own space.
 static func bounds(root: Node3D) -> AABB:
 	var box := AABB()
 	var first := true
-	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+	for mesh: MeshInstance3D in meshes(root):
 		var part_box := relative(root, mesh) * mesh.get_aabb()
 		box = part_box if first else box.merge(part_box)
 		first = false
@@ -152,21 +186,25 @@ static func spin(fans: Array[Node3D], delta: float) -> void:
 		fan.rotate_object_local(Vector3.UP, 14.0 * delta)
 
 
-## Surfaces whose material is named led_* glow only when lit; unlit ones go dark or show `standby`.
+## Surfaces named led_*, and those with a glow texture, shine only when lit; unlit ones go dark or show `standby`.
 static func set_lit(root: Node3D, lit: bool, standby: Color = Color.BLACK) -> void:
 	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for i in mesh.mesh.get_surface_count():
 			var source := mesh.mesh.surface_get_material(i) as BaseMaterial3D
-			if source == null or not source.resource_name.begins_with("led_"):
+			if source == null:
+				continue
+			var led := source.resource_name.begins_with("led_")
+			if not led and not (source.emission_enabled and source.emission_texture != null):
 				continue
 			var dark: Material = null
-			if not lit and standby != Color.BLACK:
+			if not lit and led and standby != Color.BLACK:
 				dark = material(standby, true)
 			elif not lit:
 				if not _unlit.has(source.resource_name):
 					var off := source.duplicate() as BaseMaterial3D
 					off.emission_enabled = false
-					off.albedo_color = Color(0.35, 0.35, 0.36)
+					if led:
+						off.albedo_color = Color(0.35, 0.35, 0.36)
 					_unlit[source.resource_name] = off
 				dark = _unlit[source.resource_name]
 			mesh.set_surface_override_material(i, dark)

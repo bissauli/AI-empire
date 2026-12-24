@@ -4,6 +4,7 @@ extends RefCounted
 ## action is a method here that returns "" on success or a reason to show.
 
 signal changed
+signal happened(kind: String, data: Dictionary) ## News for the view: pranks, repairs, new crew.
 
 const SAVE_VERSION := 1
 const START_MONEY := 180.0
@@ -18,6 +19,16 @@ const BOX_FAN := {"price": 90.0, "watts": 45.0, "cooling": 70.0, "max": 2}
 const CIRCUIT_UPGRADE_PRICE := 500.0
 const RACK_PRICE := 1200.0
 const COOLING_UNIT := {"price": 2500.0, "watts": 900.0, "cooling": 700.0}
+const POWER_PRICE := 0.03 ## Dollars per watt each minute.
+const RENT := 11.0 ## Dollars per minute for renting out 1 TF. It grows with the square root.
+const BROKE_SPEED := 0.5
+const SOLVENT := 20.0 ## Money that brings the crew back.
+## How hard the PC is driven: [speed, watts and heat, wear], each times the rated value.
+const MODES := {
+	"eco": {"speed": 0.6, "power": 0.5, "wear": 0.4},
+	"normal": {"speed": 1.0, "power": 1.0, "wear": 1.0},
+	"turbo": {"speed": 1.35, "power": 1.75, "wear": 3.0},
+}
 const MAX_STEPS_PER_TICK := 12
 const GOAL_SCORE := 8.0
 const MEMORY_RAM := 8.0 ## GB needed for the memory quality.
@@ -57,6 +68,16 @@ var active_model := 0
 var training := false
 var published: Array[String] = [] ## Sentences already sold to users. Selling them again draws nobody new.
 
+var mode := "normal"
+var renting := false ## The PC works for others instead of training.
+var broke := false
+var breaker_resets := 0
+var upkeep := Upkeep.new()
+var crew := Crew.new()
+var mascot := Mascot.new()
+
+var _rating := {} ## Last rating of the current AI.
+var _rating_wait := 0.0
 var _training_debt := 0.0
 var _user_data := 0.0 ## Sentences the users have half written.
 var _rng := RandomNumberGenerator.new()
@@ -65,15 +86,21 @@ var _rng := RandomNumberGenerator.new()
 # --- Derived values ---
 
 func circuit_limit() -> float:
-	return (2400.0 if circuit_upgraded else 650.0) + (Rack.FEED_WATTS if rack.owned else 0.0)
+	var garage := 2400.0 if circuit_upgraded else 650.0
+	return garage * (Crew.CIRCUIT if crew.working("electrician", self) else 1.0) + (Rack.FEED_WATTS if rack.owned else 0.0)
 
 
-func circuit_load() -> float:
+## What the PC draws in `p_mode`, or as it is set now.
+func rig_watts(p_mode: String = "") -> float:
+	return rig.total("watts") * float(MODES[p_mode if p_mode != "" else mode].power)
+
+
+func circuit_load(p_mode: String = "") -> float:
 	var load_w := box_fans * float(BOX_FAN.watts) + rack.total("watts")
 	if cooling_unit:
 		load_w += float(COOLING_UNIT.watts)
 	if powered:
-		load_w += rig.total("watts")
+		load_w += rig_watts(p_mode)
 	return load_w
 
 
@@ -82,13 +109,42 @@ func compute(key: String) -> float:
 	return rig.total(key) + rack.total(key)
 
 
+## Dollars per minute for electricity.
+func bill(p_mode: String = "") -> float:
+	return circuit_load(p_mode) * POWER_PRICE * (Crew.BILL if crew.working("electrician", self) else 1.0) if not tripped else 0.0
+
+
+func wages() -> float:
+	return crew.wages() if not broke else 0.0
+
+
+## What is left each minute after the bill and the wages.
+func net() -> float:
+	return earning() - bill() - wages()
+
+
+## Training steps per second, everything counted.
+func speed() -> float:
+	var tf := rig.total("tf") * float(MODES[mode].speed) * (1.0 - Upkeep.WEAR_LOSS * upkeep.wear) + rack.total("tf")
+	var style := float(TextModel.STYLES[model().style][0]) if model() != null else 1.0
+	return tf * style * throttle() * (Crew.SPEED if crew.working("engineer", self) else 1.0) * (BROKE_SPEED if broke else 1.0)
+
+
+## What renting out the PC pays each minute.
+func rent_offer() -> float:
+	return RENT * sqrt(rig.total("tf") * float(MODES[mode].speed) * (1.0 - Upkeep.WEAR_LOSS * upkeep.wear)) * throttle()
+
+
 func throttle() -> float:
 	return clampf(1.0 - (temperature - THROTTLE_AT) / 25.0 * 0.75, 0.25, 1.0)
 
 
 ## What is being earned right now: the AIs need the rig on, rented servers earn by themselves.
 func earning() -> float:
-	return (income_per_minute() if powered else 0.0) + rack.total("rent")
+	var pc := 0.0
+	if powered and upkeep.online:
+		pc = income_per_minute() + (rent_offer() if renting else 0.0)
+	return pc + rack.total("rent")
 
 
 func income_per_minute() -> float:
@@ -121,24 +177,39 @@ func model_slots() -> int:
 	return int(compute("ai_slots"))
 
 
+## Rating.rate() of the current AI, a few seconds old at most.
+func rated() -> Dictionary:
+	if _rating.is_empty() and model() != null:
+		_rate_now()
+	return _rating
+
+
+func _rate_now() -> void:
+	_rating_wait = 6.0
+	_rating = Rating.rate(model()) if model() != null else {}
+	if model() != null and mascot.learn(float(_rating.score)):
+		happened.emit("stage", {"stage": mascot.stage})
+		changed.emit()
+
+
 func _memory_blocker(lines: int, words: int) -> String:
 	var limit := memory_limit()
 	if limit.sentences == 0:
-		return "Install some RAM first."
+		return Lang.t("Install some RAM first.")
 	if lines > int(limit.sentences):
-		return "%d sentences do not fit: your memory holds %d. Add more RAM." % [lines, limit.sentences]
+		return Lang.t("%d sentences do not fit: your memory holds %d. Add more RAM.", [lines, limit.sentences])
 	if words > int(limit.words):
-		return "%d different words do not fit: your memory holds %d. Add more RAM." % [words, limit.words]
+		return Lang.t("%d different words do not fit: your memory holds %d. Add more RAM.", [words, limit.words])
 	return ""
 
 
 func training_blocker() -> String:
 	if not powered:
-		return "The rig is off."
+		return Lang.t("The rig is off.")
 	if model() == null:
-		return "Create an AI first."
+		return Lang.t("Create an AI first.")
 	if model().sentences.is_empty():
-		return "Teach it some sentences first."
+		return Lang.t("Teach it some sentences first.")
 	return _memory_blocker(model().sentences.size(), model().vocabulary())
 
 
@@ -146,9 +217,9 @@ func training_blocker() -> String:
 
 func take(id: String) -> String:
 	if held != "":
-		return "Your hands are full."
+		return Lang.t("Your hands are full.")
 	if not id in inventory:
-		return "That part is not on the shelf."
+		return Lang.t("That part is not on the shelf.")
 	inventory.erase(id)
 	held = id
 	return _done()
@@ -156,7 +227,7 @@ func take(id: String) -> String:
 
 func shelve() -> String:
 	if held == "":
-		return "You are not holding anything."
+		return Lang.t("You are not holding anything.")
 	inventory.append(held)
 	held = ""
 	return _done()
@@ -169,16 +240,16 @@ func part_in(slot: String) -> String:
 ## Why the held part cannot go in `slot` right now, or "". An occupied slot swaps parts.
 func install_blocker(slot: String) -> String:
 	if held == "":
-		return "Pick up a part first."
+		return Lang.t("Pick up a part first.")
 	if Rack.is_slot(slot):
 		return rack.can_install(slot, held)
 	if powered:
-		return "Turn the rig off first."
+		return Lang.t("Turn the rig off first.")
 	var old := rig.part_in(slot)
 	if old == "":
 		return rig.can_install(slot, held)
 	if PartDB.category(held) != Rig.slot_category(slot):
-		return "%s does not fit the %s." % [PartDB.display_name(held), Rig.SLOT_NAMES[slot]]
+		return Lang.t("%s does not fit the %s.", [PartDB.display_name(held), Rig.SLOT_NAMES[slot]])
 	var reason := rig.can_remove(slot)
 	if reason == "":
 		rig.slots[slot] = ""
@@ -202,10 +273,10 @@ func install(slot: String) -> String:
 
 func remove(slot: String) -> String:
 	if held != "":
-		return "Your hands are full."
+		return Lang.t("Your hands are full.")
 	var in_rack := Rack.is_slot(slot)
 	if powered and not in_rack:
-		return "Turn the rig off first."
+		return Lang.t("Turn the rig off first.")
 	var reason := rack.can_remove(slot) if in_rack else rig.can_remove(slot)
 	if reason != "":
 		return reason
@@ -229,22 +300,118 @@ func toggle_node_open(index: int) -> String:
 
 func toggle_node_power(index: int) -> String:
 	if tripped and not rack.nodes[index].on:
-		return "The breaker is tripped. Reset it at the panel."
+		return Lang.t("The breaker is tripped. Reset it at the panel.")
 	var reason := rack.toggle_power(index)
 	if reason != "":
 		return reason
 	if circuit_load() > circuit_limit():
 		_trip()
-		return "The breaker tripped: too much load on this circuit."
+		return Lang.t("The breaker tripped: too much load on this circuit.")
 	return _done()
 
 
 func toggle_cable() -> String:
 	if powered:
-		return "Turn the rig off before unplugging it."
+		return Lang.t("Turn the rig off before unplugging it.")
 	if rig.part_in("psu") == "":
-		return "There is no power supply to plug in."
+		return Lang.t("There is no power supply to plug in.")
 	plugged = not plugged
+	return _done()
+
+
+## Whether the power supply can feed the PC in `p_mode` without tripping the breaker.
+func fits_mode(p_mode: String) -> bool:
+	return rig.missing_for_boot(float(MODES[p_mode].power)) == "" and circuit_load(p_mode) <= circuit_limit()
+
+
+func set_mode(p_mode: String) -> String:
+	if not MODES.has(p_mode):
+		return Lang.t("Unknown mode.")
+	var reason := rig.missing_for_boot(float(MODES[p_mode].power))
+	if powered and reason != "":
+		return reason
+	mode = p_mode
+	if circuit_load() > circuit_limit():
+		_trip()
+		return Lang.t("The breaker tripped: too much load on this circuit.")
+	return _done()
+
+
+func set_style(p_style: String) -> String:
+	if model() == null:
+		return Lang.t("Create an AI first.")
+	if not TextModel.STYLES.has(p_style):
+		return Lang.t("Unknown mode.")
+	model().style = p_style
+	return _done()
+
+
+## Lends the PC to others for money. It cannot train meanwhile.
+func set_renting(enabled: bool) -> String:
+	if enabled and not powered:
+		return Lang.t("The rig is off.")
+	renting = enabled
+	if enabled:
+		training = false
+	return _done()
+
+
+func hire(role: String) -> String:
+	if role in crew.hired:
+		return Lang.t("She already works here.")
+	if not role in crew.known:
+		return Lang.t("She is not available yet.")
+	if not _pay(float(Crew.ROLES[role].fee)):
+		return Lang.t("Not enough money.")
+	crew.hired.append(role)
+	happened.emit("hired", {"role": role})
+	return _done()
+
+
+func dismiss(role: String) -> String:
+	if not role in crew.hired:
+		return Lang.t("She does not work here.")
+	crew.hired.erase(role)
+	return _done()
+
+
+func wipe() -> String:
+	if upkeep.dust < 0.03:
+		return Lang.t("It is already clean.")
+	upkeep.dust = maxf(0.0, upkeep.dust - Upkeep.WIPE)
+	upkeep.cleaned += 1
+	return _done()
+
+
+func pick_up(spot: int) -> String:
+	if not spot in upkeep.mess:
+		return Lang.t("There is nothing there.")
+	upkeep.mess.erase(spot)
+	upkeep.cleaned += 1
+	return _done()
+
+
+## New paste, tight screws.
+func service() -> String:
+	if powered:
+		return Lang.t("Turn the rig off first.")
+	if upkeep.wear < 0.03:
+		return Lang.t("It is in perfect shape.")
+	upkeep.wear = 0.0
+	upkeep.serviced += 1
+	return _done()
+
+
+func restart_router() -> String:
+	if upkeep.online:
+		return Lang.t("The line is fine.")
+	upkeep.online = true
+	upkeep.reconnected += 1
+	return _done()
+
+
+func set_quiet(enabled: bool) -> String:
+	mascot.quiet = enabled
 	return _done()
 
 
@@ -252,27 +419,32 @@ func toggle_power() -> String:
 	if powered:
 		powered = false
 		training = false
+		renting = false
 		return _done()
 	if tripped:
-		return "The breaker is tripped. Reset it at the panel."
-	var reason := rig.missing_for_boot()
+		return Lang.t("The breaker is tripped. Reset it at the panel.")
+	var reason := rig.missing_for_boot(float(MODES[mode].power))
+	if reason != "" and mode != "normal" and rig.missing_for_boot() == "":
+		mode = "normal"
+		reason = ""
 	if reason != "":
 		return reason
 	if not plugged:
-		return "Plug the power cable into the wall."
+		return Lang.t("Plug the power cable into the wall.")
 	powered = true
 	if circuit_load() > circuit_limit():
 		_trip()
-		return "The breaker tripped: too much load on this circuit."
+		return Lang.t("The breaker tripped: too much load on this circuit.")
 	return _done()
 
 
 func reset_breaker() -> String:
 	if not tripped:
-		return "The breaker is fine."
+		return Lang.t("The breaker is fine.")
 	if circuit_load() > circuit_limit():
-		return "Still overloaded."
+		return Lang.t("Still overloaded.")
 	tripped = false
+	breaker_resets += 1
 	return _done()
 
 
@@ -283,18 +455,18 @@ func toggle_door() -> String:
 
 func buy(id: String) -> String:
 	if not PartDB.has(id):
-		return "Unknown part."
+		return Lang.t("Unknown part.")
 	if not _pay(PartDB.price(id)):
-		return "Not enough money."
+		return Lang.t("Not enough money.")
 	inventory.append(id)
 	return _done()
 
 
 func buy_box_fan() -> String:
 	if box_fans >= int(BOX_FAN.max):
-		return "No room for more box fans."
+		return Lang.t("No room for more box fans.")
 	if not _pay(float(BOX_FAN.price)):
-		return "Not enough money."
+		return Lang.t("Not enough money.")
 	box_fans += 1
 	if not tripped and circuit_load() > circuit_limit():
 		_trip()
@@ -303,27 +475,27 @@ func buy_box_fan() -> String:
 
 func buy_circuit_upgrade() -> String:
 	if circuit_upgraded:
-		return "Already installed."
+		return Lang.t("Already installed.")
 	if not _pay(CIRCUIT_UPGRADE_PRICE):
-		return "Not enough money."
+		return Lang.t("Not enough money.")
 	circuit_upgraded = true
 	return _done()
 
 
 func buy_rack() -> String:
 	if rack.owned:
-		return "You already have a rack."
+		return Lang.t("You already have a rack.")
 	if not _pay(RACK_PRICE):
-		return "Not enough money."
+		return Lang.t("Not enough money.")
 	rack.owned = true
 	return _done()
 
 
 func buy_cooling_unit() -> String:
 	if cooling_unit:
-		return "Already installed."
+		return Lang.t("Already installed.")
 	if not _pay(float(COOLING_UNIT.price)):
-		return "Not enough money."
+		return Lang.t("Not enough money.")
 	cooling_unit = true
 	if not tripped and circuit_load() > circuit_limit():
 		_trip()
@@ -333,11 +505,12 @@ func buy_cooling_unit() -> String:
 func create_model(title: String) -> String:
 	title = title.strip_edges().left(24)
 	if title == "":
-		return "Give your AI a name."
+		return Lang.t("Give your AI a name.")
 	if models.size() >= model_slots():
-		return "Install a drive first." if model_slots() == 0 else "Your drive is full: it holds %d AIs. Delete one or get a bigger drive." % model_slots()
+		return Lang.t("Install a drive first.") if model_slots() == 0 else Lang.t("Your drive is full: it holds %d AIs. Delete one or get a bigger drive.", [model_slots()])
 	models.append(TextModel.new(title))
 	active_model = models.size() - 1
+	_rating = {}
 	training = false
 	_training_debt = 0.0
 	return _done()
@@ -345,8 +518,9 @@ func create_model(title: String) -> String:
 
 func delete_model() -> String:
 	if model() == null:
-		return "There is no AI to delete."
+		return Lang.t("There is no AI to delete.")
 	models.remove_at(active_model)
+	_rating = {}
 	active_model = clampi(active_model, 0, maxi(models.size() - 1, 0))
 	training = false
 	return _done()
@@ -354,9 +528,10 @@ func delete_model() -> String:
 
 func select_model(index: int) -> String:
 	if index < 0 or index >= models.size():
-		return "Unknown AI."
+		return Lang.t("Unknown AI.")
 	if index != active_model:
 		active_model = index
+		_rating = {}
 		training = false
 		_training_debt = 0.0
 	return _done()
@@ -365,7 +540,7 @@ func select_model(index: int) -> String:
 ## Replaces what the current AI learns from. `text` has one sentence per line.
 func set_data(text: String) -> String:
 	if model() == null:
-		return "Create an AI first."
+		return Lang.t("Create an AI first.")
 	var lines := TextModel.parse(text)
 	if lines == model().sentences:
 		return ""
@@ -373,6 +548,7 @@ func set_data(text: String) -> String:
 	if reason != "":
 		return reason
 	model().set_sentences(lines)
+	_rating = {}
 	if lines.is_empty():
 		training = false
 	return _done()
@@ -383,6 +559,7 @@ func set_training(enabled: bool) -> String:
 		var reason := training_blocker()
 		if reason != "":
 			return reason
+		renting = false
 	training = enabled
 	return _done()
 
@@ -390,22 +567,23 @@ func set_training(enabled: bool) -> String:
 ## Adds bought sentences to the current AI, as many as its memory has room for.
 func buy_pack(id: String, premium: bool) -> String:
 	if model() == null:
-		return "Create an AI first."
+		return Lang.t("Create an AI first.")
 	if not DataPacks.all().has(id):
-		return "Unknown data."
+		return Lang.t("Unknown data.")
 	var lines: Array[String] = model().sentences.duplicate()
 	var added := 0
-	for line in DataPacks.sentences(id, premium, _rng):
+	for line in DataPacks.sentences(id, premium or crew.working("curator", self), _rng):
 		if _add_line(lines, line):
 			added += 1
 	if added == 0:
-		return "No room for more sentences. Delete some or add more RAM."
+		return Lang.t("No room for more sentences. Delete some or add more RAM.")
 	if not _pay(DataPacks.price(premium)):
-		return "Not enough money."
+		return Lang.t("Not enough money.")
 	for line in lines:
 		if not line in model().sentences and not line in model().bought:
 			model().bought.append(line)
 	model().set_sentences(lines)
+	_rating = {}
 	return _done()
 
 
@@ -434,8 +612,9 @@ func _tick_qualities(delta: float) -> void:
 	var item := model()
 	if item == null or item.has_memory or compute("ram") < MEMORY_RAM:
 		return
-	if float(Rating.rate(item).score) >= MEMORY_SCORE:
+	if float(rated().score) >= MEMORY_SCORE:
 		item.has_memory = true
+		_rating = {}
 		changed.emit()
 
 
@@ -457,7 +636,7 @@ func _tick_user_data(delta: float) -> void:
 			item = candidate
 	if item == null or item.users < 1.0 or item.sentences.is_empty():
 		return
-	_user_data += item.users * delta / USER_DATA_SECONDS
+	_user_data += item.users * delta / USER_DATA_SECONDS * (2.0 if crew.working("curator", self) else 1.0)
 	if _user_data < 1.0:
 		return
 	_user_data = 0.0
@@ -470,6 +649,7 @@ func _tick_user_data(delta: float) -> void:
 			if at > 0 and at < second.size() - 1:
 				var line := " ".join(first.slice(0, i) + second.slice(at))
 				if _add_line(lines, line):
+					item.gathered.append(line)
 					item.set_sentences(lines)
 					changed.emit()
 					return
@@ -480,12 +660,13 @@ func publish() -> String:
 	var reason := training_blocker()
 	if reason != "":
 		return reason
-	var rating := Rating.rate(model())
+	_rate_now()
+	var rating := _rating
 	if int(rating.counted) < Rating.MIN_SENTENCES:
-		return "It needs at least %d different sentences." % Rating.MIN_SENTENCES
+		return Lang.t("It needs at least %d different sentences.", [Rating.MIN_SENTENCES])
 	var score := float(rating.score)
 	if score <= 0.0:
-		return "Nobody would use it yet. Train it, and use sentences that share words and patterns."
+		return Lang.t("Nobody would use it yet. Train it, and use sentences that share words and patterns.")
 	var fresh: Array[String] = []
 	for line in Rating.distinct(model().sentences):
 		if not published.any(func(old: String) -> bool: return Rating.similar(line, old, FRESH)):
@@ -495,7 +676,7 @@ func publish() -> String:
 	var better := score - model().published_score if model().published_score > 0.0 else 0.0
 	var gained := USERS_PER_POINT * maxf(score * share, better)
 	if gained < 1.0:
-		return "Users already have this. Teach it new things or make it better."
+		return Lang.t("Users already have this. Teach it new things or make it better.")
 	model().users = minf(model().users + gained, maxf(model().users, score * USERS_PER_POINT))
 	model().published_score = maxf(score, model().published_score)
 	if score >= GOAL_SCORE:
@@ -509,15 +690,22 @@ func publish() -> String:
 func tick(delta: float) -> void:
 	_tick_thermals(delta)
 	_tick_qualities(delta)
-	money += earning() / 60.0 * delta
+	upkeep.tick(self, delta, _rng)
+	crew.tick(self, delta, _rng)
+	mascot.tick(self, delta, _rng)
+	_tick_money(delta)
+	var leaving := Mascot.LOYALTY[mascot.stage] if not mascot.quiet else 1.0
+	if crew.working("network", self):
+		leaving *= Crew.LOYALTY
 	for item in models:
-		item.users *= exp(-delta / USER_LIFE)
-	if powered:
-		_tick_user_data(delta)
+		item.users *= exp(-delta / USER_LIFE * leaving * (1.0 - TextModel.CARE_LOYALTY * item.care))
 	if not powered:
 		return
+	if upkeep.online:
+		_tick_user_data(delta)
 	if training and training_blocker() == "":
-		_training_debt += compute("tf") * model().pace * throttle() * delta
+		_rating_wait -= delta
+		_training_debt += speed() * model().pace * delta
 		# A wide vocabulary makes each step dearer, so fewer of them fit in a frame.
 		var limit := clampi(int(2400.0 / maxi(model().vocabulary(), 1)), 1, MAX_STEPS_PER_TICK)
 		var count := mini(int(_training_debt), limit)
@@ -525,6 +713,21 @@ func tick(delta: float) -> void:
 			# Cap the backlog so a slow frame never snowballs.
 			_training_debt = minf(_training_debt - count, float(MAX_STEPS_PER_TICK))
 			model().train(count, clampf((temperature - THROTTLE_AT) / 30.0, 0.0, 0.6))
+		if _rating_wait <= 0.0:
+			_rate_now()
+
+
+## The bill and the wages leave the money at zero at worst; then the crew stops and the PC slows down.
+func _tick_money(delta: float) -> void:
+	money += net() / 60.0 * delta
+	if money <= 0.0 and not broke and bill() + wages() > 0.0:
+		broke = true
+		happened.emit("broke", {})
+		changed.emit()
+	elif broke and money >= SOLVENT:
+		broke = false
+		changed.emit()
+	money = maxf(money, 0.0)
 
 
 func objective() -> String:
@@ -536,10 +739,10 @@ func checklist() -> Array[Array]:
 	var steps: Array[Array] = []
 	for slot: String in BUILD_ORDER:
 		var filled := rig.total("ram") > 0.0 if slot == "ram0" else rig.part_in(slot) != ""
-		steps.append([BUILD_ORDER[slot], filled])
-	steps.append(["Plug it into the wall", plugged])
-	steps.append(["Turn it on", powered])
-	steps.append(["Publish your first AI", not published.is_empty()])
+		steps.append([Lang.t(BUILD_ORDER[slot]), filled])
+	steps.append([Lang.t("Plug it into the wall"), plugged])
+	steps.append([Lang.t("Turn it on"), powered])
+	steps.append([Lang.t("Publish your first AI"), not published.is_empty()])
 	return steps
 
 
@@ -547,9 +750,11 @@ func checklist() -> Array[Array]:
 ## "outlet", "power", "computer", "breaker", "bay:<n>" (a server's front), "panel:<n>" (its controls) or "".
 func guide() -> Dictionary:
 	if tripped:
-		return _hint("Too much power was drawn. Reset the breaker.", "breaker")
+		return _hint(Lang.t("Too much power was drawn. Reset the breaker."), "breaker")
 	if held != "":
 		return _guide_held()
+	if not upkeep.online and users() >= 1.0:
+		return _hint(Lang.t("The internet is down. Restart the router."), "router")
 	for slot: String in BUILD_ORDER:
 		if rig.part_in(slot) != "" or (slot == "ram0" and rig.total("ram") > 0.0):
 			continue
@@ -559,23 +764,23 @@ func guide() -> Dictionary:
 			if PartDB.category(id) == kind:
 				var reason := rig.can_install(slot, id)
 				if reason == "":
-					return _hint("Take the %s from the shelf." % PartDB.display_name(id), "part:" + id)
+					return _hint(Lang.t("Take the %s from the shelf.", [PartDB.display_name(id)]), "part:" + id)
 				wrong = reason
 		if powered:
-			return _hint("Turn the rig off to add the %s." % str(BUILD_ORDER[slot]).to_lower(), "power")
-		return _hint(wrong if wrong != "" else "Buy a part at the computer: %s." % str(BUILD_ORDER[slot]).to_lower(), "computer")
+			return _hint(Lang.t("Turn the rig off to add the %s.", [Lang.t(BUILD_ORDER[slot]).to_lower()]), "power")
+		return _hint(wrong if wrong != "" else Lang.t("Buy a part at the computer: %s.", [Lang.t(BUILD_ORDER[slot]).to_lower()]), "computer")
 	if not plugged:
-		return _hint("Plug the rig into the wall outlet.", "outlet")
+		return _hint(Lang.t("Plug the rig into the wall outlet."), "outlet")
 	if not powered:
 		var problem := rig.missing_for_boot()
-		return _hint(problem if problem != "" else "Press the power button.", "computer" if problem != "" else "power")
+		return _hint(problem if problem != "" else Lang.t("Press the power button."), "computer" if problem != "" else "power")
 	if models.is_empty():
-		return _hint("Go to the computer and create your own AI.", "computer")
+		return _hint(Lang.t("Go to the computer and create your own AI."), "computer")
 	if published.is_empty():
-		return _hint("Teach your AI, train it, talk to it and publish it.", "computer")
+		return _hint(Lang.t("Teach your AI, train it, talk to it and publish it."), "computer")
 	if rack.owned:
 		return _guide_rack()
-	return _hint("Users drift away: improve your AI or make a new one, and upgrade your PC.", "")
+	return _hint(Lang.t("Users drift away: improve your AI or make a new one, and upgrade your PC."), "")
 
 
 func _guide_held() -> Dictionary:
@@ -587,34 +792,34 @@ func _guide_held() -> Dictionary:
 			continue
 		var blocker := install_blocker(slot)
 		if blocker == "":
-			return _hint("Put the %s in the %s." % [item, Rack.slot_name(slot) if Rack.is_slot(slot) else Rig.slot_title(slot, held)], "slot:" + slot)
-		if blocker == "Slide the server out first.":
+			return _hint(Lang.t("Put the %s in the %s.", [item, Rack.slot_name(slot) if Rack.is_slot(slot) else Rig.slot_title(slot, held)]), "slot:" + slot)
+		if blocker == Lang.t("Slide the server out first."):
 			return _hint(blocker, "bay:" + slot.split("/")[1])
 		if reason == "":
 			reason = blocker
-	if reason == "Turn the rig off first.":
+	if reason == Lang.t("Turn the rig off first."):
 		return _hint(reason, "power")
-	return _hint("%s Put it back." % reason if reason != "" else "Swap it with an installed part, or put it back.", "shelf")
+	return _hint(Lang.t("%s Put it back.", [reason]) if reason != "" else Lang.t("Swap it with an installed part, or put it back."), "shelf")
 
 
 func _guide_rack() -> Dictionary:
 	if not rack.owned:
-		return _hint("Next: buy a server rack at the computer.", "computer")
+		return _hint(Lang.t("Next: buy a server rack at the computer."), "computer")
 	if rack.switch_id == "":
-		return _hint("Buy a network switch for the rack.", "computer") if not "prop_net_switch" in inventory else _hint("Take the network switch from the shelf.", "part:prop_net_switch")
+		return _hint(Lang.t("Buy a network switch for the rack."), "computer") if not "prop_net_switch" in inventory else _hint(Lang.t("Take the network switch from the shelf."), "part:prop_net_switch")
 	for i in Rack.BAYS:
 		var node := rack.nodes[i]
 		if node.id == "" or node.on:
 			continue
 		if node.open:
-			return _hint("Add cards, then slide the server back in.", "bay:%d" % i)
-		return _hint("Turn the server on." if node.cabled else "Connect the server's power and network.", "panel:%d" % i)
+			return _hint(Lang.t("Add cards, then slide the server back in."), "bay:%d" % i)
+		return _hint(Lang.t("Turn the server on.") if node.cabled else Lang.t("Connect the server's power and network."), "panel:%d" % i)
 	if rack.online() == 0:
 		for id in inventory:
 			if PartDB.category(id) == "node":
-				return _hint("Take the server and mount it in the rack.", "part:" + id)
-		return _hint("Buy a server at the computer.", "computer")
-	return _hint("Servers online. Fill the rack!", "")
+				return _hint(Lang.t("Take the server and mount it in the rack."), "part:" + id)
+		return _hint(Lang.t("Buy a server at the computer."), "computer")
+	return _hint(Lang.t("Servers online. Fill the rack!"), "")
 
 
 static func _hint(text: String, target: String) -> Dictionary:
@@ -631,7 +836,8 @@ func to_dict() -> Dictionary:
 		"version": SAVE_VERSION, "money": money, "inventory": shelf, "slots": rig.slots.duplicate(),
 		"plugged": plugged, "tripped": tripped, "door_open": door_open,
 		"circuit_upgraded": circuit_upgraded, "box_fans": box_fans, "cooling_unit": cooling_unit, "temperature": temperature,
-		"rack": rack.to_dict(),
+		"rack": rack.to_dict(), "mode": mode, "breaker_resets": breaker_resets,
+		"upkeep": upkeep.to_dict(), "crew": crew.to_dict(), "mascot": mascot.to_dict(),
 		"active_model": active_model, "published": published.duplicate(), "garage_done": garage_done,
 		"ais": models.map(func(item: TextModel) -> Dictionary: return item.to_dict()),
 	}
@@ -661,6 +867,12 @@ static func from_dict(data: Variant) -> GameSim:
 	# Saves from before the rack existed have no entry for it.
 	if data.has("rack") and not (data.rack is Dictionary and sim.rack.load_dict(data.rack)):
 		return null
+	# So do saves from before the crew, the dust and Blubi.
+	for part: Array in [[sim.upkeep, "upkeep"], [sim.crew, "crew"], [sim.mascot, "mascot"]]:
+		if data.get(part[1]) is Dictionary:
+			part[0].load_dict(data[part[1]])
+	sim.mode = str(data.get("mode", "normal")) if MODES.has(data.get("mode", "normal")) else "normal"
+	sim.breaker_resets = maxi(0, int(data.get("breaker_resets", 0)))
 	sim.cooling_unit = bool(data.get("cooling_unit", false))
 	# Saves from before the player made their own AIs have no list: the fixed models are dropped.
 	var saved_ais: Variant = data.get("ais", [])
@@ -688,19 +900,21 @@ static func from_dict(data: Variant) -> GameSim:
 # --- Internals ---
 
 func _tick_thermals(delta: float) -> void:
-	var heat := rack.total("heat") + (rig.total("heat") if powered else 0.0)
+	var heat := rack.total("heat") + (rig.total("heat") * float(MODES[mode].power) if powered else 0.0)
 	var cooling := box_fans * float(BOX_FAN.cooling) if not tripped else 0.0
 	if cooling_unit and not tripped:
 		cooling += float(COOLING_UNIT.cooling)
 	if powered:
-		cooling += rig.total("cooling")
+		cooling += rig.total("cooling") * rig.airflow() * (1.0 - Upkeep.DUST_LOSS * upkeep.dust)
 	var excess := temperature - AMBIENT
 	var passive := excess * 0.08 * (2.6 if door_open else 1.0)
 	temperature = clampf(temperature + (heat * 0.012 - passive - excess * cooling * 0.0025) * delta, AMBIENT, 105.0)
 	if temperature >= SHUTDOWN_AT and (powered or rack.online() > 0):
 		powered = false
 		training = false
+		renting = false
 		rack.all_off()
+		happened.emit("overheated", {})
 		changed.emit()
 
 
@@ -709,6 +923,7 @@ func _trip() -> void:
 	powered = false
 	rack.all_off()
 	training = false
+	renting = false
 	changed.emit()
 
 

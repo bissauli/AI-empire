@@ -86,7 +86,7 @@ func _ready() -> void:
 	card.add_theme_constant_override("separation", 8)
 	_intro.add_child(card)
 	for line: Array in [["AI EMPIRE", 40, WARN], ["Build a computer. Power it. Teach it to think.", 20, INK], ["", 6, INK], ["Click to play", 26, GOOD], ["", 6, INK],
-			["WASD move  ·  Mouse look  ·  Left click use  ·  Right click put back  ·  Wheel zoom  ·  Esc menu", 15, DIM]]:
+			["WASD move  ·  Mouse look  ·  Left click use  ·  Right click put back  ·  Wheel zoom  ·  B silence Blubi  ·  Esc menu", 15, DIM]]:
 		var label := Label.new()
 		label.text = line[0]
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -127,22 +127,39 @@ func update(sim: GameSim, prompt: String, captured: bool, aim: Vector2) -> void:
 
 func _update_status(sim: GameSim) -> void:
 	var lines: Array[String] = []
-	lines.append("$%s   +$%s/min" % [_thousands(sim.money), _thousands(sim.earning())])
-	lines.append("Room %.0f °C    Power %d / %d W" % [sim.temperature, int(sim.circuit_load()), int(sim.circuit_limit())])
+	lines.append("$%s   %s$%.1f/min" % [_thousands(sim.money), "+" if sim.net() >= 0.0 else "-", absf(sim.net())])
+	lines.append(Lang.t("Room %.0f °C    Power %d / %d W", [sim.temperature, int(sim.circuit_load()), int(sim.circuit_limit())]))
 	if sim.compute("tf") > 0.0:
-		lines.append("Compute %.1f TF    Memory %d GB" % [sim.compute("tf"), int(sim.compute("ram"))])
+		lines.append(Lang.t("Compute %.1f TF    Memory %d GB", [sim.speed(), int(sim.compute("ram"))]))
+	if sim.powered and sim.mode != "normal":
+		lines.append(Lang.t("Eco mode") if sim.mode == "eco" else Lang.t("Turbo mode"))
 	if sim.training:
-		lines.append("Training %s, step %d" % [sim.model().title, sim.model().steps])
+		lines.append(Lang.t("Training %s: score %.1f", [sim.model().title, float(sim.rated().get("score", 0.0))]))
+	elif sim.renting:
+		lines.append(Lang.t("Rented out: $%.1f/min", [sim.rent_offer()]))
 	_stats.text = "\n".join(lines)
 	_stats_box.visible = not lines.is_empty()
-	_alerts.text = "Breaker tripped" if sim.tripped else "Too hot: running at %d%% speed" % int(sim.throttle() * 100) if sim.throttle() < 1.0 else ""
+	var alerts: Array[String] = []
+	if sim.tripped:
+		alerts.append(Lang.t("Breaker tripped"))
+	if sim.throttle() < 1.0:
+		alerts.append(Lang.t("Too hot: running at %d%% speed", [int(sim.throttle() * 100)]))
+	if not sim.upkeep.online:
+		alerts.append(Lang.t("No internet: users are not paying"))
+	if sim.broke:
+		alerts.append(Lang.t("No money: half speed, the crew stopped"))
+	if sim.upkeep.dust > 0.35:
+		alerts.append(Lang.t("Dust: %d%% less cooling", [int(sim.upkeep.dust * Upkeep.DUST_LOSS * 100.0)]))
+	if sim.upkeep.wear > 0.35:
+		alerts.append(Lang.t("Wear: %d%% less speed", [int(sim.upkeep.wear * Upkeep.WEAR_LOSS * 100.0)]))
+	_alerts.text = "\n".join(alerts)
 	_alerts.visible = _alerts.text != ""
 	_objective.text = sim.guide().text
 	_update_steps(sim.checklist())
 
 	_held_box.visible = sim.held != ""
 	if sim.held != "":
-		_held.text = "%s    %s    Right click: put back" % [PartDB.display_name(sim.held), PartDB.specs(sim.held)]
+		_held.text = Lang.t("%s    %s    Right click: put back", [PartDB.display_name(sim.held), PartDB.specs(sim.held)])
 
 
 ## Points to the marker while it is out of view.

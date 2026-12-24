@@ -38,7 +38,8 @@ func _clear_saves() -> void:
 
 
 ## Stands at `from`, looks at the hotspot and uses it, as a click would.
-func _use(spot: Hotspot, from: Vector3, label: String) -> void:
+## `centered`: aims at the middle of the box, for stacked ones that cover each other's top.
+func _use(spot: Hotspot, from: Vector3, label: String, centered: bool = false) -> void:
 	if spot == null:
 		check(false, label + " has a hotspot")
 		return
@@ -46,7 +47,7 @@ func _use(spot: Hotspot, from: Vector3, label: String) -> void:
 	await _frames(2)
 	main.player.position = from
 	main.player.velocity = Vector3.ZERO
-	main.player.look_toward(spot.target())
+	main.player.look_toward((spot.get_child(0) as Node3D).global_position if centered else spot.target())
 	await _frames(2)
 	var hit: Hotspot = main.player.aimed()
 	var seen: String = hit.describe.call() if hit != null else "nothing"

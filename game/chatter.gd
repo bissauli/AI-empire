@@ -1,0 +1,199 @@
+class_name Chatter
+extends Node
+## Decides who speaks and when. Blubi's advice comes from GameSim.mascot; the lines here only answer events.
+
+const WAIT: Array[float] = [26.0, 40.0, 55.0, 70.0] ## Seconds between Blubi's comments, by stage.
+const SAME := 150.0 ## Seconds before she repeats a subject by herself.
+const POINT := 14.0 ## Seconds the marker stays on what she pointed at.
+const LINES := {
+	"prank_mess": ["Blub! I was only storing it there.", "Oops. My fins are slippery."],
+	"prank_dust": ["Achoo! ...Now the PC is fluffy.", "I shook the carpet. We do not have a carpet."],
+	"prank_router": ["I turned the internet off and on again. Without the on.", "The router blinked at me. I won."],
+	"prank_turbo": ["I found the FAST button! Vroom!", "It was going slow so I pushed everything up."],
+	"prank_door": ["It was stuffy. I let the outside in!", "I opened the big door. Hello, street!"],
+	"outage": ["The internet fell over!", "The line dropped. The router is on the desk."],
+	"overheated": ["It is not on fire. I checked with my tongue.", "It shut down from the heat. Cool it before you turn it on."],
+	"broke": ["We have zero moneys!", "Out of money. Rent the PC out and we will recover."],
+	"helped": ["Look, look! I fixed it all by myself!", "Done. You keep working, I have this."],
+	"stage1": ["Wait... I understand words now?! Your AI is teaching me!"],
+	"stage2": ["I can see what is wrong before it breaks. I am sorry about the sock."],
+	"stage3": ["Your AI got so good that I can run half of this garage. Shall we?"],
+	"quiet": ["Fine. I will nap. Blub."],
+	"awake": ["I am back! What did I miss?"],
+	"hello": ["Hi! I am Blubi! I live here now. I have never touched a computer. Can I touch yours?"],
+}
+const CREW := { ## role -> what she says when she shows up, is hired, has fixed something, and when spoken to
+	"engineer": {"unlocked": "I heard fans! I am Akane, 26, hardware engineer. Need a hand with that PC?", "hired": "Deal! I will keep it tight and pasted.",
+		"talk": "The PC is %d%% worn. I undo it while it runs.", "ears": "The ears are warm, that is all. Do not ask."},
+	"electrician": {"unlocked": "Hikari, 31, licensed electrician. That panel of yours is asking for help.", "hired": "Good. Nobody gets shocked on my watch.",
+		"fixed": "Breaker reset. Watch the load.", "talk": "We draw %d W of %d. I save you $%.1f a minute."},
+	"cleaner": {"unlocked": "I am Sora, 24. I saw the dust from the street. May I?", "hired": "Thank you! Shoes off, please. Joking.",
+		"fixed": "Picked up. Blubi, this is the third time.", "talk": "Dust is at %d%%. I keep it down while you work."},
+	"curator": {"unlocked": "Yuki, 29. I read your data. We should talk about your data.", "hired": "I will only remove what teaches nothing. Your own words are safe.",
+		"curated": "Removed a repeated one: \"%s\"", "talk": "%d sentences, %d of them count. Change the words, keep the pattern."},
+	"network": {"unlocked": "Rin, 27, networks. Your router is from another century.", "hired": "Connected. If it blinks red, I am already there.",
+		"fixed": "We are back online.", "talk": "%d users online. They leave slower with me here."},
+}
+
+var sim: GameSim
+var garage: Garage
+var blubi: Blubi
+var speech := Speech.new()
+var _wait := 6.0
+var _greeted := false
+var _said := {} ## subject -> when it was last talked about, in seconds of play.
+var _clock := 0.0
+var _queue: Array[Array] = []
+var _speaker := ""
+
+
+func _ready() -> void:
+	add_child(speech)
+
+
+func setup(p_sim: GameSim, p_garage: Garage, p_blubi: Blubi) -> void:
+	sim = p_sim
+	garage = p_garage
+	blubi = p_blubi
+	_queue.clear()
+	speech.hush()
+	_said.clear()
+	_clock = 0.0
+	_wait = 6.0
+	_greeted = sim.powered or not sim.published.is_empty() or not sim.models.is_empty()
+	sim.happened.connect(_on_happened)
+	blubi.asked.connect(ask)
+	garage.crew.talked.connect(_on_talked)
+
+
+func update(delta: float, playing: bool, at_computer: bool) -> void:
+	speech.set_strip(at_computer)
+	blubi.talking = _speaker == "Blubi" and speech.speaking()
+	for role: String in garage.crew.workers:
+		if _speaker == Crew.ROLES[role].name and speech.speaking():
+			(garage.crew.workers[role] as Worker).speaking = 0.15
+	if not playing:
+		return
+	_clock += delta
+	if not _queue.is_empty() and not speech.speaking() and (speech._left < 1.2):
+		var next: Array = _queue.pop_front()
+		_speaker = next[0]
+		speech.say(next[0], next[1], next[2])
+	_wait -= delta
+	if _wait > 0.0 or sim.mascot.quiet or speech.busy():
+		return
+	_wait = WAIT[sim.mascot.stage] * randf_range(0.8, 1.2)
+	if not _greeted:
+		_greeted = true
+		_blubi("hello")
+		blubi.feel("star", 5.0)
+		_wait = 14.0
+		return
+	var idea := sim.mascot.advice(sim, randf())
+	if _clock - float(_said.get(idea.key, -SAME)) < SAME:
+		return
+	_tell(idea)
+
+
+## The player asked her: she answers at once and points at it, if she is clever enough to know where it is.
+func ask() -> void:
+	if sim.mascot.quiet:
+		sim.set_quiet(false)
+		return
+	_queue.clear()
+	speech.hush()
+	var idea := sim.mascot.advice(sim, randf())
+	_tell(idea)
+	_wait = WAIT[sim.mascot.stage]
+
+
+func _tell(idea: Dictionary) -> void:
+	_said[idea.key] = _clock
+	_add("Blubi", Lang.t(Mascot.TITLES[sim.mascot.stage]), idea.text)
+	blubi.feel("dizzy" if idea.key == "silly" else "smug" if sim.mascot.stage == 0 else "wow" if idea.key in ["breaker", "offline", "broke", "hot"] else "idle", 3.0)
+	if sim.mascot.stage >= 1 and idea.target != "":
+		garage.hint(idea.target, POINT)
+
+
+## Silenced or awake again.
+func quiet_changed() -> void:
+	_queue.clear()
+	_blubi("quiet" if sim.mascot.quiet else "awake")
+
+
+func _blubi(key: String) -> void:
+	var lines: Array = LINES[key]
+	# With two lines, the first is from before she knew better.
+	var index := 0 if sim.mascot.stage == 0 or lines.size() == 1 else 1
+	if key.begins_with("prank"):
+		index = randi() % lines.size()
+	_add("Blubi", Lang.t(Mascot.TITLES[sim.mascot.stage]), Lang.t(lines[index]))
+
+
+func _crew(role: String, key: String, args: Array = []) -> void:
+	_add(Crew.ROLES[role].name, Lang.t(Crew.ROLES[role].title), Lang.t(CREW[role][key], args))
+
+
+func _add(who: String, title: String, text: String) -> void:
+	if _queue.size() < 3:
+		_queue.append([who, title, text])
+
+
+func _on_happened(kind: String, data: Dictionary) -> void:
+	match kind:
+		"unlocked":
+			_crew(data.role, "unlocked")
+			garage.hint("crew:" + data.role, POINT)
+		"hired": _crew(data.role, "hired")
+		"fixed":
+			if CREW[data.role].has("fixed"):
+				_crew(data.role, "fixed")
+		"curated":
+			if _clock - float(_said.get("curated", -60.0)) > 60.0:
+				_said["curated"] = _clock
+				_crew("curator", "curated", [data.line])
+		"prank":
+			_blubi("prank_" + data.idea)
+			blubi.feel("smug", 3.5)
+			blubi.go(_place("mess:%d" % data.spot if data.idea == "mess" else {"dust": "bench", "turbo": "bench"}.get(data.idea, data.idea)))
+		"helped":
+			_blubi("helped")
+			blubi.feel("star", 3.5)
+			blubi.go(_place(data.job))
+		"stage":
+			_queue.clear()
+			_blubi("stage%d" % data.stage)
+			blubi.feel("star", 6.0)
+			blubi.refresh()
+		"outage", "overheated", "broke":
+			if not sim.mascot.quiet:
+				_blubi(kind)
+				blubi.feel("wow", 3.0)
+
+
+## Where she hovers to touch something.
+func _place(target: String) -> Vector3:
+	match target.get_slice(":", 0):
+		"mess": return Garage.MESS_AT[int(target.get_slice(":", 1))] + Vector3(0, 0.25, 0)
+		"router": return Garage.ROUTER_AT + Vector3(-0.3, 0.15, 0)
+		"door": return Vector3(1.75, 1.2, 2.6)
+		"breaker": return Vector3(1.75, 1.2, -2.5)
+	return Vector3(0.1, Garage.BENCH_TOP + 0.45, -1.95)
+
+
+func _on_talked(role: String) -> void:
+	_queue.clear()
+	speech.hush()
+	if role == "engineer" and randf() < 0.2:
+		_crew(role, "ears")
+	else:
+		_crew(role, "talk", _numbers(role))
+
+
+func _numbers(role: String) -> Array:
+	match role:
+		"engineer": return [int(sim.upkeep.wear * 100.0)]
+		"electrician": return [int(sim.circuit_load()), int(sim.circuit_limit()), sim.bill() / Crew.BILL - sim.bill() if sim.crew.working(role, sim) else 0.0]
+		"cleaner": return [int(sim.upkeep.dust * 100.0)]
+		"curator": return [sim.model().sentences.size(), int(sim.rated().counted)] if sim.model() != null else [0, 0]
+	return [int(sim.users())]

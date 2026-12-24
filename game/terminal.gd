@@ -12,6 +12,7 @@ signal failed(reason: String)
 const WINDOWS := { ## page -> [title, the colour of the block it belongs to]
 	"teach": ["MEMORY  >  what it reads", "d8dcae"],
 	"train": ["TRAINING RIG  >  watch it learn", "e0a458"],
+	"tune": ["TRAINING RIG  >  power and money", "e0a458"],
 	"talk": ["YOUR AI  >  talk to it", "7fd36b"],
 	"publish": ["THE INTERNET  >  release it", "d99aa8"],
 }
@@ -53,6 +54,8 @@ var _pack := OptionButton.new()
 var _cheap := Button.new()
 var _premium := Button.new()
 var _shop := Shop.new()
+var _team := Team.new()
+var _tuning := Tuning.new()
 var _memory_count := Label.new()
 var _memory_preview := Label.new()
 var _status := Label.new()
@@ -114,6 +117,14 @@ func setup(p_sim: GameSim) -> void:
 	_shop.offset_bottom = -52
 	_shop.setup(sim)
 	_shop.chosen.connect(_report)
+	root.add_child(_team)
+	_team.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_team.offset_left = 14
+	_team.offset_right = -20
+	_team.offset_top = 68
+	_team.offset_bottom = -52
+	_team.setup(sim)
+	_team.chosen.connect(_report)
 	_build_welcome(root)
 	var foot := _strip(root, Control.PRESET_BOTTOM_WIDE, -40, 0)
 	_label(_next, 22, YELLOW, foot)
@@ -134,8 +145,8 @@ func open() -> void:
 		station = "teach"
 	refresh()
 	_arrange(false)
-	var who := sim.model().title if sim.model() != null else "nobody"
-	_boot.start(["AI EMPIRE BIOS v0.1", "memory .............. ok", "cables .............. ok", "waking %s..." % who] as Array[String])
+	var who := sim.model().title if sim.model() != null else Lang.t("nobody")
+	_boot.start(["AI EMPIRE BIOS v0.1", Lang.t("memory .............. ok"), Lang.t("cables .............. ok"), Lang.t("waking %s...", [who])] as Array[String])
 	Sfx.play("power_on")
 	# Unseen until the tube has warmed up, then they land on the desk.
 	for block: BoardBlock in _board.blocks.values():
@@ -164,12 +175,23 @@ func close() -> void:
 		closed.emit()
 
 
+## After a change of language: what was written with numbers in it is written again.
+func rebuild() -> void:
+	_listed = ""
+	_shop._cards.clear()
+	_team.build()
+	if station == "publish":
+		_rate()
+
+
 func refresh() -> void:
 	if not visible:
 		return
 	_money.text = "$%d" % int(sim.money)
 	if station == "shop":
 		_shop.refresh()
+	elif station == "team":
+		_team.refresh()
 	_refresh_models()
 	if _shown != sim.model():
 		_shown = sim.model()
@@ -212,13 +234,13 @@ func _celebrate_news(model: TextModel) -> void:
 	var seen: Dictionary = _seen[model]
 	if model.has_memory and not seen.memory:
 		seen.memory = true
-		_party.show_news("IT REMEMBERS!", "%s now recalls what you tell it. +%d score" % [model.title, int(Rating.MEMORY_BONUS)])
+		_party.show_news(Lang.t("IT REMEMBERS!"), Lang.t("%s now recalls what you tell it. +%d score", [model.title, int(Rating.MEMORY_BONUS)]))
 	elif level > int(seen.level):
 		seen.level = level
-		_party.show_news("LEVEL %d!" % level, "%s got smarter." % model.title)
+		_party.show_news(Lang.t("LEVEL %d!", [level]), Lang.t("%s got smarter.", [model.title]))
 	if sim.garage_done and not _seen.has("garage"):
 		_seen["garage"] = true
-		_party.show_news("GARAGE COMPLETE!", "Your AI is out in the world. Phase 2 is coming.")
+		_party.show_news(Lang.t("GARAGE COMPLETE!"), Lang.t("Your AI is out in the world. Keep going: bigger PC, better AI, a server rack."))
 
 
 func go(to: String) -> void:
@@ -278,6 +300,8 @@ func _process(delta: float) -> void:
 		_refresh_live()
 		if station == "shop":
 			_shop.refresh()
+		elif station == "team":
+			_team.refresh()
 
 
 # --- Building ---
@@ -422,6 +446,9 @@ func _build_top(root: Control) -> void:
 	var shop := _button("SHOP", func() -> void: go("" if station == "shop" else "shop"))
 	_paint(shop, Color("d9c7a3"), INK)
 	top.add_child(shop)
+	var team := _button("TEAM", func() -> void: go("" if station == "team" else "team"))
+	_paint(team, Color("d99aa8"), INK)
+	top.add_child(team)
 	var leave := _button("X  ESC", close)
 	_paint(leave, Color("c2473d"), CHALK)
 	top.add_child(leave)
@@ -466,6 +493,7 @@ func _build_blocks() -> void:
 	_train.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(_train)
 	row.add_child(_button("WATCH", func() -> void: go("train")))
+	row.add_child(_button("TUNE", func() -> void: go("tune")))
 	rig.out_side = SIDE_BOTTOM
 
 	var ai := _block("ai", "3. YOUR AI", GREEN, Vector2(450, 340))
@@ -525,6 +553,9 @@ func _build_paper(root: Control) -> void:
 	_build_teach(_page("teach", column))
 	_watch.setup(sim)
 	_page("train", column).add_child(_watch)
+	_tuning.setup(sim)
+	_tuning.chosen.connect(_report)
+	_page("tune", column).add_child(_tuning)
 	_build_talk(_page("talk", column))
 	_build_publish(_page("publish", column))
 
@@ -590,10 +621,10 @@ func _build_teach(page: VBoxContainer) -> void:
 		_pack.set_item_metadata(_pack.item_count - 1, id)
 	page.add_child(_pack)
 	var row := _box(HBoxContainer.new(), 10, page)
-	_cheap = _button("used, with junk $%d" % int(DataPacks.price(false)), func() -> void: _buy_data(false))
+	_cheap = _button("", func() -> void: _buy_data(false))
 	_cheap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(_cheap)
-	_premium = _button("clean $%d" % int(DataPacks.price(true)), func() -> void: _buy_data(true))
+	_premium = _button("", func() -> void: _buy_data(true))
 	_premium.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(_premium)
 
@@ -649,19 +680,23 @@ func _refresh_models() -> void:
 func _refresh_live() -> void:
 	_take_new_sentences()
 	var model := sim.model()
-	var welcome := station != "shop" and (model == null or _naming)
+	var full := station in ["shop", "team"]
+	var welcome := not full and (model == null or _naming)
 	_welcome.visible = welcome
 	_welcome_back.visible = model != null
 	_note.visible = not welcome and model != null
 	_paper.visible = WINDOWS.has(station) and not welcome
 	_shop.visible = station == "shop"
+	_team.visible = station == "team"
+	if station == "tune":
+		_tuning.refresh()
 	for block: BoardBlock in _board.blocks.values():
-		block.visible = model != null and not welcome and station != "shop"
+		block.visible = model != null and not welcome and not full
 	for key: String in _pages:
 		(_pages[key] as Control).visible = key == station
 	if WINDOWS.has(station):
 		var color := Color(WINDOWS[station][1])
-		_paper_title.text = WINDOWS[station][0]
+		_paper_title.text = Lang.t(WINDOWS[station][0])
 		_paper.add_theme_stylebox_override("panel", _casing(color))
 		_paper_strip.add_theme_stylebox_override("panel", _box_style(color))
 
@@ -682,9 +717,11 @@ func _refresh_live() -> void:
 	var blocker := sim.training_blocker()
 	_delete.visible = model != null
 	_data.editable = model != null
-	_train.text = "STOP" if sim.training else "START"
+	_train.text = Lang.t("STOP") if sim.training else Lang.t("START")
 	_paint(_train, YELLOW if sim.training else CHALK, INK)
 	_publish.disabled = model == null
+	_cheap.text = Lang.t("used, with junk $%d", [int(DataPacks.price(false))])
+	_premium.text = Lang.t("clean $%d", [int(DataPacks.price(true))])
 	_cheap.disabled = model == null or sim.money < DataPacks.price(false)
 	_premium.disabled = model == null or sim.money < DataPacks.price(true)
 
@@ -719,22 +756,22 @@ func _mumble() -> void:
 
 func _refresh_blocks(model: TextModel, blocker: String) -> void:
 	var limit := sim.memory_limit()
-	_memory_count.text = "%d / %d sentences" % [model.sentences.size(), limit.sentences]
+	_memory_count.text = Lang.t("%d / %d sentences", [model.sentences.size(), limit.sentences])
 	_cells.show_use(model.sentences.size(), int(limit.sentences))
 	_crowd.users = int(sim.users())
 	var lines: Array[String] = []
 	for line in model.sentences.slice(maxi(0, model.sentences.size() - 2)):
 		lines.append("> " + line)
-	_memory_preview.text = "(empty)" if lines.is_empty() else "\n".join(lines)
-	_status.text = "learning..." if sim.training else blocker if blocker != "" else "plug the cable to start"
+	_memory_preview.text = Lang.t("(empty)") if lines.is_empty() else "\n".join(lines)
+	_status.text = Lang.t("learning...") if sim.training else blocker if blocker != "" else Lang.t("rented out: not training") if sim.renting else Lang.t("plug the cable to start")
 	var level := Rating.level(_score_now)
 	_title.text = model.title
 	_face.level = level
 	_talk_view.set_look(level, "asleep" if model.sentences.is_empty() else "learning" if sim.training else "idle")
 	_face.mood = "asleep" if model.sentences.is_empty() else "learning" if sim.training else "idle"
-	_score.text = "SCORE %.1f   LVL %d%s" % [_score_now, level, "   + MEMORY" if model.has_memory else ""]
-	_online.text = "%d users" % int(sim.users())
-	_income.text = "+$%d / min" % int(sim.earning())
+	_score.text = Lang.t("SCORE %.1f   LVL %d", [_score_now, level]) + ("   + " + Lang.t("MEMORY") if model.has_memory else "")
+	_online.text = Lang.t("%d users", [int(sim.users())])
+	_income.text = Lang.t("no internet") if not sim.upkeep.online else Lang.t("+$%d / min", [int(sim.earning())])
 
 
 ## The note on the desk: the long goal, and the next thing to do in the bottom bar.
@@ -742,27 +779,31 @@ func _refresh_guide(model: TextModel, blocker: String) -> void:
 	if sim.garage_done:
 		var level := Rating.level(_score_now)
 		var target: float = Rating.LEVELS[mini(level, Rating.LEVELS.size()) - 1]
-		_goal.text = "NEXT: score %d" % int(target)
+		_goal.text = Lang.t("NEXT: score %d", [int(target)])
 		_goal_bar.value = clampf(_score_now / target, 0.0, 1.0) * 100.0
 	else:
-		_goal.text = "GOAL: publish with %d" % int(GameSim.GOAL_SCORE)
+		_goal.text = Lang.t("GOAL: publish with %d", [int(GameSim.GOAL_SCORE)])
 		_goal_bar.value = clampf(_score_now / GameSim.GOAL_SCORE, 0.0, 1.0) * 100.0
-	var why := "Name your AI."
+	var why := Lang.t("Name your AI.")
 	if model != null:
 		if model.sentences.size() < Rating.MIN_SENTENCES and TextModel.parse(_data.text).size() >= Rating.MIN_SENTENCES:
-			why = "Press SAVE."
+			why = Lang.t("Press SAVE.")
 		elif model.sentences.size() < Rating.MIN_SENTENCES:
-			why = "Press WRITE and teach %s at least %d sentences." % [model.title, Rating.MIN_SENTENCES]
+			why = Lang.t("Press WRITE and teach %s at least %d sentences.", [model.title, Rating.MIN_SENTENCES])
 		elif _potential <= 0.0:
-			why = "Your sentences have nothing in common yet. Repeat a pattern."
+			why = Lang.t("Your sentences have nothing in common yet. Repeat a pattern.")
 		elif _learned.value < 80.0:
-			why = blocker if blocker != "" else "Let it train. It keeps going if you leave the computer." if sim.training else "Drag a cable from MEMORY to the TRAINING RIG."
+			why = blocker if blocker != "" else Lang.t("Let it train. It keeps going if you leave the computer.") if sim.training else Lang.t("Drag a cable from MEMORY to the TRAINING RIG.")
 		elif model.published_score <= 0.0:
-			why = "It is ready. Drag a cable from YOUR AI to THE INTERNET."
+			why = Lang.t("It is ready. Drag a cable from YOUR AI to THE INTERNET.")
 		else:
-			why = "Talk to it, teach it more, or buy better parts in the SHOP."
+			why = Lang.t("Talk to it, teach it more, or buy better parts in the SHOP.")
 	if station == "shop":
-		why = "What you buy waits on the shelf. Press SHOP again to go back."
+		why = Lang.t("What you buy waits on the shelf. Press SHOP again to go back.")
+	elif station == "team":
+		why = Lang.t("Press TEAM again to go back.")
+	elif not sim.upkeep.online:
+		why = Lang.t("The internet is down. Restart the router, next to this computer.")
 	_next.text = ">  " + why
 
 
@@ -770,7 +811,7 @@ func _refresh_room() -> void:
 	var lines := TextModel.parse(_data.text)
 	var limit := sim.memory_limit()
 	var words := TextModel.word_count(lines)
-	_room.text = "%d / %d sentences    %d / %d words" % [lines.size(), limit.sentences, words, limit.words]
+	_room.text = Lang.t("%d / %d sentences    %d / %d words", [lines.size(), limit.sentences, words, limit.words])
 	_room.add_theme_color_override("font_color", RED if lines.size() > int(limit.sentences) or words > int(limit.words) else FADED)
 
 
@@ -798,11 +839,11 @@ func _show_worth() -> void:
 	if lines.is_empty():
 		_worth.text = ""
 	elif int(worth.counted) < Rating.MIN_SENTENCES:
-		_worth.text = "Worth nothing yet: %d of %d different sentences needed." % [worth.counted, Rating.MIN_SENTENCES]
+		_worth.text = Lang.t("Worth nothing yet: %d of %d different sentences needed.", [worth.counted, Rating.MIN_SENTENCES])
 	else:
-		_worth.text = "Data worth %.1f when fully learned · %d of %d sentences count" % [worth.potential, worth.counted, lines.size()]
+		_worth.text = Lang.t("Data worth %.1f when fully learned · %d of %d sentences count", [worth.potential, worth.counted, lines.size()])
 		if float(worth.potential) <= 0.0:
-			_worth.text += "\nRepeat patterns, changing one or two words."
+			_worth.text += "\n" + Lang.t("Repeat patterns, changing one or two words.")
 
 
 func _buy_data(premium: bool) -> void:
@@ -842,7 +883,7 @@ func _create() -> void:
 
 func _ask_delete() -> void:
 	var dialog := ConfirmationDialog.new()
-	dialog.dialog_text = "Delete %s? What it learned is lost." % sim.model().title
+	dialog.dialog_text = Lang.t("Delete %s? What it learned is lost.", [sim.model().title])
 	dialog.confirmed.connect(func() -> void: _report(sim.delete_model()))
 	dialog.visibility_changed.connect(func() -> void:
 		if not dialog.visible:
@@ -857,20 +898,20 @@ func _rate() -> void:
 	var rating := Rating.rate(sim.model())
 	var users := int(float(rating.score) * GameSim.USERS_PER_POINT)
 	var lines: Array[String] = [
-		"SCORE ............... %.1f" % rating.score,
-		"Unseen sentences .... %d%%" % roundi(float(rating.accuracy) * 100.0),
-		"Words guessed ....... %d" % rating.words,
-		"Learned ............. %d%%" % roundi(float(rating.learned) * 100.0),
-		"Your own writing .... %d%% (bought counts half)" % roundi(float(rating.own) * 100.0),
-		"Memory bonus ........ %s" % ("+%.1f" % Rating.MEMORY_BONUS if sim.model().has_memory else "needs 8 GB and score 3"),
-		"Garage goal ......... %s" % ("DONE" if sim.garage_done else "publish with %d" % int(GameSim.GOAL_SCORE)),
+		Lang.t("SCORE ............... %.1f", [rating.score]),
+		Lang.t("Unseen sentences .... %d%%", [roundi(float(rating.accuracy) * 100.0)]),
+		Lang.t("Words guessed ....... %d", [rating.words]),
+		Lang.t("Learned ............. %d%%", [roundi(float(rating.learned) * 100.0)]),
+		Lang.t("Your own writing .... %d%% (bought counts half)", [roundi(float(rating.own) * 100.0)]),
+		Lang.t("Memory bonus ........ %s", ["+%.1f" % Rating.MEMORY_BONUS if sim.model().has_memory else Lang.t("needs 8 GB and score 3")]),
+		Lang.t("Garage goal ......... %s", [Lang.t("DONE") if sim.garage_done else Lang.t("publish with %d", [int(GameSim.GOAL_SCORE)])]),
 		"",
-		"Expected: %d users, $%d per minute." % [users, int(users * GameSim.PAY_PER_USER)],
+		Lang.t("Expected: %d users, $%d per minute.", [users, int(users * GameSim.PAY_PER_USER)]),
 	]
 	if int(rating.counted) < Rating.MIN_SENTENCES:
-		lines.append("Needs %d different sentences to score." % Rating.MIN_SENTENCES)
+		lines.append(Lang.t("Needs %d different sentences to score.", [Rating.MIN_SENTENCES]))
 	if not rating.ignored.is_empty():
-		lines.append("\nRejected (repeated pattern):")
+		lines.append("\n" + Lang.t("Rejected (repeated pattern):"))
 		for line: String in rating.ignored:
 			lines.append("  x " + line)
 	_rating.text = "\n".join(lines)
@@ -884,7 +925,7 @@ func _do_publish() -> void:
 		_rate()
 		_face.cheer()
 		Sfx.play("done", -2.0)
-		_party.show_news("ONLINE!", "%d people are using %s." % [int(sim.users()), sim.model().title])
+		_party.show_news(Lang.t("ONLINE!"), Lang.t("%d people are using %s.", [int(sim.users()), sim.model().title]))
 	_report(reason)
 
 

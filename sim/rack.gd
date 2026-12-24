@@ -42,9 +42,9 @@ static func slot_category(slot: String) -> String:
 
 static func slot_name(slot: String) -> String:
 	if slot == "rack/switch":
-		return "switch bay"
+		return Lang.t("switch bay")
 	var bits := slot.split("/")
-	return "server bay %d" % (int(bits[1]) + 1) if bits.size() == 2 else "card slot %d" % (int(bits[2]) + 1)
+	return Lang.t("server bay %d", [int(bits[1]) + 1]) if bits.size() == 2 else Lang.t("card slot %d", [int(bits[2]) + 1])
 
 
 func node_of(slot: String) -> Dictionary:
@@ -71,46 +71,46 @@ func put(slot: String, id: String) -> void:
 
 func can_install(slot: String, id: String) -> String:
 	if not owned:
-		return "Buy the server rack first."
+		return Lang.t("Buy the server rack first.")
 	if PartDB.category(id) != slot_category(slot):
-		return "%s does not fit the %s." % [PartDB.display_name(id), slot_name(slot)]
+		return Lang.t("%s does not fit the %s.", [PartDB.display_name(id), slot_name(slot)])
 	if part_in(slot) != "":
-		return "The %s is already occupied." % slot_name(slot)
+		return Lang.t("The %s is already occupied.", [slot_name(slot)])
 	if slot_category(slot) == "accel":
 		var node := node_of(slot)
 		if int(slot.split("/")[2]) >= int(PartDB.stat(node.id, "bays") if node.id != "" else 0.0):
-			return "Only the 4U chassis takes cards."
+			return Lang.t("Only the 4U chassis takes cards.")
 		if node.on:
-			return "Turn this server off first."
+			return Lang.t("Turn this server off first.")
 		if not node.open:
-			return "Slide the server out first."
+			return Lang.t("Slide the server out first.")
 	return ""
 
 
 func can_remove(slot: String) -> String:
 	if part_in(slot) == "":
-		return "Nothing to remove there."
+		return Lang.t("Nothing to remove there.")
 	if slot == "rack/switch":
 		for node in nodes:
 			if node.cabled:
-				return "Servers are still connected to the switch."
+				return Lang.t("Servers are still connected to the switch.")
 		return ""
 	var node := node_of(slot)
 	if node.on:
-		return "Turn this server off first."
+		return Lang.t("Turn this server off first.")
 	if slot_category(slot) == "accel":
-		return "" if node.open else "Slide the server out first."
+		return "" if node.open else Lang.t("Slide the server out first.")
 	if node.cards != ["", "", "", ""]:
-		return "Take its cards out first."
+		return Lang.t("Take its cards out first.")
 	return ""
 
 
 ## Pulling a server out of the rack disconnects it again.
 func connect_node(index: int) -> String:
 	if nodes[index].id == "":
-		return "There is no server in that bay."
+		return Lang.t("There is no server in that bay.")
 	if switch_id == "":
-		return "Install a network switch in the rack first."
+		return Lang.t("Install a network switch in the rack first.")
 	nodes[index].cabled = true
 	return ""
 
@@ -118,9 +118,9 @@ func connect_node(index: int) -> String:
 func toggle_open(index: int) -> String:
 	var node := nodes[index]
 	if PartDB.stat(node.id, "bays") < 1.0:
-		return "This server is sealed."
+		return Lang.t("This server is sealed.")
 	if node.on:
-		return "Turn this server off first."
+		return Lang.t("Turn this server off first.")
 	node.open = not node.open
 	return ""
 
@@ -129,9 +129,9 @@ func toggle_power(index: int) -> String:
 	var node := nodes[index]
 	if not node.on:
 		if node.open:
-			return "Slide the server back in first."
+			return Lang.t("Slide the server back in first.")
 		if not node.cabled:
-			return "Connect its power and network first."
+			return Lang.t("Connect its power and network first.")
 	node.on = not node.on
 	return ""
 

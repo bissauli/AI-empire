@@ -5,6 +5,9 @@ extends AIModel
 
 const BATCH := 1 ## Words studied per step: one, so learning takes minutes.
 const RATE := 0.28
+## How it studies: [pace, care]. Skimming is quick, but it leaves an AI that slips and loses its users sooner.
+const STYLES := {"careful": [0.6, 1.0], "normal": [1.0, 0.0], "bold": [2.0, -1.0]}
+const CARE_LOYALTY := 0.35 ## Users leave up to this much slower, or faster, depending on the care it studied with.
 const START := 0
 const END := 1
 const MAX_SENTENCE_WORDS := 20
@@ -13,6 +16,9 @@ var sentences: Array[String] = []
 var users := 0.0 ## Paying users. They leave over time.
 var published_score := 0.0 ## Best score this AI was ever published with.
 var bought: Array[String] = [] ## Sentences that came in a data pack, not from the player or its users.
+var gathered: Array[String] = [] ## Sentences its users wrote.
+var style := "normal"
+var care := 0.0 ## How its last studies were done, from -1 (skimmed) to 1 (careful).
 var has_memory := false ## The first quality: it recalls what it was told in the chat.
 var heard: Array[String] = [] ## The last things said to it.
 
@@ -69,6 +75,24 @@ func set_sentences(lines: Array[String]) -> void:
 				seen[word] = true
 				words.append(word)
 	_resize(words)
+
+
+## The sentences the player did not write.
+func gathered_or_bought() -> Array[String]:
+	return sentences.filter(func(line: String) -> bool: return line in bought or line in gathered)
+
+
+## Removes one sentence that adds nothing to the score and was not written by the player. Returns it, or "".
+func drop_repeated() -> String:
+	var kept := Rating.distinct(sentences)
+	for i in range(sentences.size() - 1, -1, -1):
+		var line := sentences[i]
+		if (line in bought or line in gathered) and (not line in kept or sentences.count(line) > 1):
+			var rest := sentences.duplicate()
+			rest.remove_at(i)
+			set_sentences(rest)
+			return line
+	return ""
 
 
 func vocabulary() -> int:
@@ -144,6 +168,7 @@ func _train(count: int, noise: float) -> float:
 	logits.resize(size)
 	probs.resize(size)
 	var total := 0.0
+	care = lerpf(care, float(STYLES[style][1]), minf(count * BATCH / (_pairs.size() * 3.0), 1.0))
 	for _i in count * BATCH:
 		var pair := _pairs[_cursor % _pairs.size()]
 		_cursor = (_cursor + 1) % _pairs.size()
@@ -312,7 +337,7 @@ func preview() -> String:
 
 func to_dict() -> Dictionary:
 	var data := super.to_dict()
-	data.merge({"name": title, "sentences": sentences, "words": _words, "users": users, "published_score": published_score, "bought": bought, "has_memory": has_memory, "heard": heard})
+	data.merge({"name": title, "sentences": sentences, "words": _words, "users": users, "published_score": published_score, "bought": bought, "gathered": gathered, "style": style, "care": care, "has_memory": has_memory, "heard": heard})
 	return data
 
 
@@ -333,6 +358,9 @@ func load_dict(data: Dictionary) -> bool:
 	_resize(words)
 	users = maxf(0.0, float(data.get("users", 0.0)))
 	bought.assign(_lines(data.get("bought")))
+	gathered.assign(_lines(data.get("gathered")))
+	style = str(data.get("style", "normal")) if STYLES.has(data.get("style", "normal")) else "normal"
+	care = clampf(float(data.get("care", 0.0)), -1.0, 1.0)
 	heard.assign(_lines(data.get("heard")))
 	has_memory = bool(data.get("has_memory", false))
 	published_score = maxf(0.0, float(data.get("published_score", 0.0)))

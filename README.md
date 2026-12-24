@@ -9,7 +9,25 @@ power it, train small real AI models on it, pass their exams, earn money and upg
 2. Plug the rig into the wall and press the power button.
 3. At the computer: create your own AI, write the sentences it learns from, train it and talk to it.
 4. Publish it. Users pay by the minute and drift away, so improve it or make a new one.
-5. Buy parts in the shop. Watch the room temperature and the circuit breaker.
+5. Buy parts in the shop, or a case. Watch the heat, the breaker, the power bill, the dust and the wear.
+6. Choose how to train: Eco, Normal or Turbo; Careful, Normal or Bold; or rent the PC out instead.
+7. Hire help, or keep doing it all by hand.
+
+## Who lives in the garage
+
+**Blubi** is a tiny whale girl who says what to do next. She learns from your best AI: she starts as a pest who drops socks
+and presses buttons (score 0), then an apprentice (3), a helper (8) and a genius (13) who fixes things by herself.
+Her advice comes from the state of the game. Key B silences her, and nothing she does loses progress.
+
+| Role | Takes care of | Effect | Without her |
+| --- | --- | --- | --- |
+| Akane, engineer | Wear | +10% speed, no wear build-up | Service the PC with it turned off |
+| Hikari, electrician | Bill and breaker | -25% bill, +15% limit, resets it | Walk to the panel |
+| Sora, cleaner | Dust and mess | Keeps the dust down | Air duster, pick things up |
+| Yuki, data curator | Junk data | Clean packs, users write twice as much | Read and delete lines |
+| Rin, network technician | Internet drops | Back in seconds, users leave 25% slower | Restart the router |
+
+Each one shows up when you first meet her problem, costs a fee plus a wage per minute, and can be hired in person or from TEAM on the computer.
 
 The text AI is a real word predictor: it looks at the previous two words. Its score is how well its
 data predicts sentences left out of the count, scaled by how much it has learned; only three
@@ -25,7 +43,8 @@ sentences of one pattern count (`sim/ai/rating.gd`). Data can be typed, bought i
 The vision and maze models (`sim/ai/`) are not in the game yet: they come in later stages
 (see `DISENO_FASE1.md`).
 
-Controls: WASD, Shift, mouse, wheel to zoom, left click to use, right click to put a part back, Esc.
+Controls: WASD, Shift, mouse, wheel to zoom, left click to use, right click to put a part back, B to silence Blubi, Esc.
+Languages: English and Spanish, in the Esc menu.
 
 ## Branches
 
@@ -39,6 +58,10 @@ Controls: WASD, Shift, mouse, wheel to zoom, left click to use, right click to p
 The game's sounds are the recordings in `assets/audio/`. `game/sfx.gd` says which one each event plays.
 Their source and licence are not recorded here yet; confirm them before publishing a build.
 
+## Characters
+
+The crew share a body based on "Akane" by minto_akayama (CC0), with new hair, clothes and tools. Blubi is original.
+
 ## Roadmap
 
 - [x] Garage: build, power, train, exam, shop, thermals, breaker, save
@@ -46,6 +69,7 @@ Their source and licence are not recorded here yet; confirm them before publishi
 - [x] Parts modelled at real size, seated in real sockets, with cables between their connectors
 - [x] Server rack: servers on rails, accelerators, switch and patch cables
 - [x] Browser demo (branch `demo`)
+- [x] PC cases, upkeep, crew, companion and Spanish
 - [ ] Network and multi-cable routing
 - [ ] Undo/redo, key rebinding
 

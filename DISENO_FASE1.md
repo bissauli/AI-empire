@@ -1,6 +1,6 @@
 # Diseño Fase 1 — Sandbox "Hacé tu propia IA"
 
-Borrador. Sin encargos ni clientes: el jugador decide qué IA hacer y con qué. La interfaz va en inglés y español (hay que actualizar `AGENTS.md`, que hoy pide solo inglés); lo que escribe el jugador puede estar en cualquier idioma.
+Borrador. Sin encargos ni clientes: el jugador decide qué IA hacer y con qué. La interfaz va en inglés y español (`data/es.json`); lo que escribe el jugador puede estar en cualquier idioma.
 
 ## Objetivo
 
@@ -107,7 +107,7 @@ Cada etapa trae algo nuevo para crear y un problema nuevo. La Fase 1 es solo el 
 - **Recuerdo de modelos:** un estante con las IA anteriores, que se pueden volver a probar.
 - **El garage se conserva** como rincón propio, con la primera PC.
 - **Meta final:** un modelo grande que necesita el data center; después, modo libre.
-- **Fuera:** empleados, ciudad y co-op.
+- **Fuera:** ciudad y co-op. Los empleados entraron el 24/12/2026, como compañeras con un rol cada una.
 
 ## Fases (bosquejo)
 
@@ -182,11 +182,38 @@ La Fase 1 es el texto en el garage (arriba). Visión y agente pasan de 1b y 1c a
 - **Modelos:** mezcla. Reales en las primeras etapas y en parte simulados en las altas.
 - **Primera cualidad:** memoria (recuerda lo que se le dijo antes).
 
+## Compañeras (24/12/2026)
+
+Lo que está hecho en el juego. Las reglas están en `sim/mascot.gd`, `sim/crew.gd` y `sim/upkeep.gd`.
+
+**Loop:** armar la PC → enseñar y entrenar → publicar → cobrar → mejorar o contratar. Cada elección cuesta algo:
+
+| Elección | A favor | En contra |
+| --- | --- | --- |
+| Eco / Normal / Turbo | 60% / 100% / 135% de velocidad | Turbo consume y calienta más, y desgasta el triple |
+| Cuidadoso / Normal / Audaz | Audaz aprende el doble de rápido | Sus usuarios se van antes; con Cuidadoso se quedan más |
+| Alquilar la PC | Plata segura | No entrena mientras tanto |
+| Abrir el portón | Enfría | Entra polvo |
+| Gabinete | 65% menos de polvo y 6 ventiladores más | Precio; una placa muy gruesa no entra en la segunda ranura |
+
+**Blubi** sigue el mejor puntaje del jugador:
+
+| Etapa | Puntaje | Qué hace |
+| --- | --- | --- |
+| Plaga | 0 | Dice tonterías, tira cosas al piso, aprieta botones |
+| Aprendiz | 3 | Señala el problema correcto, con algún disparate; todavía deja cosas en el piso |
+| Ayudante | 8 | Da números, no molesta más, recoge el piso y los usuarios se van 10% más lento |
+| Genia | 13 | Además reinicia el router y el disyuntor, y los usuarios se van 20% más lento |
+
+Con la tecla B se calla y deja de molestar. Nada de lo que hace borra progreso.
+
+**Sin dinero** no se pierde la partida: el equipo para y la PC va a la mitad hasta juntar plata. Alquilarla es la salida, y reemplaza al "trabajo temporal".
+
 ## Falta planificar
 
 1. Economía: precios, pago por punto y ritmo de cada etapa.
 2. Puntaje de visión y agentes.
-3. El trabajo temporal.
+3. ~~El trabajo temporal.~~ Resuelto con el alquiler de la PC.
 4. Primeros 10 minutos y pantallas de la compu.
 5. Rivales y ranking.
 6. Si el jugador le pone nombre, personalidad o avatar a su IA.

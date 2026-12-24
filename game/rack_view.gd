@@ -201,10 +201,10 @@ func _describe_slot(slot: String) -> String:
 		var stuck := sim.rack.can_remove(slot)
 		if stuck != "":
 			return "!%s: %s" % [PartDB.display_name(id), stuck] if slot == "rack/switch" else ""
-		return "Remove %s" % PartDB.display_name(id)
+		return Lang.t("Remove %s", [PartDB.display_name(id)])
 	if PartDB.category(sim.held) != Rack.slot_category(slot) or id != "" or sim.rack.can_install(slot, sim.held) != "":
 		return ""
-	return "Install %s in the %s" % [PartDB.display_name(sim.held), Rack.slot_name(slot)]
+	return Lang.t("Install %s in the %s", [PartDB.display_name(sim.held), Rack.slot_name(slot)])
 
 
 func _use_slot(slot: String) -> String:
@@ -219,16 +219,16 @@ func _describe_bay(i: int) -> String:
 	if node.id == "":
 		if sim.held == "" or PartDB.category(sim.held) != "node" or not _ghost_key.contains(slot):
 			return ""
-		return "Mount %s here" % PartDB.display_name(sim.held)
+		return Lang.t("Mount %s here", [PartDB.display_name(sim.held)])
 	var item := PartDB.display_name(node.id)
 	if PartDB.stat(node.id, "bays") > 0.0:
 		if node.on:
-			return "!%s: turn it off to slide it out." % item
-		return "Slide %s %s" % [item, "back in" if node.open else "out"]
+			return "!" + Lang.t("%s: turn it off to slide it out.", [item])
+		return Lang.t("Slide %s back in", [item]) if node.open else Lang.t("Slide %s out", [item])
 	if sim.held != "":
 		return ""
 	var stuck := sim.rack.can_remove(slot)
-	return "Take %s out" % item if stuck == "" else "!%s: %s" % [item, stuck]
+	return Lang.t("Take %s out", [item]) if stuck == "" else "!%s: %s" % [item, stuck]
 
 
 func _use_bay(i: int) -> String:
@@ -246,13 +246,13 @@ func _describe_panel(i: int) -> String:
 		# With the chassis out, the panel is how an empty server leaves the rack.
 		if sim.held == "":
 			var stuck := sim.rack.can_remove("rack/%d" % i)
-			return "Take %s out of the rack" % PartDB.display_name(node.id) if stuck == "" else "!" + stuck
+			return Lang.t("Take %s out of the rack", [PartDB.display_name(node.id)]) if stuck == "" else "!" + stuck
 		return ""
 	if node.on:
-		return "Turn the server off"
+		return Lang.t("Turn the server off")
 	if node.cabled:
-		return "Turn the server on (%d W)" % int(sim.rack.node_total(i, "watts"))
-	return "Connect power and network" if sim.rack.switch_id != "" else "!Install a network switch in the rack first."
+		return Lang.t("Turn the server on (%d W)", [int(sim.rack.node_total(i, "watts"))])
+	return Lang.t("Connect power and network") if sim.rack.switch_id != "" else "!" + Lang.t("Install a network switch in the rack first.")
 
 
 func _use_panel(i: int) -> String:

@@ -3,9 +3,9 @@ extends RefCounted
 ## JSON save written to a temp file first, so a failed write never loses the old one.
 
 
-static func write(path: String, sim: GameSim, sensitivity: float) -> bool:
+static func write(path: String, sim: GameSim, options: Dictionary) -> bool:
 	var data := sim.to_dict()
-	data["sensitivity"] = sensitivity
+	data.merge(options)
 	var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if file == null:
 		return false

@@ -17,7 +17,7 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	if users <= 0:
-		draw_string(get_theme_default_font(), Vector2(0, size.y * 0.6), "nobody is here yet", HORIZONTAL_ALIGNMENT_CENTER, size.x, 20, Color("6f776d"))
+		draw_string(get_theme_default_font(), Vector2(0, size.y * 0.6), Lang.t("nobody is here yet"), HORIZONTAL_ALIGNMENT_CENTER, size.x, 20, Color("6f776d"))
 		return
 	for i in mini(users, MOST):
 		var at := Vector2((i % 12) * size.x / 12.0 + 4.0, (i / 12) * 24.0 + 2.0)

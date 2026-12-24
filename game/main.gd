@@ -5,7 +5,7 @@ const AUTOSAVE_SECONDS := 20.0
 const LOCK_SECONDS := 0.7 ## How long a browser gets to grant the mouse capture.
 const CLICK_PIXELS := 8.0 ## In free look, moving further than this is a drag, not a click.
 const KEYS := {
-	"move_forward": KEY_W, "move_back": KEY_S, "move_left": KEY_A, "move_right": KEY_D, "sprint": KEY_SHIFT,
+	"quiet": KEY_B, "move_forward": KEY_W, "move_back": KEY_S, "move_left": KEY_A, "move_right": KEY_D, "sprint": KEY_SHIFT,
 }
 
 var save_path := "user://save.json"
@@ -16,11 +16,14 @@ var hud := Hud.new()
 var terminal: Terminal
 var pause := PauseMenu.new()
 var quality := Quality.new()
+var chatter := Chatter.new()
+var blubi: Blubi
 var _focus: Hotspot
 var _focus_node: Node3D
 var _autosave := AUTOSAVE_SECONDS
 var _held_shown := ""
 var _dirty := false
+var _quiet := false
 var _lock_wait := 0.0
 var _was_locked := false
 
@@ -32,11 +35,17 @@ func _ready() -> void:
 	add_child(pause)
 	add_child(quality)
 	add_child(Sfx.new())
+	add_child(chatter)
+	pause.language_changed.connect(_set_language)
+	pause.quiet_changed.connect(func(quiet: bool) -> void:
+		if quiet != sim.mascot.quiet:
+			_toggle_quiet())
 	pause.resumed.connect(_capture)
 	pause.new_game_requested.connect(_new_game)
 	pause.sensitivity_changed.connect(func(value: float) -> void: player.sensitivity = value)
 	var data: Variant = SaveStore.read(save_path)
 	var loaded := GameSim.from_dict(data)
+	Lang.use(str(data.get("language", Lang.system())) if data is Dictionary else Lang.system())
 	if loaded != null:
 		player.sensitivity = clampf(float(data.get("sensitivity", 1.0)), 0.2, 3.0)
 	_start(loaded if loaded != null else GameSim.new())
@@ -44,12 +53,12 @@ func _ready() -> void:
 	if loaded == null and FileAccess.file_exists(save_path):
 		# Keep the unreadable file for recovery instead of overwriting it.
 		DirAccess.rename_absolute(save_path, save_path + ".bad")
-		hud.toast("The save could not be read. It was kept as save.json.bad.")
+		hud.toast(Lang.t("The save could not be read. It was kept as save.json.bad."))
 	pause.slider.set_value_no_signal(player.sensitivity)
 
 
 func _start(p_sim: GameSim) -> void:
-	for node: Node in [garage, terminal]:
+	for node: Node in [garage, terminal, blubi]:
 		if node != null:
 			remove_child(node)
 			node.queue_free()
@@ -67,11 +76,17 @@ func _start(p_sim: GameSim) -> void:
 		hud.toast(reason)
 		Sfx.play("error"))
 	garage.terminal_requested.connect(_open_terminal)
+	blubi = Blubi.new()
+	add_child(blubi)
+	blubi.setup(garage, player)
+	chatter.setup(sim, garage, blubi)
+	sim.happened.connect(_on_happened)
 	sim.changed.connect(func() -> void: _dirty = true)
 	player.position = Vector3(0, 0.02, -0.4)
 	player.rotation = Vector3.ZERO
 	player.camera.rotation = Vector3(-0.45, 0, 0)
 	_held_shown = ""
+	_quiet = sim.mascot.quiet
 	for child in player.hand.get_children():
 		child.queue_free()
 	_refresh()
@@ -82,6 +97,7 @@ func _process(delta: float) -> void:
 		return
 	sim.tick(delta)
 	_check_lock(delta)
+	chatter.update(delta, _playing() or terminal.visible, terminal.visible)
 	if _dirty:
 		_refresh()
 	var spot := player.aimed() if player.enabled else null
@@ -107,6 +123,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			save()
 		get_viewport().set_input_as_handled()
 		return
+	if event.is_action_pressed("quiet") and not pause.visible and not terminal.visible:
+		_toggle_quiet()
 	if pause.visible or terminal.visible or not event is InputEventMouseButton:
 		return
 	if player.free_look and event.button_index == MOUSE_BUTTON_LEFT:
@@ -145,6 +163,10 @@ func act(action: Callable) -> void:
 	var door := sim.door_open
 	var online := sim.rack.online()
 	var stored := sim.inventory.size()
+	var hired := sim.crew.hired.size()
+	var cleaned := sim.upkeep.cleaned
+	var serviced := sim.upkeep.serviced
+	var reconnected := sim.upkeep.reconnected
 	var reason: String = action.call()
 	if reason != "":
 		hud.toast(reason)
@@ -152,20 +174,26 @@ func act(action: Callable) -> void:
 	elif sim.powered != powered:
 		Sfx.play("power_on" if sim.powered else "power_off", 0.0)
 		if sim.powered:
-			hud.toast("It boots! %.1f TF of compute, %d GB of memory." % [sim.rig.total("tf"), int(sim.rig.total("ram"))], true)
+			hud.toast(Lang.t("It boots! %.1f TF of compute, %d GB of memory.", [sim.rig.total("tf"), int(sim.rig.total("ram"))]), true)
 	elif sim.rack.online() != online:
 		Sfx.play("power_on" if sim.rack.online() > online else "power_off", 0.0)
 		if sim.rack.online() > online:
-			hud.toast("Server online. Now earning $%d/min." % int(sim.earning()), true)
+			hud.toast(Lang.t("Server online. Now earning $%d/min.", [int(sim.earning())]), true)
 	elif sim.tripped != tripped:
 		Sfx.play("breaker")
-		hud.toast("Power is back.", true)
+		hud.toast(Lang.t("Power is back."), true)
 	elif sim.door_open != door:
 		Sfx.play("door")
 	elif sim.held != held:
 		Sfx.play("pickup" if sim.inventory.size() < stored else "shelve" if sim.inventory.size() > stored else "remove" if sim.held != "" else "click")
 	elif sim.plugged != plugged and not sim.plugged:
 		Sfx.play("plug")
+	elif sim.crew.hired.size() != hired:
+		Sfx.play("hire", -3.0)
+	elif sim.upkeep.cleaned != cleaned:
+		Sfx.play("wipe", -12.0)
+	elif sim.upkeep.serviced != serviced or sim.upkeep.reconnected != reconnected:
+		Sfx.play("success")
 
 
 func _set_focus(spot: Hotspot) -> void:
@@ -186,8 +214,8 @@ func _set_focus(spot: Hotspot) -> void:
 
 func save() -> void:
 	_autosave = AUTOSAVE_SECONDS
-	if not SaveStore.write(save_path, sim, player.sensitivity):
-		hud.toast("Could not save the game.")
+	if not SaveStore.write(save_path, sim, {"sensitivity": player.sensitivity, "language": Lang.code}):
+		hud.toast(Lang.t("Could not save the game."))
 
 
 func _notification(what: int) -> void:
@@ -199,12 +227,17 @@ func _refresh() -> void:
 	_dirty = false
 	garage.refresh()
 	terminal.refresh()
+	blubi.refresh()
+	pause.quiet.set_pressed_no_signal(sim.mascot.quiet)
+	if _quiet != sim.mascot.quiet:
+		_quiet = sim.mascot.quiet
+		chatter.quiet_changed()
 	if _held_shown != sim.held:
 		_held_shown = sim.held
 		for child in player.hand.get_children():
 			child.queue_free()
 		if sim.held != "":
-			var node := Build3D.part(player.hand, sim.held)
+			var node := Build3D.sharpen(Build3D.part(player.hand, sim.held))
 			# Real size, turned to show the fans or label, centred on the hand.
 			var box := Build3D.bounds(node)
 			node.basis = Basis.from_euler(Vector3(0.45, 0.6, 0.0))
@@ -213,6 +246,9 @@ func _refresh() -> void:
 				# Too big to hold up: carried level, below the line of sight.
 				node.basis = Basis(Vector3.UP, 0.0)
 				node.position = Vector3(-0.26, -0.42, 0.1)
+			elif PartDB.category(sim.held) == "case":
+				node.basis = Basis(Vector3.UP, 0.9)
+				node.position = Vector3(-0.1, -0.52, -0.25)
 			node.scale = Vector3.ONE * 0.6
 			node.create_tween().tween_property(node, "scale", Vector3.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
@@ -238,7 +274,31 @@ func _check_lock(delta: float) -> void:
 		# A browser that granted it before is only making the player wait after Esc.
 		if _lock_wait <= 0.0 and not _was_locked and player.enabled and OS.has_feature("web"):
 			player.free_look = true
-			hud.toast("Point and click to use things. Drag, or go to the screen edge, to look around.", true)
+			hud.toast(Lang.t("Point and click to use things. Drag, or go to the screen edge, to look around."), true)
+
+
+func _toggle_quiet() -> void:
+	sim.set_quiet(not sim.mascot.quiet)
+
+
+func _set_language(code: String) -> void:
+	Lang.use(code)
+	terminal.rebuild()
+	_refresh()
+
+
+## News that the player should hear even with their back turned.
+func _on_happened(kind: String, data: Dictionary) -> void:
+	match kind:
+		"outage": Sfx.play("error", -4.0)
+		"overheated":
+			Sfx.play("power_off", 0.0)
+			hud.toast(Lang.t("It overheated and shut down."))
+		"stage": Sfx.play("done", -3.0)
+		"unlocked": Sfx.play("success", -4.0)
+		"prank":
+			if data.idea == "door":
+				Sfx.play("door", -10.0)
 
 
 func _open_terminal() -> void:

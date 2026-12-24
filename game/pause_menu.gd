@@ -4,9 +4,13 @@ extends CanvasLayer
 signal resumed
 signal new_game_requested
 signal sensitivity_changed(value: float)
+signal language_changed(code: String)
+signal quiet_changed(quiet: bool)
 
 var slider := HSlider.new()
 var _new_game := Button.new()
+var quiet := CheckButton.new()
+var _language := Button.new()
 var _armed := false
 
 
@@ -36,6 +40,13 @@ func _ready() -> void:
 	slider.step = 0.1
 	slider.value_changed.connect(func(value: float) -> void: sensitivity_changed.emit(value))
 	column.add_child(slider)
+	quiet.text = "Silence Blubi (key B)"
+	quiet.toggled.connect(func(on: bool) -> void: quiet_changed.emit(on))
+	column.add_child(quiet)
+	_add(column, _language, "", func() -> void:
+		language_changed.emit("en" if Lang.code == "es" else "es")
+		_name_language())
+	_name_language()
 	_add(column, _new_game, "New game", _on_new_game)
 	visible = false
 
@@ -43,7 +54,12 @@ func _ready() -> void:
 func open() -> void:
 	visible = true
 	_armed = false
+	_name_language()
 	_new_game.text = "New game"
+
+
+func _name_language() -> void:
+	_language.text = "Idioma: español" if Lang.code == "es" else "Language: English"
 
 
 func close() -> void:

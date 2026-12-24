@@ -1,4 +1,4 @@
-param([string]$Godot = 'C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe', [string[]]$Suites = @('sim', 'parts', 'game', 'rack', 'controls'))
+param([string]$Godot = 'C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe', [string[]]$Suites = @('sim', 'parts', 'game', 'rack', 'controls', 'crew'))
 # `powershell -File` hands over "a,b" as one string.
 $Suites = $Suites -split ','
 $proj = Split-Path $PSScriptRoot -Parent
@@ -9,7 +9,7 @@ function Start-Godot($name, $arguments) {
     return @{ Name = $name; Process = $p; Log = $log }
 }
 function Wait-Godot($run) {
-    if (-not $run.Process.WaitForExit(120000)) { $run.Process.Kill(); Write-Output "$($run.Name): timed out"; return 1 }
+    if (-not $run.Process.WaitForExit(240000)) { $run.Process.Kill(); Write-Output "$($run.Name): timed out"; return 1 }
     return $run.Process.ExitCode
 }
 # The import pass registers class_name scripts and new models on a fresh checkout.

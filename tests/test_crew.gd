@@ -1,0 +1,103 @@
+extends "res://tests/scene_suite.gd"
+## Plays the parts of the garage that are not the rack: building in a case, upkeep by hand, hiring, Blubi and the language.
+
+const TOOLS := Vector3(0.75, 0.0, -1.45)
+const FLOOR := Vector3(-2.2, 0.0, 0.0) ## In front of what stands under the shelf.
+const ROUTER := Vector3(2.2, 0.0, 0.1)
+const CASE_STEPS := [
+	["case_corbel_mid", "case"], ["mobo_plinth_b1", "mobo"], ["cpu_scrap_core", "cpu"], ["cooler_stock", "cooler"], ["ram_tally_4", "ram0"],
+	["ssd_burrow_250", "ssd"], ["psu_hearth_300", "psu"], ["fan_breeze_120", "fan2"], ["gpu_varro_spark", "gpu0"],
+]
+
+
+func run_in_tree(p_tree: SceneTree) -> int:
+	tree = p_tree
+	_clear_saves()
+	await _spawn()
+	Lang.use("en")
+	var sim: GameSim = main.sim
+	sim.money = 9000.0
+	for id: String in ["case_corbel_mid", "fan_breeze_120"]:
+		check(sim.buy(id) == "", "buys " + id)
+	await _frames()
+	for step: Array in CASE_STEPS:
+		await _use(main.garage.shelf_spots.get(step[0]), FLOOR if step[1] == "case" else SHELF, "shelf " + step[0])
+		await _use(main.garage.bench.spots[step[1]], BENCH, "slot %s of the case" % step[1], step[1] == "fan2")
+		check(sim.rig.part_in(step[1]) == step[0], "%s is in the case" % step[0])
+	await _use(main.garage.outlet_spot, BENCH, "wall outlet")
+	await _use(main.garage.bench.power_spot, BENCH, "power button of the case")
+	check(sim.powered, "the PC in the case is on")
+
+	# Upkeep by hand.
+	sim.upkeep.dust = 0.6
+	sim.upkeep.wear = 0.5
+	sim.upkeep.online = false
+	sim.upkeep.mess.assign([1, 3])
+	sim.changed.emit()
+	await _frames()
+	await _use(main.garage.dust_spot, TOOLS, "duster")
+	check(sim.upkeep.dust < 0.6, "the duster cleans")
+	check(main.garage.service_spot.describe.call().begins_with("!") and sim.service() != "" and sim.upkeep.wear >= 0.5, "no service with the PC on")
+	await _use(main.garage.router_spot, ROUTER, "router")
+	check(sim.upkeep.online, "the router brings the line back")
+	await _use(main.garage.mess_spots[1], Garage.MESS_AT[1] + Vector3(0, 0, 0.8), "can on the floor")
+	check(not 1 in sim.upkeep.mess, "it is picked up")
+	await _use(main.garage.bench.power_spot, BENCH, "power off")
+	await _use(main.garage.service_spot, TOOLS, "service")
+	check(sim.upkeep.wear < 0.1, "the paste undoes the wear")
+
+	# Hiring in person.
+	check(main.garage.crew.workers.is_empty() or not sim.crew.known.is_empty(), "nobody shows up before time")
+	sim.crew.known.assign(Crew.ORDER)
+	sim.upkeep.dust = 0.0
+	sim.upkeep.mess.clear()
+	sim.changed.emit()
+	await _frames(4)
+	for role: String in Crew.ORDER:
+		var worker: Worker = main.garage.crew.workers[role]
+		worker.position = worker.home
+		var from := worker.home + (Vector3(0, 0, 0) - worker.home).normalized() * 1.2
+		await _use(worker.spot, Vector3(from.x, 0, from.z), "hire " + role)
+		check(role in sim.crew.hired, role + " is hired")
+		var words: String = main.chatter.speech.line
+		await _use(worker.spot, Vector3(from.x, 0, from.z), "talk to " + role)
+		main.chatter.update(0.1, true, false)
+		check(main.chatter.speech.line != words, "%s answers: %s" % [role, main.chatter.speech.line])
+	sim.upkeep.mess.assign([0])
+	sim.changed.emit()
+	var sora: Worker = main.garage.crew.workers["cleaner"]
+	await _frames(20)
+	check(sora.position.distance_to(sora.home) > 0.05 or not 0 in sim.upkeep.mess, "the cleaner goes for the mess")
+	main.terminal.open()
+	main.terminal.go("team")
+	await _frames()
+	main.terminal._team._cards[0].button.pressed.emit()
+	check(not Crew.ORDER[0] in sim.crew.hired, "she can be let go from the computer")
+	main.terminal.go("tune")
+	await _frames()
+	main.terminal._tuning.buttons["mode:eco"].pressed.emit()
+	check(sim.mode == "eco", "eco mode from the computer")
+	main.terminal.close()
+
+	# Blubi and the language.
+	var tests_line: String = main.chatter.speech.line
+	main.blubi.asked.emit()
+	main.chatter.update(0.1, true, false)
+	check(main.chatter.speech.line != tests_line, "Blubi answers: " + main.chatter.speech.line)
+	main._toggle_quiet()
+	await _frames()
+	check(sim.mascot.quiet and main.pause.quiet.button_pressed, "she can be silenced")
+	main._set_language("es")
+	await _frames()
+	check(Lang.t("Power on") == "Encender", "Spanish is on")
+	main.save()
+	main.queue_free()
+	await _frames()
+	await _spawn()
+	check(Lang.code == "es" and main.sim.mascot.quiet, "language and silence persist")
+	check(main.sim.crew.hired.size() == 4 and main.sim.rig.part_in("case") == "case_corbel_mid", "crew and case persist")
+	Lang.use("en")
+	main.queue_free()
+	await _frames()
+	_clear_saves()
+	return failures

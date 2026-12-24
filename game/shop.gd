@@ -6,7 +6,7 @@ extends PanelContainer
 signal chosen(reason: String) ## After a purchase attempt; "" if it went through.
 
 const TABS := [ ## [tab, categories]
-	["Boards", ["mobo"]], ["Processors", ["cpu"]], ["Coolers", ["cooler"]], ["Memory", ["ram"]], ["Drives", ["ssd"]],
+	["Cases", ["case"]], ["Boards", ["mobo"]], ["Processors", ["cpu"]], ["Coolers", ["cooler"]], ["Memory", ["ram"]], ["Drives", ["ssd"]],
 	["Graphics", ["gpu"]], ["Power", ["psu"]], ["Fans", ["fan"]], ["Room", []], ["Server rack", ["switch", "node", "accel"]],
 ]
 const STATS := [ ## [key, label]
@@ -72,8 +72,8 @@ func refresh() -> void:
 		var done: bool = spec.done.call()
 		var buy: Button = card.buy
 		buy.disabled = done or sim.money < float(spec.price)
-		buy.text = "INSTALLED" if done else "BUY" if sim.money >= float(spec.price) else "need $%d more" % ceili(float(spec.price) - sim.money)
-		(card.owned as Label).text = "you have %d" % owned if owned > 0 else ""
+		buy.text = Lang.t("INSTALLED") if done else Lang.t("BUY") if sim.money >= float(spec.price) else Lang.t("need $%d more", [ceili(float(spec.price) - sim.money)])
+		(card.owned as Label).text = Lang.t("you have %d", [owned]) if owned > 0 else ""
 		(card.warning as Label).text = spec.warning.call()
 
 
@@ -88,7 +88,7 @@ func _open(tab: int) -> void:
 	_cards.clear()
 	var specs := _room() if (TABS[tab][1] as Array).is_empty() else _parts(TABS[tab][1])
 	if TABS[tab][0] == "Server rack":
-		specs.push_front(_spec("42U server rack", GameSim.RACK_PRICE, "", [["server bays", 4.0, 1.0]], "its own %d W line" % int(Rack.FEED_WATTS),
+		specs.push_front(_spec("42U server rack", GameSim.RACK_PRICE, "", [["server bays", 4.0, 1.0]], Lang.t("its own %d W line", [int(Rack.FEED_WATTS)]),
 			sim.buy_rack, func() -> bool: return sim.rack.owned))
 	for spec in specs:
 		_add_card(spec)
@@ -115,12 +115,16 @@ func _parts(categories: Array) -> Array[Dictionary]:
 						if PartDB.category(other) == category:
 							best = maxf(best, PartDB.stat(other, stat[0]))
 					stats.append([stat[1], value, value / best])
-			var note := "uses %d W" % int(PartDB.stat(id, "watts")) if PartDB.stat(id, "watts") > 0.0 else ""
+			var note := Lang.t("uses %d W", [int(PartDB.stat(id, "watts"))]) if PartDB.stat(id, "watts") > 0.0 else ""
 			if PartDB.text(id, "socket") != "":
-				note += "   socket " + PartDB.text(id, "socket")
+				note += "   " + Lang.t("socket %s", [PartDB.text(id, "socket")])
+			if PartDB.stat(id, "thick") > 0.0:
+				note += "   " + Lang.t("3 slots thick")
+			if category == "case":
+				note = Lang.t("6 more fan mounts, 65% less dust")
 			var warning := func() -> String:
 				var socket := PartDB.text(sim.rig.part_in("mobo"), "socket")
-				return "DOES NOT FIT YOUR BOARD" if PartDB.category(id) == "cpu" and socket != "" and PartDB.text(id, "socket") != socket else ""
+				return Lang.t("DOES NOT FIT YOUR BOARD") if PartDB.category(id) == "cpu" and socket != "" and PartDB.text(id, "socket") != socket else ""
 			out.append(_spec(PartDB.display_name(id), PartDB.price(id), id, stats, note.strip_edges(), sim.buy.bind(id),
 				func() -> bool: return false, func() -> int: return sim.inventory.count(id), warning))
 	return out
@@ -128,9 +132,9 @@ func _parts(categories: Array) -> Array[Dictionary]:
 
 func _room() -> Array[Dictionary]:
 	return [
-		_spec("Box fan", float(GameSim.BOX_FAN.price), "", [["cooling", float(GameSim.BOX_FAN.cooling), 0.4]], "uses %d W, up to %d" % [int(GameSim.BOX_FAN.watts), GameSim.BOX_FAN.max],
+		_spec("Box fan", float(GameSim.BOX_FAN.price), "", [["cooling", float(GameSim.BOX_FAN.cooling), 0.4]], Lang.t("uses %d W, up to %d", [int(GameSim.BOX_FAN.watts), GameSim.BOX_FAN.max]),
 			sim.buy_box_fan, func() -> bool: return sim.box_fans >= int(GameSim.BOX_FAN.max), func() -> int: return sim.box_fans),
-		_spec("Cooling unit", float(GameSim.COOLING_UNIT.price), "ac_gale_glacier_30", [["cooling", float(GameSim.COOLING_UNIT.cooling), 1.0]], "uses %d W" % int(GameSim.COOLING_UNIT.watts),
+		_spec("Cooling unit", float(GameSim.COOLING_UNIT.price), "ac_gale_glacier_30", [["cooling", float(GameSim.COOLING_UNIT.cooling), 1.0]], Lang.t("uses %d W", [int(GameSim.COOLING_UNIT.watts)]),
 			sim.buy_cooling_unit, func() -> bool: return sim.cooling_unit),
 		_spec("240 V circuit", GameSim.CIRCUIT_UPGRADE_PRICE, "", [["breaker W", 2400.0, 1.0]], "the breaker stops tripping so soon",
 			sim.buy_circuit_upgrade, func() -> bool: return sim.circuit_upgraded),
@@ -232,12 +236,12 @@ func _photo(id: String) -> Texture2D:
 	view.transparent_bg = true
 	view.msaa_3d = Viewport.MSAA_4X
 	add_child(view)
-	var model := Build3D.part(view, id)
+	var model := Build3D.sharpen(Build3D.part(view, id))
 	var box := Build3D.bounds(model)
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	var centre := box.get_center()
-	var from := Vector3(0.7, 0.75, 1.0).normalized()
+	var from := (Vector3(-1.0, 0.45, 0.8) if PartDB.category(id) == "case" else Vector3(0.7, 0.75, 1.0)).normalized()
 	view.add_child(camera)
 	camera.look_at_from_position(centre + from * 3.0, centre)
 	# Size the frame to the corners of the box as the camera sees them.

@@ -11,6 +11,7 @@ const SOUNDS := { ## name -> recordings; one is picked at random
 	"power_on": ["power/switch_on"], "power_off": ["power/switch_off"], "breaker": ["power/breaker_lever_down"],
 	"door": ["build/panel_slide_open"], "click": ["ui/ui_click"],
 	"error": ["ui/negative_beep"], "success": ["ui/positive_beep"], "done": ["ui/granted_beep"],
+	"voice": ["ui/ui_select_01", "ui/ui_select_02"], "hire": ["ui/code_granted"], "wipe": ["build/impact_wood_01"],
 	"step": ["footsteps/footstep_concrete_01", "footsteps/footstep_concrete_02", "footsteps/footstep_concrete_03"],
 }
 const VOICES := 8
@@ -34,12 +35,17 @@ func _exit_tree() -> void:
 		_host = null
 
 
-static func play(sound: String, volume_db: float = -6.0) -> void:
+## One syllable of someone's voice.
+static func voice(pitch: float) -> void:
+	play("voice", -17.0, pitch * randf_range(0.92, 1.12))
+
+
+static func play(sound: String, volume_db: float = -6.0, pitch: float = 1.0) -> void:
 	if _host == null:
 		return
 	var voice := _host._players[_host._next]
 	_host._next = (_host._next + 1) % VOICES
 	voice.stream = load("%s%s.ogg" % [ROOT, (SOUNDS[sound] as Array).pick_random()])
 	voice.volume_db = volume_db
-	voice.pitch_scale = randf_range(0.96, 1.05)
+	voice.pitch_scale = pitch * randf_range(0.96, 1.05)
 	voice.play()

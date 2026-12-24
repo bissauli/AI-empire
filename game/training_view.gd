@@ -68,7 +68,7 @@ func update(delta: float, model: TextModel, learned: float) -> void:
 	if not sim.training:
 		_tiles.show_words([], [], false)
 		_bars.show_odds([])
-		_left.text = "Learned %d%%" % roundi(learned * 100.0)
+		_left.text = Lang.t("Learned %d%%", [roundi(learned * 100.0)])
 		_speed.text = ""
 		return
 	_wait -= delta
@@ -94,23 +94,23 @@ func update(delta: float, model: TextModel, learned: float) -> void:
 	while _samples.size() > 60:
 		_samples.pop_front()
 	_left.text = _estimate(learned)
-	var words := sim.compute("tf") * model.pace * sim.throttle()
-	_speed.text = "%.1f words per second  -  pass %d over your sentences" % [words, int(model.epochs()) + 1]
+	var words := sim.speed() * model.pace
+	_speed.text = Lang.t("%.1f words per second  -  pass %d over your sentences", [words, int(model.epochs()) + 1])
 
 
 ## Time left, from how fast the learned share has been rising.
 func _estimate(learned: float) -> String:
 	if learned >= 0.995:
-		return "Learned it all. You can stop."
+		return Lang.t("Learned it all. You can stop.")
 	var first := _samples[0]
 	var last := _samples[_samples.size() - 1]
 	var seconds := last.x - first.x
 	var gained := last.y - first.y
 	if seconds < 8.0 or gained <= 0.01:
-		return "Learned %d%%  -  working out how long..." % roundi(learned * 100.0)
+		return Lang.t("Learned %d%%  -  working out how long...", [roundi(learned * 100.0)])
 	var left := (1.0 - learned) * seconds / gained
-	var time := "less than a minute" if left < 60.0 else "about %d min" % ceili(left / 60.0)
-	return "Learned %d%%  -  %s left" % [roundi(learned * 100.0), time]
+	var time := Lang.t("less than a minute") if left < 60.0 else Lang.t("about %d min", [ceili(left / 60.0)])
+	return Lang.t("Learned %d%%  -  %s left", [roundi(learned * 100.0), time])
 
 
 func _show_heat() -> void:
@@ -121,7 +121,7 @@ func _show_heat() -> void:
 	_heat.add_theme_stylebox_override("fill", fill)
 	_heat_note.text = "%d C" % int(sim.temperature)
 	if sim.temperature >= GameSim.THROTTLE_AT:
-		_heat_note.text += "  -  TOO HOT, running at %d%%" % roundi(sim.throttle() * 100.0)
+		_heat_note.text += Lang.t("  -  TOO HOT, running at %d%%", [roundi(sim.throttle() * 100.0)])
 	_heat_note.add_theme_color_override("font_color", color)
 
 

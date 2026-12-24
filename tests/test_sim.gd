@@ -30,6 +30,13 @@ func run() -> int:
 	_persistence()
 	_rack()
 	_guided()
+	_case()
+	_driving()
+	_upkeep()
+	_crew()
+	_mascot()
+	_language()
+	_playthrough()
 	return failures
 
 
@@ -266,7 +273,7 @@ func _persistence() -> void:
 	check(copy != null, "save loads")
 	if copy == null:
 		return
-	check(copy.rig.slots == sim.rig.slots and copy.money == sim.money, "build and money survive")
+	check(copy.rig.slots == sim.rig.slots and is_equal_approx(copy.money, sim.money), "build and money survive")
 	check(copy.inventory.has("cooler_stock") and copy.held == "", "held part returns to the shelf")
 	check(not copy.powered and copy.plugged, "loads powered off, still plugged")
 	check(copy.model().steps == sim.model().steps and copy.model().complete("my dog") == sim.model().complete("my dog"), "learned weights survive")
@@ -281,9 +288,11 @@ func _persistence() -> void:
 	var before: Dictionary = JSON.parse_string(text)
 	before.erase("ais")
 	before.erase("published")
+	for key: String in ["mode", "upkeep", "crew", "mascot", "breaker_resets"]:
+		before.erase(key)
 	before.merge({"models": {}, "best": {"autocomplete": 5}})
 	var migrated := GameSim.from_dict(before)
-	check(migrated != null and migrated.models.is_empty() and migrated.money == sim.money, "an older save keeps the PC and the money")
+	check(migrated != null and migrated.models.is_empty() and migrated.mode == "normal" and migrated.upkeep.online and migrated.crew.hired.is_empty() and is_equal_approx(migrated.money, sim.money), "an older save keeps the PC and the money")
 
 
 func _rack() -> void:
@@ -344,3 +353,331 @@ func _guided() -> void:
 			if sim.powered:
 				break
 		check(sim.powered and sim.guide().target == "computer", "the guide leads to a running rig")
+
+
+static func running(money: float = 180.0) -> GameSim:
+	var sim := GameSim.new()
+	build_starter(sim)
+	sim.toggle_cable()
+	sim.toggle_power()
+	sim.money = money
+	sim.mascot.quiet = true # Her pranks would disturb the numbers.
+	return sim
+
+
+func _case() -> void:
+	var sim := GameSim.new()
+	sim.money = 9000.0
+	for id: String in ["case_corbel_mid", "fan_breeze_120", "fan_breeze_120", "gpu_varro_apex40"]:
+		sim.buy(id)
+	sim.take("fan_breeze_120")
+	check(sim.install("fan1") != "", "front fans need a case")
+	sim.shelve()
+	sim.take("case_corbel_mid")
+	check(sim.install("case") == "" and sim.rig.in_case(), "the case goes on the bench")
+	sim.shelve()
+	build_starter(sim)
+	check(sim.rig.airflow() < 1.0, "a case without fans is hotter than the open bench")
+	for slot: String in ["fan", "fan1"]:
+		sim.take("fan_breeze_120")
+		check(sim.install(slot) == "", "%s takes a fan" % slot)
+	check(sim.remove("case") != "", "the case stays while its fans are in")
+	check(sim.rig.airflow() > 0.9, "fans make the case breathe")
+	sim.remove("gpu0")
+	sim.shelve()
+	sim.remove("cooler")
+	sim.shelve()
+	sim.rig.slots["mobo"] = "mobo_plinth_duo"
+	sim.take("gpu_varro_apex40")
+	check(sim.install("gpu1") != "" and sim.install("gpu0") == "", "a thick card only fits the first slot of a case")
+	var copy := GameSim.from_dict(JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(copy != null and copy.rig.slots == sim.rig.slots, "a build in a case survives saving")
+
+
+func _driving() -> void:
+	var sim := running()
+	var bill := sim.bill()
+	var speed := sim.speed()
+	check(sim.set_mode("eco") == "" and sim.bill() < bill and sim.speed() < speed, "eco is cheaper and slower")
+	check(sim.bill() / sim.speed() < bill / speed, "eco does more work per dollar")
+	check(sim.set_mode("turbo") == "" and sim.speed() > speed and sim.bill() / sim.speed() > bill / speed, "turbo is faster and dearer")
+	sim.set_mode("normal")
+	check(sim.set_renting(true) == "" and sim.net() > 0.0, "renting the starter PC pays its bill: %.1f" % sim.net())
+	var before := sim.money
+	for i in 60:
+		sim.tick(1.0)
+	check(sim.money > before, "rent comes in")
+	sim.create_model("A")
+	sim.set_data("\n".join(PETS))
+	check(sim.set_training(true) == "" and not sim.renting, "training stops the renting")
+	sim.set_style("bold")
+	var bold := sim.speed()
+	sim.set_style("careful")
+	check(sim.speed() < bold * 0.5, "careful study is slower")
+	var kept: Array[float] = []
+	for style: String in ["careful", "bold"]:
+		sim.set_style(style)
+		for i in 400:
+			sim.model().train(2, 0.0)
+		sim.model().users = 100.0
+		sim.training = false
+		for i in 200:
+			sim.tick(1.0)
+		kept.append(sim.model().users)
+	check(kept[0] > kept[1] * 1.15, "careful AIs keep their users: %.0f against %.0f" % kept)
+	sim.model().users = 0.0
+	sim.money = 0.5
+	for i in 60:
+		sim.tick(1.0)
+	check(sim.broke and sim.money == 0.0 and sim.powered and sim.speed() > 0.0, "without money it slows down, it never locks")
+	sim.restart_router()
+	sim.set_renting(true)
+	for i in 400:
+		sim.tick(1.0)
+	check(not sim.broke and sim.money >= GameSim.SOLVENT * 0.9, "renting gets the player out of it")
+
+
+func _upkeep() -> void:
+	var sim := running(1000.0)
+	for i in 1800:
+		sim.tick(1.0)
+	check(sim.upkeep.dust > 0.3 and sim.upkeep.wear > 0.2, "half an hour leaves dust %.2f and wear %.2f" % [sim.upkeep.dust, sim.upkeep.wear])
+	var hot := sim.temperature
+	var slow := sim.speed()
+	check(sim.service() != "", "no service while it runs")
+	while sim.upkeep.dust > 0.03:
+		check(sim.wipe() == "", "wiping works")
+	check(sim.wipe() != "", "a clean PC needs no wiping")
+	for i in 120:
+		sim.tick(1.0)
+	check(sim.temperature < hot, "dust made it hotter: %.1f to %.1f" % [hot, sim.temperature])
+	sim.toggle_power()
+	check(sim.service() == "" and sim.upkeep.wear == 0.0, "a service undoes the wear")
+	sim.toggle_power()
+	check(sim.speed() > slow, "and gives the speed back")
+	sim.create_model("Net")
+	sim.model().users = 5000.0
+	var dropped := false
+	for i in 600:
+		sim.tick(1.0)
+		if not sim.upkeep.online:
+			dropped = true
+			break
+	check(dropped and sim.earning() == 0.0, "the line drops and the users stop paying")
+	check(sim.restart_router() == "" and sim.earning() > 0.0 and sim.restart_router() != "", "restarting the router brings them back")
+	var spot := sim.upkeep.litter(RandomNumberGenerator.new())
+	check(sim.pick_up(spot) == "" and sim.pick_up(spot) != "", "things on the floor can be picked up")
+
+
+func _crew() -> void:
+	var sim := running(2000.0)
+	check(sim.hire("engineer") != "", "nobody comes before she is needed")
+	sim.tick(0.1)
+	check("engineer" in sim.crew.known and not "electrician" in sim.crew.known, "running the PC brings the engineer")
+	var plain := sim.speed()
+	check(sim.hire("engineer") == "" and sim.hire("engineer") != "" and sim.speed() > plain, "the engineer makes it faster")
+	sim.upkeep.wear = 0.5
+	sim.crew.known.assign(Crew.ORDER)
+	var bill := sim.bill()
+	var limit := sim.circuit_limit()
+	sim.hire("electrician")
+	check(sim.bill() < bill and sim.circuit_limit() > limit, "the electrician cuts the bill")
+	sim.hire("cleaner")
+	sim.upkeep.dust = 0.5
+	sim.upkeep.litter(RandomNumberGenerator.new())
+	sim.hire("network")
+	sim.upkeep.online = false
+	check(sim.crew.job("network", sim) == "router" and sim.crew.job("cleaner", sim).begins_with("mess:"), "each one goes to her own problem")
+	for i in 60:
+		sim.tick(1.0)
+	check(sim.upkeep.wear < 0.5 and sim.upkeep.dust < 0.5 and sim.upkeep.mess.is_empty() and sim.upkeep.online, "each one solves her own problem")
+	sim._trip()
+	for i in 12:
+		sim.tick(1.0)
+	check(not sim.tripped, "the electrician resets the breaker")
+	sim.hire("curator")
+	sim.create_model("Data")
+	sim.set_data("\n".join(PETS))
+	sim.buy_pack("pets", false)
+	check(not sim.model().sentences.any(func(line: String) -> bool: return " x" in line), "the curator keeps the junk out")
+	var typed := sim.model().sentences.filter(func(line: String) -> bool: return line in PETS).size()
+	for i in 600:
+		sim.tick(1.0)
+	check(sim.model().sentences.filter(func(line: String) -> bool: return line in PETS).size() == typed, "she never deletes what the player wrote")
+	var with_all := sim.wages()
+	check(with_all == 28.0 and sim.dismiss("curator") == "" and sim.wages() < with_all, "wages follow the crew: %.0f" % with_all)
+	sim.money = 0.0
+	sim.broke = true
+	check(sim.speed() < plain and not sim.crew.working("engineer", sim) and sim.wages() == 0.0, "unpaid crew stops")
+	var copy := GameSim.from_dict(JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(copy != null and copy.crew.hired == sim.crew.hired and copy.crew.known == sim.crew.known, "the crew is saved")
+
+
+func _mascot() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var sim := running(500.0)
+	sim.mascot.quiet = false
+	sim.create_model("Pal")
+	sim.set_data("\n".join(PETS))
+	sim.model().users = 50.0
+	var seen := {}
+	for i in 60:
+		var before := [sim.money, sim.inventory.duplicate(), sim.rig.slots.duplicate(), sim.model().sentences.duplicate(), sim.model().steps]
+		var idea := sim.mascot.prank(sim, rng)
+		seen[idea] = true
+		check(before == [sim.money, sim.inventory, sim.rig.slots, sim.model().sentences, sim.model().steps], "a prank costs nothing: " + idea)
+		sim.upkeep.mess.clear()
+		sim.upkeep.online = true
+		sim.door_open = false
+		sim.mode = "normal"
+	check(seen.size() >= 4, "she knows several pranks: %s" % str(seen.keys()))
+	check(not sim.tripped and sim.powered, "she never turns anything off")
+	check(sim.mascot.learn(3.0) and sim.mascot.stage == 1 and not sim.mascot.learn(1.0) and sim.mascot.stage == 1, "she grows with the best AI and never goes back")
+	sim.mascot.learn(16.0)
+	check(sim.mascot.stage == 3, "a great AI makes her a genius")
+	sim.upkeep.online = false
+	sim.upkeep.litter(rng)
+	for i in 80:
+		sim.mascot.tick(sim, 1.0, rng)
+	check(sim.upkeep.online and sim.upkeep.mess.is_empty(), "a genius fixes things herself")
+	sim.set_quiet(true)
+	sim.mascot.stage = 0
+	for i in 600:
+		sim.mascot.tick(sim, 1.0, rng)
+	check(sim.upkeep.mess.is_empty() and not sim.door_open, "silenced, she does nothing")
+
+	# Her advice must follow the state of the game, at every stage and in both languages.
+	var cases := {
+		"breaker": func(s: GameSim) -> void: s._trip(),
+		"offline": func(s: GameSim) -> void: s.upkeep.online = false,
+		"broke": func(s: GameSim) -> void: s.broke = true,
+		"hot": func(s: GameSim) -> void: s.temperature = 85.0,
+		"dust": func(s: GameSim) -> void: s.upkeep.dust = 0.6,
+		"wear": func(s: GameSim) -> void: s.upkeep.wear = 0.6,
+		"mess": func(s: GameSim) -> void: s.upkeep.mess.assign([0, 1, 2]),
+		"build": func(s: GameSim) -> void: s.toggle_power(),
+		"first_ai": func(s: GameSim) -> void: s.models.clear(),
+		"few_data": func(s: GameSim) -> void: s.set_data("one\ntwo"),
+		"no_pattern": func(s: GameSim) -> void: s.set_data("a b\nc d\ne f\ng h\ni j\nk l"),
+		"train": func(_s: GameSim) -> void: pass,
+		"hire": func(s: GameSim) -> void: s.crew.known.append("engineer"),
+	}
+	for key: String in cases:
+		for stage in 4:
+			for code: String in Lang.CODES:
+				Lang.code = code
+				var state := running(500.0)
+				state.create_model("Pal")
+				state.set_data("\n".join(PETS))
+				state.model().users = 50.0
+				cases[key].call(state)
+				state._rating = {}
+				state.mascot.stage = stage
+				var advice := state.mascot.advice(state)
+				check(advice.key == key and advice.text != "" and not "%d" in advice.text and not "%s" in advice.text, "%s at stage %d in %s: %s" % [key, stage, code, str(advice)])
+	Lang.code = "en"
+	var trained := running(20.0)
+	trained.create_model("Pal")
+	trained.set_data("\n".join(PETS))
+	for i in 60:
+		trained.model().train(20, 0.0)
+	var found: Array[String] = []
+	trained._rating = {}
+	found.append(trained.mascot.advice(trained).key)
+	trained.publish()
+	found.append(trained.mascot.advice(trained).key)
+	trained.set_mode("eco")
+	found.append(trained.mascot.advice(trained).key)
+	trained.money = 2000.0
+	found.append(trained.mascot.advice(trained).key)
+	check(found[0] == "publish" and found[1] == "eco" and found[2] in ["save", "more_data"] and found[3] in ["upgrade", "psu"], "advice moves on as things get done: %s" % str(found))
+
+
+## Every text the rules can show has a Spanish version with the same holes.
+func _language() -> void:
+	var texts: Array[String] = []
+	var finder := RegEx.create_from_string("Lang\\.t\\(\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+	for folder: String in ["res://sim/", "res://game/"]:
+		for file in DirAccess.get_files_at(folder):
+			if file.ends_with(".gd"):
+				for found in finder.search_all(FileAccess.get_file_as_string(folder + file)):
+					texts.append(found.get_string(1).c_unescape())
+	for lines: Array in Chatter.LINES.values():
+		texts.append_array(lines)
+	for role: Dictionary in Chatter.CREW.values():
+		texts.append_array(role.values())
+	for window: Array in Terminal.WINDOWS.values():
+		texts.append(window[0])
+	for spec: Array in PartDB.SPECS:
+		texts.append(spec[1])
+	texts.append_array(Mascot.TITLES)
+	texts.append_array(Mascot.SILLY)
+	for lines: Array in Mascot.LINES.values():
+		texts.append_array(lines)
+	for role: Dictionary in Crew.ROLES.values():
+		for key: String in ["title", "category", "problem", "effect", "without", "unlock"]:
+			texts.append(role[key])
+	texts.append_array(Rig.SLOT_NAMES.values())
+	texts.append_array(GameSim.BUILD_ORDER.values())
+	var holes := RegEx.create_from_string("%(?:\\.\\d)?[dsf%]")
+	var missing: Array[String] = []
+	for text in texts:
+		if not Lang.spanish().has(text):
+			if not text in missing and text != "%s":
+				missing.append(text)
+			continue
+		var there := holes.search_all(text).map(func(hit: RegExMatch) -> String: return hit.get_string())
+		var here := holes.search_all(Lang.spanish()[text]).map(func(hit: RegExMatch) -> String: return hit.get_string())
+		check(there == here, "the Spanish text has other holes: " + text)
+	check(missing.is_empty(), "%d texts have no Spanish version: %s" % [missing.size(), "\n".join(missing)])
+
+
+## The garage can be finished from an empty bench with the starting money, without help.
+func _playthrough() -> void:
+	var sim := GameSim.new()
+	build_starter(sim)
+	sim.toggle_cable()
+	sim.toggle_power()
+	sim.create_model("Run")
+	var subjects := ["the cat", "my dog", "the bird", "a fish", "the horse", "her rabbit"]
+	var verbs := ["likes to eat", "wants to chase", "is afraid of", "likes to watch", "plays with"]
+	var things := ["fresh food", "the ball", "loud noises", "the garden", "the rain", "warm milk", "the door", "green grass"]
+	var lines: Array[String] = []
+	var minutes := 0.0
+	var lowest := sim.money
+	var done_at := 0.0
+	# Then on, with more memory and data, until Blubi has learned everything.
+	while (not sim.garage_done or sim.mascot.stage < 3) and minutes < 120.0:
+		var room := int(sim.memory_limit().sentences)
+		if lines.size() < room:
+			for i in 10: # What someone types in a couple of minutes.
+				if lines.size() < room:
+					var at := lines.size()
+					lines.append("%s %s %s" % [subjects[at % 6], verbs[(at + at / 6) % 5], things[(at * 3 + at / 8) % 8]])
+			sim.set_data("\n".join(lines))
+		sim.set_training(true)
+		for i in 180:
+			sim.tick(1.0)
+			lowest = minf(lowest, sim.money)
+			if sim.tripped:
+				sim.reset_breaker()
+				sim.toggle_power()
+			sim.restart_router()
+		minutes += 3.0
+		while sim.upkeep.dust > 0.2:
+			sim.wipe()
+		sim.publish()
+		if sim.garage_done and done_at == 0.0:
+			done_at = minutes
+		for stick: String in ["ram_tally_8", "ram_tally_16"]:
+			if sim.rig.total("ram") < PartDB.stat(stick, "ram") and sim.money > PartDB.price(stick) + 30.0:
+				sim.toggle_power()
+				sim.buy(stick)
+				sim.take(stick)
+				sim.install("ram0")
+				sim.shelve()
+				sim.toggle_power()
+	print("playthrough: garage done after %.0f minutes, now %.0f, score %.1f, money %.0f (lowest %.0f), Blubi stage %d" % [done_at, minutes, sim.rated().score, sim.money, lowest, sim.mascot.stage])
+	check(done_at >= 5.0 and done_at <= 75.0, "the garage can be finished in one sitting")
+	check(sim.mascot.stage == 3, "Blubi can reach her last stage with the same PC and more memory")
