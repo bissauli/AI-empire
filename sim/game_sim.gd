@@ -75,6 +75,7 @@ var broke := false
 var breaker_resets := 0
 var upkeep := Upkeep.new()
 var delivery := Delivery.new()
+var loose := Loose.new()
 var crew := Crew.new()
 var mascot := Mascot.new()
 var tasks := Tasks.new()
@@ -227,8 +228,97 @@ func training_blocker() -> String:
 
 # --- Actions ---
 
-func take(id: String) -> String:
+func hands_full() -> bool:
+	return held != "" or not loose.carried.is_empty()
+
+
+## Leaves what is in the hands at `pos`; `height` is how tall it is, for what gets stacked on it.
+func put_down(pos: Vector3, yaw: float, height: float = 0.0) -> String:
 	if held != "":
+		loose.add("part", held, pos, yaw, false, height)
+		used.move(held, "held", "loose")
+		held = ""
+		return _done()
+	if loose.carried.is_empty():
+		return Lang.t("You are not holding anything.")
+	var at := pos.clamp(Loose.ROOM.position, Loose.ROOM.end)
+	if loose.carried.kind == "prop":
+		loose.moved[loose.carried.id] = {"pos": at, "yaw": yaw}
+	else:
+		loose.carried.merge({"pos": at, "yaw": yaw, "h": height}, true)
+		loose.items.append(loose.carried)
+	loose.carried = {}
+	return _done()
+
+
+## A loose part goes to the hands, and so does a box to be carried somewhere else.
+func pick_loose(uid: int) -> String:
+	if hands_full():
+		return Lang.t("Your hands are full.")
+	var index := loose.index_of(uid)
+	if index < 0:
+		return Lang.t("It is not there any more.")
+	var item := loose.remove(index)
+	if item.kind == "part":
+		held = item.id
+		used.move(held, "loose", "held")
+	else:
+		loose.carried = item
+	return _done()
+
+
+func open_box(uid: int) -> String:
+	var index := loose.index_of(uid)
+	if index < 0 or loose.items[index].kind != "box":
+		return Lang.t("It is not there any more.")
+	loose.items[index].open = true
+	return _done()
+
+
+func unpack(uid: int) -> String:
+	if hands_full():
+		return Lang.t("Your hands are full.")
+	var index := loose.index_of(uid)
+	if index < 0 or not loose.items[index].open or loose.items[index].id == "":
+		return Lang.t("There is nothing to take out.")
+	held = loose.items[index].id
+	loose.items[index].id = ""
+	tasks.note("unpack", self)
+	return _done()
+
+
+func flatten_box(uid: int) -> String:
+	var index := loose.index_of(uid)
+	if index < 0 or loose.items[index].kind != "box":
+		return Lang.t("It is not there any more.")
+	if not loose.items[index].open or loose.items[index].id != "":
+		return Lang.t("Empty the box first.")
+	loose.items[index].kind = "flat"
+	return _done()
+
+
+func throw_away() -> String:
+	if loose.carried.get("kind", "") != "flat":
+		return Lang.t("Only flattened boxes go in the bin.")
+	loose.carried = {}
+	tasks.note("recycle", self)
+	return _done()
+
+
+func move_prop(name: String) -> String:
+	if hands_full():
+		return Lang.t("Your hands are full.")
+	if not Loose.PROPS.has(name):
+		return Lang.t("That cannot be moved.")
+	var role: String = Loose.PROPS[name]
+	if role in crew.hired:
+		return Lang.t("%s looks after it: leave it where it is.", [Crew.ROLES[role].name])
+	loose.carried = {"kind": "prop", "id": name}
+	return _done()
+
+
+func take(id: String) -> String:
+	if hands_full():
 		return Lang.t("Your hands are full.")
 	if not id in inventory:
 		return Lang.t("That part is not on the shelf.")
@@ -292,7 +382,7 @@ func install(slot: String) -> String:
 
 
 func remove(slot: String) -> String:
-	if held != "":
+	if hands_full():
 		return Lang.t("Your hands are full.")
 	var in_rack := Rack.is_slot(slot)
 	if powered and not in_rack:
@@ -872,6 +962,8 @@ func guide() -> Dictionary:
 		return _hint(Lang.t("Too much power was drawn. Reset the breaker."), "breaker")
 	if held != "":
 		return _guide_held()
+	if loose.carried.get("kind", "") == "flat":
+		return _hint(Lang.t("Throw the flattened box in the bin."), "bin")
 	if delivery.arrived():
 		return _hint(Lang.t("The courier is at the door. Sign for your delivery."), "delivery")
 	if hiring.arrived():
@@ -889,6 +981,11 @@ func guide() -> Dictionary:
 				if reason == "":
 					return _hint(Lang.t("Take the %s from the shelf.", [PartDB.display_name(id)]), "part:" + id)
 				wrong = reason
+		for item in loose.items:
+			if item.id != "" and PartDB.category(item.id) == kind and rig.can_install(slot, item.id) == "":
+				var name := PartDB.display_name(item.id)
+				var text := Lang.t("Unpack the %s.", [name]) if item.kind == "box" else Lang.t("Pick up the %s.", [name])
+				return _hint(text, "loose:%d" % item.uid)
 		if powered:
 			return _hint(Lang.t("Turn the rig off to add the %s.", [Lang.t(BUILD_ORDER[slot]).to_lower()]), "power")
 		if delivery.expects(kind):
@@ -1018,7 +1115,7 @@ func to_dict() -> Dictionary:
 		"upkeep": upkeep.to_dict(), "crew": crew.to_dict(), "mascot": mascot.to_dict(), "tasks": tasks.to_dict(),
 		"hiring": hiring.to_dict(), "bounties": bounties.to_dict(),
 		"market": market.to_dict(), "events": events.to_dict(), "used": used.to_dict(),
-		"inbox": inbox.to_dict(), "history": history.to_dict(), "lab": lab.to_dict(),
+		"loose": loose.to_dict(), "inbox": inbox.to_dict(), "history": history.to_dict(), "lab": lab.to_dict(),
 		"active_model": active_model, "published": published.duplicate(), "garage_done": garage_done,
 		"ais": models.map(func(item: TextModel) -> Dictionary: return item.to_dict()),
 	}
@@ -1058,7 +1155,7 @@ static func from_dict(data: Variant) -> GameSim:
 		return null
 	# So do saves from before the crew, the dust, Blubi and the notebook.
 	for part: Array in [[sim.upkeep, "upkeep"], [sim.crew, "crew"], [sim.mascot, "mascot"], [sim.tasks, "tasks"], [sim.bounties, "bounties"],
-			[sim.market, "market"], [sim.events, "events"], [sim.used, "used"], [sim.inbox, "inbox"], [sim.history, "history"], [sim.lab, "lab"]]:
+			[sim.market, "market"], [sim.events, "events"], [sim.used, "used"], [sim.inbox, "inbox"], [sim.loose, "loose"], [sim.history, "history"], [sim.lab, "lab"]]:
 		if data.get(part[1]) is Dictionary:
 			part[0].load_dict(data[part[1]])
 	if data.get("hiring") is Dictionary:

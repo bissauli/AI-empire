@@ -51,6 +51,11 @@ func _use() -> String:
 	if reason != "":
 		return reason
 	_ink.visible = true
+	if _garage.sim.delivery.boxed and not "assembler" in _garage.sim.crew.hired:
+		# The boxes are already on the floor: hers leaves her arms once signed.
+		var fade := _box.create_tween()
+		fade.tween_interval(0.8)
+		fade.tween_callback(_box.hide)
 	_box.reparent(self)
 	_box.position = PATH[-1] + Vector3(-0.55, 0.16, -0.1)
 	_figure.task = ""

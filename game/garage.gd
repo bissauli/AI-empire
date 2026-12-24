@@ -66,6 +66,8 @@ var router_spot: Hotspot
 var mess_spots: Array[Hotspot] = []
 var crew := CrewView.new()
 var delivery := DeliveryView.new()
+var loose := LooseView.new()
+var _props := {} ## name -> [node, spot] of what can be carried.
 var _hint := ""
 var _hint_left := 0.0
 var _fluff: MultiMeshInstance3D
@@ -106,6 +108,10 @@ func setup(p_sim: GameSim) -> void:
 	crew.setup(self)
 	add_child(delivery)
 	delivery.setup(self)
+	add_child(loose)
+	loose.setup(self)
+	for name: String in _props:
+		loose.add_prop(name, _props[name][0], _props[name][1])
 
 
 func _process(delta: float) -> void:
@@ -132,6 +138,7 @@ func refresh() -> void:
 		var place: Array = FAN_AT[_fans.get_child_count()]
 		Build3D.model(_fans, "res://assets/models/prop_box_fan.glb", place[0], place[1])
 		_fan_rotors = Build3D.rotors(_fans)
+		loose.add_prop("fan%d" % (_fans.get_child_count() - 1), _fans.get_child(-1) as Node3D, null, "box fan")
 	if rack != null:
 		rack.refresh()
 		_breaker_light.material_override = Build3D.material(Color("e74c3c") if sim.tripped else Color("2ecc71"), true)
@@ -140,6 +147,9 @@ func refresh() -> void:
 			_cooling.position = COOLING_AT
 			_cooling.rotation_degrees.y = -90.0
 			_solid(Vector3(0.47, 1.65, 0.86), COOLING_AT + Vector3(0, 0.82, 0))
+			get_child(-1).reparent(_cooling) # Its collision goes wherever it is put.
+			loose.add_prop("cooling", _cooling, null, "cooling unit")
+	loose.refresh()
 	update_door()
 	for spot: Hotspot in [outlet_spot, breaker_spot, terminal_spot, door_spot, return_spot, dust_spot, service_spot, router_spot] + mess_spots:
 		if spot != null:
@@ -198,6 +208,8 @@ func guide_spot(target: String) -> Hotspot:
 		"power": return bench.power_spot
 		"computer": return terminal_spot
 		"breaker": return breaker_spot
+		"loose": return loose.spots.get(int(id))
+		"bin": return loose.bin_spot
 		"door": return door_spot
 		"delivery": return delivery.spot if delivery.state == DeliveryView.WAITING else null
 		"dust": return dust_spot
@@ -386,15 +398,21 @@ func _build_upkeep() -> void:
 				return "!" + Lang.t("The PC is in perfect shape.")
 			return "!" + Lang.t("Turn the rig off to service it (%d%% worn).", [ceili(sim.upkeep.wear * 100.0)]) if sim.powered else Lang.t("Service the PC (%d%% worn)", [ceili(sim.upkeep.wear * 100.0)]),
 		func() -> String: return sim.service())
+	_props["duster"] = [duster, dust_spot]
+	_props["paste"] = [paste, service_spot]
 	Build3D.label(self, "CARE", TOOLS_AT + Vector3(0.08, 0.002, 0.1), 0.028).rotation_degrees.x = -90.0
 
 	var router := _garage_model("router", ROUTER_AT)
 	router.rotation_degrees.y = -90.0
 	_router_light = Build3D.box(self, Vector3(0.002, 0.005, 0.009), ROUTER_AT + Vector3(-0.0692, 0.0235, 0), Color("2ecc71"))
-	Build3D.label(self, "INTERNET", ROUTER_AT + Vector3(-0.12, 0.002, 0), 0.028).basis = Basis(Vector3.UP, -PI * 0.5) * Basis(Vector3.RIGHT, -PI * 0.5)
+	var tag := Build3D.label(self, "INTERNET", ROUTER_AT + Vector3(-0.12, 0.002, 0), 0.028)
+	tag.basis = Basis(Vector3.UP, -PI * 0.5) * Basis(Vector3.RIGHT, -PI * 0.5)
 	router_spot = _tool_spot(router, Vector3(0.24, 0.2, 0.2),
 		func() -> String: return "!" + Lang.t("The internet works.") if sim.upkeep.online else Lang.t("Restart the router"),
 		func() -> String: return sim.restart_router())
+	_router_light.reparent(router)
+	tag.reparent(router)
+	_props["router"] = [router, router_spot]
 	for i in MESS_AT.size():
 		var item := _garage_model("mess_" + MESS[i], MESS_AT[i])
 		item.rotation_degrees.y = i * 77.0

@@ -14,6 +14,7 @@
 | `sim/market.gd`, `events.gd`, `used.gd`, `inbox.gd`, `history.gd`, `odd_job.gd`, `lab.gd` | Rivals and reputation, events, used and dead parts, users' lines, graphs and archive, odd work, vision and maze. |
 | `sim/delivery.gd`, `game/delivery_view.gd` | Parts on their way, and the courier (Hiyori) who brings them and takes the signature. |
 | `sim/tasks.gd`, `game/notebook.gd` | The notebook of tasks (key T): what each one asks for, its prize, and the folder that shows them. |
+| `sim/loose.gd`, `game/loose_view.gd` | What is left anywhere (parts, delivery boxes, moved things), the bin and the ghost of where the hands' load would land. |
 | `sim/cheats.gd`, `game/debug_menu.gd` | The F2 shortcuts for testing. Only in debug builds. |
 | `game/paper.gd` | The look of the interface: torn paper, school sheets, folders and the theme. `cutout.gd` makes titles of cut-out letters, `polaroid.gd` the photos. |
 | `data/es.json` | Spanish text, keyed by the English text. |

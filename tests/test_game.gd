@@ -95,6 +95,7 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	main._new_game()
 	await _frames()
 	check(main.sim.rig.part_in("cpu") == "" and main.sim.money == GameSim.START_MONEY, "new game resets")
+	await _boxes_and_bin()
 	await _courier_visit()
 	await _shopping()
 	await _menus()
@@ -112,6 +113,49 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	return failures
 
 
+## A delivered box from the door to the bin, a part left on the floor, a moved tool and a reload.
+func _boxes_and_bin() -> void:
+	var sim: GameSim = main.sim
+	var view: LooseView = main.garage.loose
+	sim.loose.items.clear()
+	sim.loose.deliver(["gpu_varro_spark"] as Array[String])
+	sim.changed.emit()
+	await _frames(3)
+	var uid: int = sim.loose.items[0].uid
+	var stand: Vector3 = sim.loose.items[0].pos + Vector3(0, 0, -1.1)
+	stand.y = 0.02
+	await _use(view.spots[uid], stand, "closed box")
+	check(sim.loose.items[0].open, "the box opens")
+	await _frames(40)
+	await _use(view.spots[uid], stand, "open box")
+	check(sim.held == "gpu_varro_spark" and sim.loose.items[0].id == "", "the part comes out")
+	main.player.look_toward(Vector3(0.4, 0.0, 0.9))
+	await _frames(3)
+	check(not main._landing.is_empty(), "the floor takes it")
+	main.put_down()
+	await _frames(3)
+	check(sim.held == "" and sim.loose.items.size() == 2, "the part is left on the floor")
+	await _use(view.spots[uid], stand, "empty box")
+	check(sim.loose.items[0].kind == "flat", "the box is flattened")
+	await _frames(30)
+	await _use(view.spots[uid], stand, "flat box")
+	check(sim.loose.carried.get("kind", "") == "flat" and main.player.hand.get_child_count() > 0, "it is in the hands")
+	await _use(view.bin_spot, LooseView.BIN_AT + Vector3(0, 0.02, -1.0), "bin")
+	check(sim.loose.carried.is_empty() and sim.loose.items.size() == 1, "it is in the bin")
+	check("unpack" in sim.tasks.done and "recycle" in sim.tasks.done, "the notebook saw it")
+	check(sim.move_prop("duster") == "", "the duster is picked up")
+	await _frames(3)
+	main.player.position = Vector3(0.4, 0.02, -0.2)
+	main.player.look_toward(Vector3(0.4, 0.0, 0.9))
+	await _frames(3)
+	main.put_down()
+	await _frames(3)
+	check(sim.loose.moved.has("duster") and sim.loose.carried.is_empty(), "the duster stays where it was put")
+	var loaded := GameSim.from_dict(JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(loaded != null and loaded.loose.items.size() == 1 and loaded.loose.items[0].id == "gpu_varro_spark", "the loose part is saved")
+	check(loaded != null and loaded.loose.moved.has("duster"), "so is the moved duster")
+
+
 ## The whole visit: order, truck, signature at the door and the truck leaving.
 func _courier_visit() -> void:
 	var view: DeliveryView = main.garage.delivery
@@ -125,7 +169,7 @@ func _courier_visit() -> void:
 		await _frames(1)
 	check(view.state == DeliveryView.WAITING and view.door_needed(), "she reaches the door and waits")
 	await _use(view.spot, Vector3(0.35, 0.0, 0.8), "signature")
-	check(main.sim.inventory.size() == parts + 1 and main.sim.delivery.orders.is_empty(), "the parcel reaches the shelf")
+	check(main.sim.inventory.size() == parts and main.sim.loose.items.any(func(item: Dictionary) -> bool: return item.kind == "box" and item.id == "cooler_stock") and main.sim.delivery.orders.is_empty(), "the parcel is left at the door")
 	for i in 1800:
 		if view.state == DeliveryView.AWAY:
 			break
@@ -159,7 +203,7 @@ func _shopping() -> void:
 		await _frames()
 		check(await _wait_for(view, DeliveryView.WAITING), "she brings the order of %d" % amount)
 		await _use(view.spot, Vector3(0.35, 0.0, 0.8), "signature")
-		check(sim.inventory.size() == parts + amount and sim.delivery.orders.is_empty(), "the %d parts reach the shelf" % amount)
+		check(sim.inventory.size() == parts and sim.loose.items.size() >= amount and sim.delivery.orders.is_empty(), "the %d boxes are left at the door" % amount)
 		check(await _wait_for(view, DeliveryView.AWAY), "she leaves again")
 	check("bulk" in sim.tasks.done and "sign" in sim.tasks.done, "the notebook saw both deliveries")
 

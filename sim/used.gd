@@ -99,7 +99,7 @@ func tick(sim: GameSim, delta: float, rng: RandomNumberGenerator) -> void:
 	_tested += delta
 	if _tested >= TEST:
 		for item in suspects.duplicate():
-			if item.where in ["shelf", "held"]:
+			if item.where in ["shelf", "held", "loose"]:
 				continue
 			if bool(item.bad):
 				kill(str(item.where), sim)

@@ -28,6 +28,7 @@ var _focus_node: Node3D
 var _autosave := AUTOSAVE_SECONDS
 var _held_shown := ""
 var _dirty := false
+var _landing := {} ## Where what is in the hands would be put down.
 var _quiet := false
 var _task := ""
 var _lock_wait := 0.0
@@ -108,6 +109,7 @@ func _start(p_sim: GameSim) -> void:
 			node.queue_free()
 	sim = p_sim
 	sim.delivery.enabled = true
+	sim.delivery.boxed = true
 	sim.market.enabled = true
 	sim.events.enabled = true
 	_focus = null
@@ -153,6 +155,11 @@ func _process(delta: float) -> void:
 	var spot := player.aimed() if player.enabled else null
 	var prompt: String = spot.describe.call() if spot != null else ""
 	_set_focus(spot if prompt != "" else null)
+	_landing = garage.loose.aim(player)
+	if prompt != "":
+		garage.loose.hide_ghost()
+	elif not _landing.is_empty():
+		prompt = Lang.t("Put it down  ·  R: turn")
 	hud.update(sim, prompt, _playing() or _at_computer() or _menu() != null, player.aim_point())
 	hud.point_at(player.camera, garage.marker.target, player.enabled)
 	_autosave -= delta
@@ -211,7 +218,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("quiet") and not pause.visible and not _at_computer():
 		_toggle_quiet()
 	if event.is_action_pressed("scold") and not pause.visible and not _at_computer() and _playing():
-		use_other()
+		if sim.hands_full():
+			garage.loose.turn = wrapf(garage.loose.turn + PI * 0.25, 0.0, TAU)
+		else:
+			use_other()
 	if pause.visible or terminal.visible or not event is InputEventMouseButton:
 		return
 	if player.free_look and event.button_index == MOUSE_BUTTON_LEFT:
@@ -248,6 +258,15 @@ func use_aimed() -> void:
 		act(func() -> String: return prompt.trim_prefix("!"))
 	elif prompt != "":
 		act(spot.use)
+	else:
+		put_down()
+
+
+## Leaves what is in the hands on the surface that is aimed at.
+func put_down() -> void:
+	_landing = garage.loose.aim(player)
+	if not _landing.is_empty():
+		act(sim.put_down.bind(_landing.pos, _landing.yaw, _landing.height))
 
 
 ## Runs a GameSim action and answers it with sound and, when it matters, a message.
@@ -263,6 +282,9 @@ func act(action: Callable) -> void:
 	var cleaned := sim.upkeep.cleaned
 	var serviced := sim.upkeep.serviced
 	var reconnected := sim.upkeep.reconnected
+	var lying := sim.loose.items.size()
+	var carried := sim.loose.carried.is_empty()
+	var boxes := str(sim.loose.items)
 	var reason: String = action.call()
 	if reason != "":
 		hud.toast(reason)
@@ -280,6 +302,8 @@ func act(action: Callable) -> void:
 		hud.toast(Lang.t("Power is back."), true)
 	elif sim.door_open != door:
 		Sfx.play("door")
+	elif sim.loose.items.size() != lying or sim.loose.carried.is_empty() != carried or str(sim.loose.items) != boxes:
+		Sfx.play("shelve" if sim.loose.items.size() > lying or (sim.loose.carried.is_empty() and not carried) else "pickup" if sim.held != held or not sim.loose.carried.is_empty() else "remove")
 	elif sim.held != held:
 		Sfx.play("pickup" if sim.inventory.size() < stored else "shelve" if sim.inventory.size() > stored else "remove" if sim.held != "" else "click")
 	elif sim.plugged != plugged and not sim.plugged:
@@ -336,8 +360,9 @@ func _refresh() -> void:
 		_quiet = sim.mascot.quiet
 		_task = sim.mascot.task
 		chatter.orders_changed(woke)
-	if _held_shown != sim.held:
-		_held_shown = sim.held
+	var shown := sim.held if sim.loose.carried.is_empty() else "carried %s" % [sim.loose.carried]
+	if _held_shown != shown:
+		_held_shown = shown
 		for child in player.hand.get_children():
 			child.queue_free()
 		if sim.held != "":
@@ -355,6 +380,8 @@ func _refresh() -> void:
 				node.position = Vector3(-0.1, -0.52, -0.25)
 			node.scale = Vector3.ONE * 0.6
 			node.create_tween().tween_property(node, "scale", Vector3.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		elif not sim.loose.carried.is_empty():
+			garage.loose.show_carried(player.hand)
 
 
 func _capture() -> void:
