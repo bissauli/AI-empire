@@ -13,6 +13,7 @@ const MIN_ASPECT := 1.6 ## In narrower windows the view widens, so the sides of 
 const FOV_CLOSE := 24.0 ## Fully zoomed: a CPU fills the crosshair area.
 
 var sensitivity := 1.0
+var zoom_speed := 1.0 ## How far each notch of the wheel zooms.
 var enabled := true
 var free_look := false ## Mouse capture is unavailable: aim with the cursor, drag to look.
 var dragged := 0.0 ## Pixels moved since the button went down in free look.
@@ -83,7 +84,7 @@ func look_toward(point: Vector3) -> void:
 
 ## One wheel notch in (-1) or out (+1).
 func zoom(direction: float) -> void:
-	_fov = clampf(_fov + direction * 12.0, FOV_CLOSE, FOV)
+	_fov = clampf(_fov + direction * 12.0 * zoom_speed, FOV_CLOSE, FOV)
 
 
 func _process(delta: float) -> void:

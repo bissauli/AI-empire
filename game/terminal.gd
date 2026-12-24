@@ -55,6 +55,8 @@ var _premium := Button.new()
 var _shop := Shop.new()
 var _team := Team.new()
 var _mail := Mailbox.new()
+var _extras := Extras.new()
+var _more_button := Button.new()
 var _mail_button := Button.new()
 var _team_button := Button.new()
 var _tuning := Tuning.new()
@@ -135,6 +137,14 @@ func setup(p_sim: GameSim) -> void:
 	_mail.offset_bottom = -52
 	_mail.setup(sim)
 	_mail.chosen.connect(_report)
+	root.add_child(_extras)
+	_extras.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_extras.offset_left = 14
+	_extras.offset_right = -20
+	_extras.offset_top = 68
+	_extras.offset_bottom = -52
+	_extras.setup(sim)
+	_extras.chosen.connect(_report)
 	_build_welcome(root)
 	var foot := _strip(root, Control.PRESET_BOTTOM_WIDE, -40, 0)
 	_label(_next, 24, PAPER, foot)
@@ -192,6 +202,7 @@ func rebuild() -> void:
 	_shop._cards.clear()
 	_team.build()
 	_mail.rebuild()
+	_extras.rebuild()
 	if station == "publish":
 		_rate()
 
@@ -206,6 +217,8 @@ func refresh() -> void:
 		_team.refresh()
 	elif station == "mail":
 		_mail.refresh()
+	elif station == "more":
+		_extras.refresh()
 	_refresh_models()
 	if _shown != sim.model():
 		_shown = sim.model()
@@ -318,6 +331,8 @@ func _process(delta: float) -> void:
 			_team.refresh()
 		elif station == "mail":
 			_mail.refresh()
+		elif station == "more":
+			_extras.refresh()
 
 
 # --- Building ---
@@ -441,6 +456,9 @@ func _build_top(root: Control) -> void:
 	_mail_button = _button("", func() -> void: go("" if station == "mail" else "mail"))
 	_paint(_mail_button, Color("a9c7d6"), INK)
 	top.add_child(_mail_button)
+	_more_button = _button("", func() -> void: go("" if station == "more" else "more"))
+	_paint(_more_button, Color("b9d3b0"), INK)
+	top.add_child(_more_button)
 	var leave := _button("X  ESC", close)
 	_paint(leave, Paper.RED, PAPER)
 	top.add_child(leave)
@@ -678,7 +696,7 @@ func _refresh_models() -> void:
 func _refresh_live() -> void:
 	_take_new_sentences()
 	var model := sim.model()
-	var full := station in ["shop", "team", "mail"]
+	var full := station in ["shop", "team", "mail", "more"]
 	var unread := sim.bounties.unread()
 	_mail_button.text = Lang.t("MAIL") + (" (%d)" % unread if unread > 0 else "")
 	_team_button.text = Lang.t("TEAM") + (" (%d)" % _team.unread() if _team.unread() > 0 else "")
@@ -690,6 +708,8 @@ func _refresh_live() -> void:
 	_shop.visible = station == "shop"
 	_team.visible = station == "team"
 	_mail.visible = station == "mail"
+	_extras.visible = station == "more"
+	_more_button.text = Lang.t("MORE") + (" (%d)" % _extras.unread() if _extras.unread() > 0 else "")
 	if station == "tune":
 		_tuning.refresh()
 	for block: BoardBlock in _board.blocks.values():
@@ -805,6 +825,8 @@ func _refresh_guide(model: TextModel, blocker: String) -> void:
 		why = Lang.t("What you buy waits on the shelf. Press SHOP again to go back.")
 	elif station == "team":
 		why = Lang.t("Press TEAM again to go back.")
+	elif station == "more":
+		why = Lang.t("Press MORE again to go back.")
 	elif not sim.upkeep.online:
 		why = Lang.t("The internet is down. Restart the router, next to this computer.")
 	_next.text = ">  " + why

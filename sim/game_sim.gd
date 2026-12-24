@@ -28,6 +28,7 @@ const MODES := {
 	"eco": {"speed": 0.6, "power": 0.5, "wear": 0.4},
 	"normal": {"speed": 1.0, "power": 1.0, "wear": 1.0},
 	"turbo": {"speed": 1.35, "power": 1.75, "wear": 3.0},
+	"overclock": {"speed": 1.7, "power": 2.5, "wear": 6.0},
 }
 const MAX_STEPS_PER_TICK := 12
 const GOAL_SCORE := 8.0
@@ -79,6 +80,13 @@ var mascot := Mascot.new()
 var tasks := Tasks.new()
 var hiring := Hiring.new()
 var bounties := Bounties.new()
+var market := Market.new()
+var events := Events.new()
+var used := Used.new()
+var inbox := Inbox.new()
+var history := History.new()
+var odd := OddJob.new()
+var lab := Lab.new()
 
 var _rating := {} ## Last rating of the current AI.
 var _rating_wait := 0.0
@@ -115,7 +123,7 @@ func compute(key: String) -> float:
 
 ## Dollars per minute for electricity.
 func bill(p_mode: String = "") -> float:
-	return circuit_load(p_mode) * POWER_PRICE * crew.gain("electrician", Crew.BILL, self) if not tripped else 0.0
+	return circuit_load(p_mode) * POWER_PRICE * events.price_factor() * crew.gain("electrician", Crew.BILL, self) if not tripped else 0.0
 
 
 func wages() -> float:
@@ -226,6 +234,7 @@ func take(id: String) -> String:
 		return Lang.t("That part is not on the shelf.")
 	inventory.erase(id)
 	held = id
+	used.move(id, "shelf", "held")
 	return _done()
 
 
@@ -233,6 +242,7 @@ func shelve() -> String:
 	if held == "":
 		return Lang.t("You are not holding anything.")
 	inventory.append(held)
+	used.move(held, "held", "shelf")
 	held = ""
 	return _done()
 
@@ -274,6 +284,9 @@ func install(slot: String) -> String:
 	else:
 		rig.slots[slot] = held
 		crew.left_empty.erase(slot)
+	used.move(old, slot, "swapped")
+	used.move(held, "held", slot)
+	used.move(old, "swapped", "held")
 	held = old
 	return _done()
 
@@ -288,6 +301,7 @@ func remove(slot: String) -> String:
 	if reason != "":
 		return reason
 	held = part_in(slot)
+	used.move(held, slot, "held")
 	if in_rack:
 		rack.put(slot, "")
 	else:
@@ -308,6 +322,8 @@ func toggle_node_open(index: int) -> String:
 
 
 func toggle_node_power(index: int) -> String:
+	if events.happening("blackout") and not rack.nodes[index].on:
+		return Lang.t("There is a blackout. Wait for the power to come back.")
 	if tripped and not rack.nodes[index].on:
 		return Lang.t("The breaker is tripped. Reset it at the panel.")
 	var reason := rack.toggle_power(index)
@@ -364,6 +380,7 @@ func set_renting(enabled: bool) -> String:
 	renting = enabled
 	if enabled:
 		training = false
+		lab.training = ""
 		tasks.note("rent", self)
 	return _done()
 
@@ -419,7 +436,7 @@ func accept_bounty(id: String) -> String:
 
 
 func drop_bounty(id: String) -> String:
-	return _finish(bounties.drop(id))
+	return _finish(bounties.drop(id, self))
 
 
 func collect_bounty(id: String) -> String:
@@ -495,7 +512,10 @@ func toggle_power() -> String:
 		powered = false
 		training = false
 		renting = false
+		lab.training = ""
 		return _done()
+	if events.happening("blackout"):
+		return Lang.t("There is a blackout. Wait for the power to come back.")
 	if tripped:
 		return Lang.t("The breaker is tripped. Reset it at the panel.")
 	var reason := rig.missing_for_boot(float(MODES[mode].power))
@@ -599,6 +619,7 @@ func create_model(title: String) -> String:
 func delete_model() -> String:
 	if model() == null:
 		return Lang.t("There is no AI to delete.")
+	history.keep(model())
 	models.remove_at(active_model)
 	_rating = {}
 	active_model = clampi(active_model, 0, maxi(models.size() - 1, 0))
@@ -640,6 +661,7 @@ func set_training(enabled: bool) -> String:
 		if reason != "":
 			return reason
 		renting = false
+		lab.training = ""
 		tasks.note("train", self)
 	training = enabled
 	return _done()
@@ -723,6 +745,7 @@ func _tick_user_data(delta: float) -> void:
 	if _user_data < 1.0:
 		return
 	_user_data = 0.0
+	var by_hand := inbox.review and not crew.working("curator", self)
 	var lines: Array[String] = item.sentences.duplicate()
 	for attempt in 20:
 		var first := lines[_rng.randi_range(0, lines.size() - 1)].split(" ")
@@ -731,7 +754,12 @@ func _tick_user_data(delta: float) -> void:
 			var at := second.find(first[i])
 			if at > 0 and at < second.size() - 1:
 				var line := " ".join(first.slice(0, i) + second.slice(at))
-				if _add_line(lines, line):
+				if by_hand:
+					if not line in lines:
+						inbox.add(line, _rng)
+						changed.emit()
+						return
+				elif _add_line(lines, line):
 					item.gathered.append(line)
 					item.set_sentences(lines)
 					changed.emit()
@@ -757,7 +785,7 @@ func publish() -> String:
 	var share := fresh.size() / float(rating.counted)
 	# Only an AI that was already online earns users for getting better; a copy of a sold one does not.
 	var better := score - model().published_score if model().published_score > 0.0 else 0.0
-	var gained := USERS_PER_POINT * maxf(score * share, better)
+	var gained := USERS_PER_POINT * maxf(score * share, better) * market.pull()
 	if gained < 1.0:
 		return Lang.t("Users already have this. Teach it new things or make it better.")
 	model().users = minf(model().users + gained, maxf(model().users, score * USERS_PER_POINT))
@@ -778,11 +806,16 @@ func tick(delta: float) -> void:
 	crew.tick(self, delta, _rng)
 	hiring.tick(self, delta)
 	bounties.tick(self, delta, _rng)
+	market.tick(self, delta)
+	events.tick(self, delta, _rng)
+	used.tick(self, delta, _rng)
+	history.tick(self, delta)
+	lab.tick(self, delta)
 	mascot.tick(self, delta, _rng)
 	tasks.tick(self, delta)
 	_tick_money(delta)
 	var leaving := Mascot.LOYALTY[mascot.stage] if mascot.doing("follow") else 1.0
-	leaving *= crew.gain("network", Crew.LOYALTY, self) * crew.gain("support", Crew.PATIENCE, self)
+	leaving *= crew.gain("network", Crew.LOYALTY, self) * crew.gain("support", Crew.PATIENCE, self) * market.leaving(self)
 	for item in models:
 		item.users *= exp(-delta / USER_LIFE * leaving * (1.0 - TextModel.CARE_LOYALTY * item.care))
 	if not powered:
@@ -922,6 +955,55 @@ static func _hint(text: String, target: String) -> Dictionary:
 	return {"text": text, "target": target}
 
 
+func buy_used(index: int) -> String:
+	return _finish(used.buy(index, self))
+
+
+func sell_scrap(index: int) -> String:
+	return _finish(used.sell(index, self))
+
+
+func accept_line(index: int) -> String:
+	return _finish(inbox.accept(index, self))
+
+
+func reject_line(index: int) -> String:
+	return _finish(inbox.reject(index, self))
+
+
+func set_review(enabled: bool) -> String:
+	inbox.review = enabled
+	return _done()
+
+
+func answer_odd(junk: bool) -> String:
+	return _finish(odd.answer(junk, self))
+
+
+func add_drawing(title: String, cells: String) -> String:
+	var reason := lab.vision.add_example(title, cells)
+	if reason == "":
+		lab.training = ""
+		lab.solved.erase("vision")
+	return _finish(reason)
+
+
+func clear_drawings() -> String:
+	lab.vision.set_data([], [])
+	lab.training = ""
+	return _done()
+
+
+func cycle_maze(pos: Vector2i) -> String:
+	lab.maze.cycle(pos)
+	lab.training = ""
+	return _done()
+
+
+func train_lab(kind: String) -> String:
+	return _finish(lab.set_training(kind, self))
+
+
 # --- Persistence ---
 
 func to_dict() -> Dictionary:
@@ -935,6 +1017,8 @@ func to_dict() -> Dictionary:
 		"rack": rack.to_dict(), "mode": mode, "breaker_resets": breaker_resets,
 		"upkeep": upkeep.to_dict(), "crew": crew.to_dict(), "mascot": mascot.to_dict(), "tasks": tasks.to_dict(),
 		"hiring": hiring.to_dict(), "bounties": bounties.to_dict(),
+		"market": market.to_dict(), "events": events.to_dict(), "used": used.to_dict(),
+		"inbox": inbox.to_dict(), "history": history.to_dict(), "lab": lab.to_dict(),
 		"active_model": active_model, "published": published.duplicate(), "garage_done": garage_done,
 		"ais": models.map(func(item: TextModel) -> Dictionary: return item.to_dict()),
 	}
@@ -973,7 +1057,8 @@ static func from_dict(data: Variant) -> GameSim:
 	if data.has("rack") and not (data.rack is Dictionary and sim.rack.load_dict(data.rack)):
 		return null
 	# So do saves from before the crew, the dust, Blubi and the notebook.
-	for part: Array in [[sim.upkeep, "upkeep"], [sim.crew, "crew"], [sim.mascot, "mascot"], [sim.tasks, "tasks"], [sim.bounties, "bounties"]]:
+	for part: Array in [[sim.upkeep, "upkeep"], [sim.crew, "crew"], [sim.mascot, "mascot"], [sim.tasks, "tasks"], [sim.bounties, "bounties"],
+			[sim.market, "market"], [sim.events, "events"], [sim.used, "used"], [sim.inbox, "inbox"], [sim.history, "history"], [sim.lab, "lab"]]:
 		if data.get(part[1]) is Dictionary:
 			part[0].load_dict(data[part[1]])
 	if data.get("hiring") is Dictionary:
@@ -1018,13 +1103,14 @@ func _tick_thermals(delta: float) -> void:
 	if powered:
 		cooling += rig.total("cooling") * rig.airflow() * (1.0 - Upkeep.DUST_LOSS * upkeep.dust)
 	cooling *= crew.gain("cooler", Crew.COOLING, self)
-	var excess := temperature - AMBIENT
+	var excess := temperature - AMBIENT - events.extra_heat()
 	var passive := excess * 0.08 * (2.6 if door_open else 1.0)
-	temperature = clampf(temperature + (heat * 0.012 - passive - excess * cooling * 0.0025) * delta, AMBIENT, 105.0)
+	temperature = clampf(temperature + (heat * 0.012 - passive - maxf(excess, 0.0) * cooling * 0.0025) * delta, AMBIENT, 105.0)
 	if temperature >= SHUTDOWN_AT and (powered or rack.online() > 0):
 		powered = false
 		training = false
 		renting = false
+		lab.training = ""
 		rack.all_off()
 		happened.emit("overheated", {})
 		changed.emit()
@@ -1036,6 +1122,7 @@ func _trip() -> void:
 	rack.all_off()
 	training = false
 	renting = false
+	lab.training = ""
 	changed.emit()
 
 

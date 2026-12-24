@@ -6,8 +6,17 @@ signal new_game_requested
 signal sensitivity_changed(value: float)
 signal language_changed(code: String)
 signal quiet_changed(quiet: bool)
+signal volume_changed(value: float)
+signal zoom_changed(value: float)
+signal quality_changed(level: int)
+
+const QUALITIES := ["Graphics: automatic", "Graphics: high", "Graphics: medium", "Graphics: low"]
 
 var slider := HSlider.new()
+var volume := HSlider.new()
+var zoom := HSlider.new()
+var quality := -1 ## -1 automatic, 0 high, 2 low.
+var _graphics := Button.new()
 var _new_game := Button.new()
 var quiet := CheckButton.new()
 var _language := Button.new()
@@ -26,7 +35,7 @@ func _ready() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var column := VBoxContainer.new()
 	column.custom_minimum_size.x = 340
-	column.add_theme_constant_override("separation", 12)
+	column.add_theme_constant_override("separation", 7)
 	var folder := PanelContainer.new()
 	folder.theme = Paper.make_theme()
 	var style := Paper.folder(Paper.FOLDER, 150.0)
@@ -49,6 +58,22 @@ func _ready() -> void:
 	slider.step = 0.1
 	slider.value_changed.connect(func(value: float) -> void: sensitivity_changed.emit(value))
 	column.add_child(slider)
+	for entry: Array in [["Zoom speed", zoom, 0.4, 2.5, zoom_changed], ["Volume", volume, 0.0, 1.0, volume_changed]]:
+		var name := Label.new()
+		name.text = entry[0]
+		column.add_child(name)
+		var bar: HSlider = entry[1]
+		bar.min_value = entry[2]
+		bar.max_value = entry[3]
+		bar.step = 0.05
+		bar.value = 1.0
+		var changed: Signal = entry[4]
+		bar.value_changed.connect(func(value: float) -> void: changed.emit(value))
+		column.add_child(bar)
+	_add(column, _graphics, "", func() -> void:
+		set_quality(quality + 1 if quality < QUALITIES.size() - 2 else -1)
+		quality_changed.emit(quality))
+	set_quality(quality)
 	quiet.text = "Let Blubi sleep (key B)"
 	quiet.toggled.connect(func(on: bool) -> void: quiet_changed.emit(on))
 	column.add_child(quiet)
@@ -59,6 +84,11 @@ func _ready() -> void:
 	_name_language()
 	_add(column, _new_game, "New game", _on_new_game)
 	visible = false
+
+
+func set_quality(level: int) -> void:
+	quality = clampi(level, -1, QUALITIES.size() - 2)
+	_graphics.text = QUALITIES[quality + 1]
 
 
 func open() -> void:

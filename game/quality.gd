@@ -16,6 +16,7 @@ const LEVELS: Array[Dictionary] = [
 ]
 
 var level := 0
+var chosen := -1 ## The level the player asked for, or -1 to let it decide.
 var settled := false
 var _before := 0.0 ## Frame rate at the previous level, while its replacement is on trial.
 var _raising := false ## The level on trial is a better image, not a faster one.
@@ -71,6 +72,15 @@ func _try(p_level: int, fps: float) -> void:
 	_before = fps
 	_calm = 0
 	apply(p_level)
+
+
+## -1 goes back to deciding by itself (only the browser build does); 0 is the best image.
+func choose(p_level: int) -> void:
+	chosen = clampi(p_level, -1, LEVELS.size() - 1)
+	set_process(chosen < 0 and OS.has_feature("web"))
+	_before = 0.0
+	settled = false
+	apply(maxi(chosen, 0))
 
 
 func apply(p_level: int) -> void:

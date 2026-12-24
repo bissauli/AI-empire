@@ -98,6 +98,7 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	await _courier_visit()
 	await _shopping()
 	await _menus()
+	await _extras()
 	main.queue_free()
 	await _frames()
 
@@ -161,6 +162,47 @@ func _shopping() -> void:
 		check(sim.inventory.size() == parts + amount and sim.delivery.orders.is_empty(), "the %d parts reach the shelf" % amount)
 		check(await _wait_for(view, DeliveryView.AWAY), "she leaves again")
 	check("bulk" in sim.tasks.done and "sign" in sim.tasks.done, "the notebook saw both deliveries")
+
+
+## The MORE sheet: every tab opens, and the two labs answer to clicks.
+func _extras() -> void:
+	var sim: GameSim = main.sim
+	var terminal: Terminal = main.terminal
+	terminal.open()
+	terminal.go("more")
+	var extras: Extras = terminal._extras
+	for entry: Array in Extras.TABS:
+		(extras.buttons[entry[0]] as Button).pressed.emit()
+		await _frames()
+		check(extras.visible and extras.tab == entry[0], "the %s tab opens" % entry[1])
+	extras.open_tab("vision")
+	var view: LabView = extras.labs.vision
+	for drawing: Array in [["ring", [1, 2, 3]], ["stick", [2, 7, 12]]]:
+		for i: int in drawing[1]:
+			view.pad[i].button_pressed = true
+		view.name_box.text = drawing[0]
+		view.add_drawing()
+	check(sim.lab.vision.examples.size() == 2 and not "1" in view.drawing(), "two drawings are added and the pad is wiped")
+	extras.open_tab("maze")
+	(extras.labs.maze as LabView).cells[1].pressed.emit()
+	await _frames()
+	check(sim.lab.maze.cell(Vector2i(1, 0)) == "#", "a click on the maze builds a wall")
+	sim.events.announce("hike", sim)
+	terminal.go("mail")
+	await _frames()
+	check(Lang.t(Events.LIST.hike.notice) in terminal._mail._use.text, "the mail announces the event")
+	terminal.close()
+	await _frames()
+	main.pause.open()
+	main.pause.volume.value = 0.5
+	main.pause.zoom.value = 2.0
+	main.pause._graphics.pressed.emit()
+	check(Sfx.volume == 0.5 and main.player.zoom_speed == 2.0 and main.quality.level == 0 and main.pause.quality == 0, "the options take effect")
+	main.save()
+	var saved: Dictionary = SaveStore.read(save_path)
+	check(float(saved.volume) == 0.5 and float(saved.zoom_speed) == 2.0 and int(saved.quality) == 0, "and are saved")
+	main.pause.volume.value = 1.0
+	main.pause.close()
 
 
 func _press(action: String) -> void:

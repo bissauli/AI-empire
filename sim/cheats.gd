@@ -10,7 +10,7 @@ const LIST: Array[Array] = [ ## [id, page, name]
 	["surprise", 0, "Free order: 3 parts"], ["train", 0, "Teach and train an AI"], ["users", 0, "+ 50 users"],
 	["mail", 0, "Three new letters"], ["jobs", 0, "Finish the clients' jobs"],
 	["trip", 1, "Trip the breaker"], ["outage", 1, "Cut the internet"], ["mess", 1, "Throw things on the floor"],
-	["dust", 1, "Fill the PC with dust"], ["wear", 1, "Wear the PC out"], ["heat", 1, "Heat the PC"], ["fix", 1, "Fix everything"],
+	["dust", 1, "Fill the PC with dust"], ["wear", 1, "Wear the PC out"], ["heat", 1, "Heat the PC"], ["heatwave", 1, "Heatwave"], ["blackout", 1, "Blackout"], ["viral", 1, "Gone viral"], ["hike", 1, "Price rise"], ["inbox", 2, "Users write 5 sentences"], ["bargains", 2, "New used parts"], ["fix", 1, "Fix everything"],
 	["build", 2, "Build the PC and turn it on"], ["parts", 2, "One of every part"], ["known", 2, "Everyone asks for work"], ["visit", 2, "A candidate arrives now"], ["hire", 2, "Hire everyone"],
 	["fire", 2, "Dismiss everyone"], ["blubi", 2, "Blubi: next stage"], ["blubi_0", 2, "Blubi: first stage"], ["rack", 2, "Rack with a server"], ["power", 2, "Better circuit and cooling"],
 	["task", 3, "Finish the next task"], ["tasks", 3, "Finish every task"], ["forget", 3, "Forget every task"],
@@ -56,6 +56,14 @@ static func run(id: String, sim: GameSim) -> String:
 		"dust": sim.upkeep.dust = 1.0
 		"wear": sim.upkeep.wear = 1.0
 		"heat": sim.temperature = 92.0
+		"heatwave", "blackout", "viral", "hike":
+			sim.events.id = ""
+			sim.events.announce(id, sim)
+			sim.events.left = 0.01
+		"inbox":
+			for i in 5:
+				sim.inbox.add("the %s %s %s" % [["cat", "dog", "bird", "fish", "girl"][i], VERBS[i], THINGS[i]], sim._rng)
+		"bargains": sim.used.restock(sim._rng)
 		"fix":
 			sim.upkeep.dust = 0.0
 			sim.upkeep.wear = 0.0

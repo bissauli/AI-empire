@@ -70,6 +70,8 @@ func refresh() -> void:
 	var mail := sim.bounties
 	var working := mail.working()
 	_use.text = Lang.t("Jobs: %d of %d   ·   using %d%% of the PC", [mail.jobs.size(), mail.slots(), roundi(mail.share() * 100.0)])
+	if sim.events.id != "":
+		_use.text += "\n! " + Lang.t(Events.LIST[sim.events.id].notice)
 	slot_button.visible = not mail.extra
 	slot_button.text = Lang.t("A third job at the same time: $%d", [int(Bounties.EXTRA_SLOT)])
 	slot_button.disabled = sim.money < Bounties.EXTRA_SLOT
@@ -85,7 +87,7 @@ func refresh() -> void:
 		var item := mail.job(id)
 		(_bars[id][0] as ProgressBar).value = 100.0 * (1.0 - float(item.left) / Bounties.seconds(id))
 		var pace := Bounties.pace(sim)
-		(_bars[id][1] as Label).text = Lang.t("done: collect $%d", [int(item.pay)]) if float(item.left) <= 0.0 else Lang.t("waiting: the PC or the internet is off") if pace <= 0.0 else Lang.t("%d s left", [ceili(float(item.left) / pace)])
+		(_bars[id][1] as Label).text = Lang.t("done: collect $%d", [int(item.pay)]) if float(item.left) <= 0.0 else Lang.t("waiting: the PC or the internet is off") if pace <= 0.0 else Lang.t("%d s left", [ceili(float(item.left) / pace)]) + "   ·   " + Lang.t("due in %d s", [ceili(float(item.due))])
 	if picked != "" and not mail.offer(picked).is_empty():
 		_why.text = _obstacle(picked)
 		main_button.disabled = _why.text != ""
@@ -194,6 +196,10 @@ func _build_page() -> void:
 	card.add_child(terms)
 	Paper.write(_line(Lang.t(client.contract), 26, INK, terms), Paper.title(), 26, INK)
 	var rented := Bounties.rented(picked, sim.compute("tf"))
+	if job.is_empty():
+		_line(Lang.t("They wait %d min. Late: no pay, a fine of $%d and a worse name.", [roundi(Bounties.deadline(picked) / 60.0), roundi(pay * Bounties.LATE_FINE)]), 20, Paper.FADED, terms)
+	if Bounties.is_shady(picked):
+		_line(Lang.t("Shady: it costs you reputation and leaves its words in your AI."), 22, Paper.RED, terms)
 	for fact: String in [
 			Lang.t("Runs for %d min and uses %d%% of the PC.", [int(client.minutes), roundi(float(client.share) * 100.0)]),
 			Lang.t("Pays $%d when it is done. Renting out the same part would give $%d.", [pay, roundi(rented)])]:

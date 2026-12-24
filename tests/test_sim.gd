@@ -41,6 +41,12 @@ func run() -> int:
 	_mascot()
 	_delivery()
 	_tasks()
+	_rivals()
+	_events()
+	_used_parts()
+	_inbox_and_odd()
+	_history()
+	_labs()
 	_cheats()
 	_language()
 	_playthrough()
@@ -95,6 +101,183 @@ func _tasks() -> void:
 	sim.delivery.sign_for(sim)
 	for id: String in ["mode", "train", "rent", "talk_ai", "pack", "order", "wipe", "pick", "swap", "sign", "bulk"]:
 		check(id in sim.tasks.done, "the notebook notices: " + id)
+
+
+static func _reload(sim: GameSim) -> GameSim:
+	return GameSim.from_dict(JSON.parse_string(JSON.stringify(sim.to_dict())))
+
+
+func _rivals() -> void:
+	var sim := GameSim.new()
+	Cheats.run("train", sim)
+	check(sim.market.leaving(sim) == 1.0 and sim.market.pull() == 1.0, "nothing changes before the rivals play")
+	sim.market.enabled = true
+	sim.tick(1.0)
+	check(sim.market.minutes == 0.0, "the rivals wait for the first release")
+	check(sim.publish() == "", "published")
+	sim.market.minutes = 1000.0
+	check(sim.market.leader() == 60.0 and sim.market.leaving(sim) == 1.5, "far behind, users leave faster")
+	check(not sim.market.ranking(sim)[0].you, "a rival leads")
+	sim.models[0].published_score = 99.0
+	sim.tick(1.0)
+	check(sim.market.ranking(sim)[0].you and "first" in sim.tasks.done, "first place is noticed")
+
+	# Jobs: on time, late, shady and reserved for a good name.
+	sim.bounties.offers = [{"id": "grandma", "pay": 40, "read": false}]
+	check(sim.accept_bounty("grandma") == "", "accepted")
+	sim.bounties.job("grandma").left = 0.0
+	sim.collect_bounty("grandma")
+	check(sim.market.reputation == 55.0, "a job on time helps")
+	sim.money = 100.0
+	sim.bounties.offers = [{"id": "bakery", "pay": 40, "read": false}]
+	sim.accept_bounty("bakery")
+	sim.upkeep.online = false
+	sim.bounties.tick(sim, Bounties.deadline("bakery") + 1.0, sim._rng)
+	check(sim.bounties.job("bakery").is_empty() and sim.money == 90.0 and sim.market.reputation == 45.0, "a late job fines and hurts")
+	sim.upkeep.online = true
+	check(Bounties.missing("museum", sim) != "", "good clients want a good name")
+	sim.set_data("\n".join(PETS)) # Room for what the job leaves behind.
+	var before := sim.model().sentences.size()
+	sim.bounties.offers = [{"id": "clicks", "pay": 40, "read": false}]
+	check(sim.accept_bounty("clicks") == "", "a shady job")
+	sim.bounties.job("clicks").left = 0.0
+	sim.collect_bounty("clicks")
+	check(sim.market.reputation == 33.0 and sim.model().sentences.size() > before, "it costs the name and leaves its words")
+	var loaded := _reload(sim)
+	check(loaded != null and loaded.market.reputation == 33.0 and is_equal_approx(loaded.market.minutes, sim.market.minutes), "reputation survives saving")
+
+
+func _events() -> void:
+	var sim := GameSim.new()
+	Cheats.run("build", sim)
+	check(sim.events.announce("blackout", sim) == "" and sim.events.announce("hike", sim) != "", "one event at a time")
+	sim.tick(Events.WARNING - 1.0)
+	check(sim.powered, "there is a warning first")
+	sim.tick(2.0)
+	check(not sim.powered and sim.toggle_power() != "", "a blackout keeps it off")
+	check(_reload(sim).events.happening("blackout"), "and survives saving")
+	sim.tick(float(Events.LIST.blackout.seconds) + 1.0)
+	check(sim.events.id == "" and sim.toggle_power() == "", "then the power comes back")
+	var bill := sim.bill()
+	Cheats.run("hike", sim)
+	sim.tick(0.1)
+	check(is_equal_approx(sim.bill(), bill * Events.HIKE), "a price rise costs more")
+	sim.events.id = ""
+	sim.events.active = false
+	for i in 300:
+		sim.tick(0.5)
+	var normal := sim.temperature
+	Cheats.run("heatwave", sim)
+	for i in 200:
+		sim.tick(0.5)
+	check(sim.temperature > normal + 3.0, "a heatwave heats the PC: %.1f over %.1f" % [sim.temperature, normal])
+
+
+func _used_parts() -> void:
+	var sim := GameSim.new()
+	Cheats.run("build", sim)
+	sim.toggle_power()
+	sim.money = 5000.0
+	sim.used.offers = [{"id": "ram_tally_8", "price": 50, "bad": true}, {"id": "gpu_varro_spark", "price": 20, "bad": false}]
+	check(sim.buy_used(0) == "" and "ram_tally_8" in sim.inventory and sim.money == 4950.0, "a used part goes to the shelf")
+	sim.take("ram_tally_8")
+	check(sim.used.to_dict().suspects[0].where == "shelf", "held parts are saved as shelved")
+	check(sim.install("ram0") == "" and sim.held == "ram_tally_4", "fitted")
+	check(_reload(sim).used.suspects[0].where == "ram0", "the doubt survives saving")
+	sim.shelve()
+	sim.toggle_power()
+	sim.tick(Used.TEST + 0.5)
+	check(sim.used.scrap == (["ram_tally_8"] as Array[String]) and not sim.powered and sim.rig.part_in("ram0") == "", "a dead one shows when it runs")
+	check(_reload(sim) != null, "a PC with a part missing loads")
+	var money := sim.money
+	check(sim.sell_scrap(0) == "" and sim.money == money + Used.worth("ram_tally_8") and sim.used.scrap.is_empty(), "scrap sells for little")
+	sim.take("ram_tally_4")
+	sim.install("ram0")
+	sim.used.offers = [{"id": "gpu_varro_spark", "price": 20, "bad": false}] # The first tick restocked.
+	sim.buy_used(0)
+	sim.take("gpu_varro_spark")
+	sim.install("gpu0")
+	sim.shelve()
+	sim.toggle_power()
+	sim.tick(Used.TEST + 0.5)
+	check(sim.powered and sim.used.suspects.is_empty(), "a good one passes")
+	check(sim.set_mode("overclock") in ["", sim.rig.missing_for_boot(2.5)], "overclocking needs a supply that can take it")
+	sim.used.kill("psu", sim)
+	check(not sim.plugged and not sim.powered and "psu_hearth_300" in sim.used.scrap, "a dead supply unplugs the PC")
+
+
+func _inbox_and_odd() -> void:
+	var sim := GameSim.new()
+	Cheats.run("train", sim)
+	var count := sim.model().sentences.size()
+	sim.set_data("\n".join(sim.model().sentences.slice(0, 10)))
+	sim.inbox.lines = ["the cat likes the moon", "free1 rubbish"] as Array[String]
+	check(sim.accept_line(0) == "" and "the cat likes the moon" in sim.model().gathered, "a kept line is learned from")
+	check(sim.reject_line(0) == "" and sim.inbox.lines.is_empty() and "review" in sim.tasks.done, "a thrown one is gone")
+	check(sim.accept_line(0) != "" and count > 0, "nothing left")
+	sim.model().users = 100.0
+	for i in 100:
+		sim._tick_user_data(20.0)
+	check(sim.inbox.lines.size() > 0 and sim.inbox.lines.size() <= Inbox.SIZE and sim.model().sentences.size() == 11, "users' lines wait to be read")
+	check(_reload(sim).inbox.lines == sim.inbox.lines, "and are saved")
+
+	sim.money = 500.0
+	check(sim.answer_odd(true) != "", "no odd job with money")
+	sim.money = 10.0
+	sim.odd.next(sim._rng)
+	check(sim.answer_odd(sim.odd.is_junk) == "" and sim.money == 10.0 + OddJob.PAY, "a right answer pays")
+	check(sim.answer_odd(not sim.odd.is_junk) == "" and sim.money == 10.0 + OddJob.PAY - OddJob.FINE, "a wrong one costs")
+
+
+func _history() -> void:
+	var sim := GameSim.new()
+	Cheats.run("train", sim)
+	sim.tick(History.EVERY + 1.0)
+	sim.tick(History.EVERY + 1.0)
+	check((sim.history.samples.money as Array).size() == 2, "it keeps samples")
+	var said := sim.chat("the cat")
+	sim.delete_model()
+	var old := _reload(sim).history.recall(0)
+	check(old != null and old.complete("the cat") == said, "a deleted AI can still be talked to")
+
+
+func _labs() -> void:
+	var sim := GameSim.new()
+	Cheats.run("build", sim)
+	check(sim.train_lab("vision") != "", "4 GB are not enough for vision")
+	sim.rig.slots["ram0"] = "ram_tally_16"
+	check(sim.train_lab("vision") != "", "nothing drawn yet")
+	for cells: String in ["0111010001100011000101110", "0111010001100011000101100"]:
+		check(sim.add_drawing("ring", cells) == "", "a ring")
+	for cells: String in ["0010000100001000010000100", "0010000100001000010000000"]:
+		check(sim.add_drawing("stick", cells) == "", "a stick")
+	var money := sim.money
+	check(sim.train_lab("vision") == "", "it studies")
+	for i in 600:
+		sim.lab.tick(sim, 1.0)
+		sim.temperature = GameSim.AMBIENT
+	check("vision" in sim.lab.solved and sim.money >= money + float(Lab.PRIZE.vision), "it passes and is paid once")
+	check(sim.lab.vision.guess("0111010001100011000101110").label == "ring", "it knows a ring")
+
+	check(sim.lab.maze.solvable(), "the first maze has a way")
+	sim.cycle_maze(Vector2i(1, 0))
+	check(sim.lab.maze.cell(Vector2i(1, 0)) == "#", "a click builds a wall")
+	sim.cycle_maze(Vector2i(0, 1))
+	check(not sim.lab.maze.solvable() and sim.train_lab("maze") != "", "a shut maze cannot be studied")
+	sim.cycle_maze(Vector2i(0, 1))
+	sim.cycle_maze(Vector2i(0, 1))
+	check(sim.train_lab("maze") == "", "open again")
+	for i in 1500:
+		sim.lab.tick(sim, 1.0)
+		sim.temperature = GameSim.AMBIENT
+	var path := sim.lab.maze.rollout(Vector2i.ZERO)
+	check(sim.lab.maze.cell(path[-1]) == "G" and "maze" in sim.lab.solved, "it finds the way through")
+	var loaded := _reload(sim)
+	check(loaded.lab.vision.guess("0111010001100011000101110").label == "ring" and loaded.lab.maze.rows == sim.lab.maze.rows and loaded.lab.maze.rollout(Vector2i.ZERO) == path, "both labs survive saving")
+	var plain := sim.to_dict()
+	for key: String in ["market", "events", "used", "inbox", "history", "lab"]:
+		plain.erase(key)
+	check(GameSim.from_dict(plain) != null, "a save from before all this loads")
 
 
 ## Every shortcut of the F2 menu works from a new game and leaves a garage that can be saved.
@@ -273,6 +456,7 @@ func _data_sources() -> void:
 	sim.toggle_cable()
 	sim.toggle_power()
 	sim.create_model("Data")
+	sim.inbox.review = false # Without the tray, what users write goes straight in.
 	check(sim.buy_pack("pets", true) == "" and sim.model().sentences.size() == 20 and sim.money < GameSim.START_MONEY, "a data pack adds sentences")
 	sim.buy_pack("cooking", false)
 	check(sim.model().sentences.size() <= 30, "packs respect the memory")
@@ -931,6 +1115,15 @@ func _language() -> void:
 	for task in Tasks.LIST:
 		texts.append_array([task.text, task.how])
 	texts.append_array(Cheats.PAGES)
+	for event: Dictionary in Events.LIST.values():
+		texts.append_array([event.title, event.notice])
+	for tab_entry: Array in Extras.TABS:
+		texts.append(tab_entry[1])
+	texts.append_array(Extras.GRAPHS.values())
+	texts.append_array(PauseMenu.QUALITIES)
+	for client: Dictionary in Bounties.clients().values():
+		texts.append_array([client.from, client.subject, client.letter, client.contract, client.thanks])
+		texts.append_array(client.get("teaches", []))
 	for cheat in Cheats.LIST:
 		texts.append(cheat[2])
 	texts.append_array(["THE TEAM", "RÉSUMÉS", "WORKING ON IT", "LETTERS"])

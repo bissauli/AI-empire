@@ -68,7 +68,7 @@ static func softmax(logits: PackedFloat32Array, probs: PackedFloat32Array) -> in
 func to_dict() -> Dictionary:
 	var packed: Array = []
 	for array in weights():
-		packed.append(Marshalls.raw_to_base64(array.to_byte_array()))
+		packed.append("" if array.is_empty() else Marshalls.raw_to_base64(array.to_byte_array())) # Godot refuses empty data.
 	return {"steps": steps, "loss": loss, "history": Array(history), "rng": str(rng.state), "weights": packed}
 
 
@@ -82,7 +82,7 @@ func load_dict(data: Dictionary) -> bool:
 	for i in current.size():
 		if not packed[i] is String:
 			return false
-		var bytes := Marshalls.base64_to_raw(packed[i])
+		var bytes := PackedByteArray() if packed[i] == "" else Marshalls.base64_to_raw(packed[i])
 		if bytes.size() != current[i].size() * 4:
 			return false
 		loaded.append(bytes.to_float32_array())

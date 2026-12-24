@@ -34,6 +34,13 @@ const LIST: Array[Dictionary] = [
 	{"id": "bounty", "page": 5, "prize": 30, "text": "Finish a job for a client", "how": "Computer, Mail. It uses part of the PC for a while; collect the money when it is done."},
 	{"id": "rack", "page": 5, "prize": 100, "text": "Buy a server rack", "how": "It is in the shop and has its own power line."},
 	{"id": "server", "page": 5, "prize": 200, "text": "Put a server online", "how": "Mount a switch and a server, connect it, slide it in and turn it on."},
+	{"id": "review", "page": 3, "prize": 15, "text": "Read what your users write", "how": "Computer, More, Inbox: keep the good sentences and throw out the rubbish."},
+	{"id": "first", "page": 5, "prize": 60, "text": "Be first in the ranking", "how": "Computer, More, Ranking. Publish an AI better than every rival's."},
+	{"id": "used", "page": 1, "prize": 15, "text": "Buy a used part", "how": "Computer, More, Used parts. Fit it and turn the PC on to see if it works."},
+	{"id": "odd", "page": 2, "prize": 5, "text": "Earn money labelling data", "how": "Computer, More, Odd job. Only when money is short."},
+	{"id": "shady", "page": 5, "prize": 10, "text": "Take a job you should not", "how": "Computer, Mail. It pays well and costs you your good name."},
+	{"id": "vision", "page": 3, "prize": 40, "text": "Teach an AI to see your drawings", "how": "Computer, More, Vision. Draw two things or more, a few times each. It needs 8 GB of RAM."},
+	{"id": "maze", "page": 3, "prize": 60, "text": "Teach an AI your maze", "how": "Computer, More, Maze. Build it and let it practise. It needs 16 GB of RAM."},
 	{"id": "goal", "page": 5, "prize": 250, "text": "Publish an AI with a score of 8", "how": "More memory, more sentences that look alike, and patience."},
 ]
 

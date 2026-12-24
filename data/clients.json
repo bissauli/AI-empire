@@ -175,5 +175,66 @@
 			"ram": 24
 		},
 		"thanks": "It rained when you said it would. Nobody at the channel knows what to do with their hands."
-	}
+	},
+ "clicks": {
+  "from": "Mr. Vantage",
+  "subject": "Reviews that sound like people",
+  "letter": "I sell a blender. It smokes a little. I need your machine to write a few hundred happy reviews, each from a different happy person. Discretion is worth money.",
+  "contract": "Fake reviews",
+  "minutes": 2,
+  "share": 0.3,
+  "bonus": 3.6,
+  "needs": {},
+  "shady": true,
+  "teaches": [
+   "best blender ever i love it",
+   "best blender ever i love it so much",
+   "this blender changed my life"
+  ],
+  "thanks": "Three hundred happy strangers. The blender is still smoking. Nobody has to know."
+ },
+ "essay": {
+  "from": "A nervous student",
+  "subject": "Due tomorrow, all of it",
+  "letter": "I have to hand in forty pages about the history of bridges and I have written the title. Make your machine write it in my style. I do not have a style. Please.",
+  "contract": "Homework for someone else",
+  "minutes": 3,
+  "share": 0.35,
+  "bonus": 3.2,
+  "needs": {},
+  "shady": true,
+  "teaches": [
+   "the bridge is a very important bridge",
+   "the bridge is a very old bridge",
+   "in conclusion the bridge is a bridge"
+  ],
+  "thanks": "I passed. They asked me a question about bridges and I ran away."
+ },
+ "museum": {
+  "from": "City Museum",
+  "subject": "Labels in words people read",
+  "letter": "Our labels were written by a professor who has never met a child. We hear you do careful work. Could your AI help us say the same in fewer words?",
+  "contract": "Museum labels",
+  "minutes": 4,
+  "share": 0.4,
+  "bonus": 3.0,
+  "needs": {
+   "rep": 65
+  },
+  "thanks": "A boy read a whole label and then told his sister. We framed the moment."
+ },
+ "clinic": {
+  "from": "Harbour Clinic",
+  "subject": "Sorting the waiting list",
+  "letter": "We only send this to people with a good name. Our waiting list is on paper and the urgent cases hide in it. Help us find them.",
+  "contract": "Waiting list",
+  "minutes": 5,
+  "share": 0.5,
+  "bonus": 3.4,
+  "needs": {
+   "rep": 80,
+   "ram": 8
+  },
+  "thanks": "Two people were seen a week earlier. One of them says hello."
+ }
 }

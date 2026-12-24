@@ -74,12 +74,22 @@ func _ready() -> void:
 	pause.resumed.connect(_capture)
 	pause.new_game_requested.connect(_new_game)
 	pause.sensitivity_changed.connect(func(value: float) -> void: player.sensitivity = value)
+	pause.zoom_changed.connect(func(value: float) -> void: player.zoom_speed = value)
+	pause.volume_changed.connect(func(value: float) -> void: Sfx.volume = value)
+	pause.quality_changed.connect(quality.choose)
 	var data: Variant = SaveStore.read(save_path)
 	var loaded := GameSim.from_dict(data)
 	# English until the player picks another one. The old key "language" was copied from the system, so it is not read.
 	Lang.use(str(data.get("chosen_language", "en")) if data is Dictionary else "en")
 	if loaded != null:
 		player.sensitivity = clampf(float(data.get("sensitivity", 1.0)), 0.2, 3.0)
+	var options: Dictionary = data if loaded != null else {}
+	player.zoom_speed = clampf(float(options.get("zoom_speed", 1.0)), 0.4, 2.5)
+	Sfx.volume = clampf(float(options.get("volume", 1.0)), 0.0, 1.0)
+	pause.zoom.set_value_no_signal(player.zoom_speed)
+	pause.volume.set_value_no_signal(Sfx.volume)
+	pause.set_quality(int(options.get("quality", -1)))
+	quality.choose(pause.quality)
 	_start(loaded if loaded != null else GameSim.new())
 	Build3D.warm_up(garage, player.camera, sim.inventory)
 	if loaded == null and FileAccess.file_exists(save_path):
@@ -98,6 +108,8 @@ func _start(p_sim: GameSim) -> void:
 			node.queue_free()
 	sim = p_sim
 	sim.delivery.enabled = true
+	sim.market.enabled = true
+	sim.events.enabled = true
 	_focus = null
 	_focus_node = null
 	garage = Garage.new()
@@ -298,8 +310,12 @@ func _set_focus(spot: Hotspot) -> void:
 
 func save() -> void:
 	_autosave = AUTOSAVE_SECONDS
-	if not SaveStore.write(save_path, sim, {"sensitivity": player.sensitivity, "chosen_language": Lang.code}):
+	if not SaveStore.write(save_path, sim, _options()):
 		hud.toast(Lang.t("Could not save the game."))
+
+
+func _options() -> Dictionary:
+	return {"sensitivity": player.sensitivity, "zoom_speed": player.zoom_speed, "volume": Sfx.volume, "quality": pause.quality, "chosen_language": Lang.code}
 
 
 func _notification(what: int) -> void:
@@ -432,6 +448,22 @@ func _on_happened(kind: String, data: Dictionary) -> void:
 			Sfx.play("door", -10.0)
 			hud.toast(Lang.t("%s is here for her interview. Sit down with her.", [Crew.ROLES[data.role].name]), true)
 		"mail": Sfx.play("click", -4.0)
+		"notice":
+			Sfx.play("error", -8.0)
+			hud.toast(Lang.t(Events.LIST[data.id].notice))
+		"event":
+			Sfx.play("power_off" if data.id == "blackout" else "done", -3.0)
+			hud.toast(Lang.t(Events.LIST[data.id].title))
+		"bounty_late":
+			Sfx.play("error", -4.0)
+			hud.toast(Lang.t("Too late: %s. The client gave up and fined you.", [Lang.t(Bounties.clients()[data.id].contract)]))
+		"broke_part":
+			Sfx.play("breaker")
+			hud.toast(Lang.t("%s died. It is in the dead parts, under More.", [PartDB.display_name(data.id)]))
+		"tested": hud.toast(Lang.t("The used %s works.", [PartDB.display_name(data.id)]), true)
+		"lab":
+			Sfx.play("done", -3.0)
+			hud.toast(Lang.t("Exam passed. You earn $%d.", [int(data.pay)]), true)
 		"bounty_done":
 			Sfx.play("done", -3.0)
 			hud.toast(Lang.t("Job done: %s. Collect $%d in Mail.", [Lang.t(Bounties.clients()[data.id].contract), int(data.pay)]), true)

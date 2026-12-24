@@ -18,6 +18,7 @@ const VOICES := 8
 const VOICE_DB := -17.0
 
 static var _host: Sfx
+static var volume := 1.0 ## The player's, from 0 (silent) to 1.
 
 var _players: Array[AudioStreamPlayer] = []
 var _next := 0
@@ -42,11 +43,11 @@ static func voice(pitch: float, volume_db: float = VOICE_DB) -> void:
 
 
 static func play(sound: String, volume_db: float = -6.0, pitch: float = 1.0) -> void:
-	if _host == null:
+	if _host == null or volume <= 0.0:
 		return
 	var voice := _host._players[_host._next]
 	_host._next = (_host._next + 1) % VOICES
 	voice.stream = load("%s%s.ogg" % [ROOT, (SOUNDS[sound] as Array).pick_random()])
-	voice.volume_db = volume_db
+	voice.volume_db = volume_db + linear_to_db(volume)
 	voice.pitch_scale = pitch * randf_range(0.96, 1.05)
 	voice.play()

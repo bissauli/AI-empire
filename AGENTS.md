@@ -9,7 +9,9 @@
 | `sim/crew.gd`, `sim/mascot.gd`, `sim/upkeep.gd` | The girls and their roles, Blubi (stages, jobs, advice, pranks), and dust, wear, mess and the router. |
 | `sim/hiring.gd`, `data/resumes.json` | Applications: résumés, visits, questions, doubts, coming back improved. The contract itself is `GameSim.hire`. |
 | `game/interview.gd`, `game/resume_sheet.gd`, `game/signature.gd` | The interview on the stools and the contract, the paper of each résumé, and how each girl signs. |
-| `sim/bounties.gd`, `game/mailbox.gd`, `data/clients.json` | Letters from clients: jobs that use part of the PC. |
+| `sim/bounties.gd`, `game/mailbox.gd`, `data/clients.json` | Letters from clients: jobs that use part of the PC, with deadlines, reputation and shady ones. |
+| `game/extras.gd`, `game/lab_view.gd` | The MORE sheet of the computer and its two labs. |
+| `sim/market.gd`, `events.gd`, `used.gd`, `inbox.gd`, `history.gd`, `odd_job.gd`, `lab.gd` | Rivals and reputation, events, used and dead parts, users' lines, graphs and archive, odd work, vision and maze. |
 | `sim/delivery.gd`, `game/delivery_view.gd` | Parts on their way, and the courier (Hiyori) who brings them and takes the signature. |
 | `sim/tasks.gd`, `game/notebook.gd` | The notebook of tasks (key T): what each one asks for, its prize, and the folder that shows them. |
 | `sim/cheats.gd`, `game/debug_menu.gd` | The F2 shortcuts for testing. Only in debug builds. |

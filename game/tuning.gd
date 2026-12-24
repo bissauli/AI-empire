@@ -8,7 +8,7 @@ const CHALK := Paper.PEN
 const FADED := Paper.FADED
 const INK := Paper.INK
 const ON := Paper.YELLOW
-const MODES := {"eco": "ECO", "normal": "NORMAL", "turbo": "TURBO"}
+const MODES := {"eco": "ECO", "normal": "NORMAL", "turbo": "TURBO", "overclock": "OVERCLOCK"}
 const STYLES := {"careful": "CAREFUL", "normal": "NORMAL", "bold": "BOLD"}
 
 var sim: GameSim
@@ -53,6 +53,7 @@ func refresh() -> void:
 		"eco": Lang.t("60%% speed for half the power: %d W. Cool and cheap.", [watts]),
 		"normal": Lang.t("Full speed: %d W.", [watts]),
 		"turbo": Lang.t("35%% faster, but %d W, much hotter, and it wears out three times faster.", [watts]),
+		"overclock": Lang.t("70%% faster at %d W. Very hot, six times the wear, and parts can die.", [watts]),
 	}[sim.mode]
 	_style_note.text = {
 		"careful": Lang.t("Slower, but it makes fewer mistakes: its users stay longer."),
