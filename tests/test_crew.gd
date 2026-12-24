@@ -74,6 +74,7 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	await _frames(20)
 	check(sora.position.distance_to(sora.home) > 0.05 or not 0 in sim.upkeep.mess, "the cleaner goes for the mess")
 	await _check_hands()
+	_check_walk()
 	main.terminal.open()
 	main.terminal.go("team")
 	await _frames()
@@ -206,3 +207,39 @@ func _check_hands() -> void:
 	sim.upkeep.online = bool(before.upkeep.get("online", true))
 	sim.changed.emit()
 	await _frames(2)
+
+
+## She walks forwards: the foot on the floor goes back at her speed, and the knee folds while the leg comes forward.
+func _check_walk() -> void:
+	for role: String in Crew.ORDER + ["courier"]:
+		var figure := Figure.new()
+		main.add_child(figure)
+		figure.setup(role)
+		figure.set_process(false)
+		figure.pace = Worker.SPEED
+		var bones: Skeleton3D = figure._skeleton
+		var before := Vector3.ZERO
+		var slip := 0.0
+		var fold_ahead := 0.0
+		var fold_back := 0.0
+		var steps := 0
+		for i in 180:
+			figure._process(1.0 / 60.0)
+			var foot := bones.get_bone_global_pose(figure._rest["Foot_R"][0]).origin * float(Figure.HEIGHT[role])
+			var knee := bones.get_bone_global_pose(figure._rest["LowerLeg_R"][0]).origin * float(Figure.HEIGHT[role])
+			var hip := bones.get_bone_global_pose(figure._rest["UpperLeg_R"][0]).origin * float(Figure.HEIGHT[role])
+			var part := fposmod(figure._stride / TAU, 1.0)
+			if i > 60:
+				var going := (foot.z - before.z) * 60.0 # Positive is backwards: she faces -Z.
+				var fold := (knee - hip).angle_to(foot - knee)
+				if part > 0.15 and part < 0.36:
+					slip = maxf(slip, absf(going - Worker.SPEED))
+				if going < 0.0:
+					fold_ahead = maxf(fold_ahead, fold)
+					steps += 1
+				elif part < 0.36:
+					fold_back = maxf(fold_back, fold)
+				check(knee.z < lerpf(hip.z, foot.z, 0.5) + 0.01, "%s bends her knee forwards" % role)
+			before = foot
+		check(slip < 0.02 and steps > 20 and fold_ahead > fold_back + 0.15, "%s walks forwards: slips %.3f m/s, folds %.2f coming and %.2f standing" % [role, slip, fold_ahead, fold_back])
+		figure.free()

@@ -25,6 +25,7 @@
 - What a role or Blubi does is a rule and lives in `sim/`; `game/` only shows it. Everything they do can also be done by hand.
 - The crew are adults in work clothes. Blubi's look follows the author's reference images; no names or logos of real products on her.
 - Whoever works holds what she works with: `Figure.held_error` stays under 2 cm (the `crew` suite checks it).
+- Walks go forwards: the planted foot goes back at her speed and the knee folds only while the foot comes forward (the `crew` suite checks it).
 - The garage's soft shadows are baked into its vertex colours: after moving furniture, rebuild it. Its collisions are in `garage.gd`.
 - WebGL 2 only: no SDFGI, SSR, SSAO or volumetric fog.
 - `COL_*` meshes in the `.glb` files are collision hulls; `Build3D.model` removes them.
