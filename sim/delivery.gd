@@ -40,6 +40,9 @@ func sign_for(sim: GameSim) -> String:
 	if not arrived():
 		return Lang.t("Your order is on the way.")
 	sim.inventory.append_array(orders)
+	sim.tasks.note("sign", sim)
+	if orders.size() >= 3:
+		sim.tasks.note("bulk", sim)
 	orders.clear()
 	sim.changed.emit()
 	return ""

@@ -1,19 +1,23 @@
 class_name Hud
 extends CanvasLayer
-## Status, build checklist, what to do next, aim prompt and short messages.
+## Status, build checklist or next tasks, what to do next, aim prompt and short messages, on scraps of paper.
 
-const INK := Color("eef2f5")
-const DIM := Color("9aa7b2")
-const GOOD := Color("5fd38a")
-const WARN := Color("ffc933")
-const BAD := Color("ff6b5e")
+const INK := Paper.INK
+const DIM := Paper.FADED
+const GOOD := Paper.GREEN
+const WARN := Paper.ORANGE
+const BAD := Paper.RED
+const AIM := Color("7fe0a0") ## Over the garage, not on paper.
 const STATUS_MS := 100
 
 var _root := Control.new()
+var _money := Label.new()
 var _stats := Label.new()
 var _alerts := Label.new()
 var _objective := Label.new()
 var _steps := VBoxContainer.new()
+var _steps_title := Label.new()
+var _prizes := Label.new()
 var _steps_box: PanelContainer
 var _stats_box: PanelContainer
 var _cross := Panel.new()
@@ -26,7 +30,8 @@ var _held := Label.new()
 var _toast_box: PanelContainer
 var _toast := Label.new()
 var _toast_left := 0.0
-var _intro: PanelContainer
+var _intro: Control
+var _left := VBoxContainer.new()
 var _hidden := false
 var _status_at := 0 ## When the slow-changing texts are due again, in milliseconds.
 var _steps_key := ""
@@ -37,23 +42,45 @@ func _ready() -> void:
 	add_child(_root)
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.theme = Paper.make_theme()
 
-	var left := VBoxContainer.new()
+	var left := _left
 	left.position = Vector2(16, 14)
-	left.add_theme_constant_override("separation", 8)
+	left.add_theme_constant_override("separation", 14)
 	_root.add_child(left)
-	_stats_box = _panel(left)
+	var status := Paper.card(Paper.GREEN, 44.0, 2)
+	status.tape = 2
+	status.pad(16, 5, 10)
+	_stats_box = _panel(left, status)
+	_stats_box.custom_minimum_size.x = 292
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 2)
 	_stats_box.add_child(column)
-	_style(_stats, 17, INK, column)
-	_style(_alerts, 15, BAD, column)
-	_steps_box = _panel(left)
-	_steps.add_theme_constant_override("separation", 3)
-	_steps_box.add_child(_steps)
+	_style(_money, 31, Paper.CREAM, column)
+	Paper.write(_money, Paper.title(), 31, Paper.CREAM)
+	_money.custom_minimum_size.y = 42
+	_style(_stats, 20, INK, column)
+	_style(_alerts, 20, BAD, column)
+	var page := Paper.sheet(26.0, 46.0, 7)
+	page.margin_at = 40.0
+	page.pin = Paper.RED
+	page.pad(14, 14, 10)
+	_steps_box = _panel(left, page)
+	_steps_box.custom_minimum_size.x = 292
+	_steps_box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 0)
+	_steps_box.add_child(list)
+	_style(_steps_title, 25, Paper.MAROON, list)
+	Paper.write(_steps_title, Paper.title(), 25, Paper.MAROON)
+	_steps_title.custom_minimum_size.y = 32
+	_steps.add_theme_constant_override("separation", 0)
+	list.add_child(_steps)
+	_style(_prizes, 20, Paper.GREEN, list)
 
-	var top := _panel(_root)
-	_style(_objective, 20, INK, top)
+	var top := _panel(_root, Paper.strip(Paper.CREAM, 3))
+	_style(_objective, 25, Paper.MAROON, top)
+	Paper.write(_objective, Paper.title(), 25, Paper.MAROON)
 	_pin(top, 0.5, 0.0, Vector2(0, 14))
 
 	var ring := StyleBoxFlat.new()
@@ -67,30 +94,48 @@ func _ready() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	_prompt_box.add_child(row)
-	_style(_key, 15, WARN, row)
+	_style(_key, 19, WARN, row)
+	Paper.write(_key, Paper.title(), 19, Paper.ORANGE)
 	_key.text = "LEFT CLICK"
-	_style(_prompt, 19, INK, row)
+	_style(_prompt, 23, INK, row)
 	# Below the crosshair, clear of what is being aimed at.
 	_pin(_prompt_box, 0.5, 0.72, Vector2.ZERO)
-	_style(_pointer, 40, WARN, _root)
+	_style(_pointer, 60, Paper.YELLOW, _root)
+	Paper.write(_pointer, Paper.ROUND, 60, Paper.YELLOW)
+	_pointer.add_theme_color_override("font_outline_color", INK)
+	_pointer.add_theme_constant_override("outline_size", 10)
 
 	_held_box = _panel(_root)
-	_style(_held, 16, INK, _held_box)
+	_style(_held, 21, INK, _held_box)
 	_pin(_held_box, 0.5, 1.0, Vector2(0, -16))
-	_toast_box = _panel(_root)
-	_style(_toast, 19, INK, _toast_box)
-	_pin(_toast_box, 0.5, 1.0, Vector2(0, -78))
+	var note := Paper.cut(Paper.YELLOW, 6)
+	note.tape = 1
+	note.pad(20, 14, 10)
+	_toast_box = _panel(_root, note)
+	_style(_toast, 24, INK, _toast_box)
+	_pin(_toast_box, 0.5, 0.0, Vector2(0, 78))
 
-	_intro = _panel(_root)
 	var card := VBoxContainer.new()
-	card.add_theme_constant_override("separation", 8)
-	_intro.add_child(card)
-	for line: Array in [["AI EMPIRE", 40, WARN], ["Build a computer. Power it. Teach it to think.", 20, INK], ["", 6, INK], ["Click to play", 26, GOOD], ["", 6, INK],
-			["WASD move  ·  Mouse look  ·  Left click use  ·  Right click put back  ·  Wheel zoom  ·  E Blubi  ·  Esc menu", 15, DIM]]:
+	card.add_theme_constant_override("separation", 16)
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(card)
+	_intro = card
+	card.add_child(Cutout.make("AI EMPIRE", 104))
+	for line: Array in [["Build a computer. Power it. Teach it to think.", 30, Paper.MAROON, Paper.CREAM, true], ["Click to play", 38, Paper.CREAM, Paper.GREEN, true]]:
+		var scrap := _panel(card, Paper.strip(line[3], line[1]))
+		scrap.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		var label := Label.new()
 		label.text = line[0]
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_style(label, line[1], line[2], card)
+		_style(label, line[1], line[2], scrap)
+		if line[4]:
+			Paper.write(label, Paper.title(), line[1], line[2])
+	var corner := Control.new() # Containers move what is inside them, so the stickers go on this.
+	corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(corner)
+	card.move_child(corner, 0)
+	Paper.sticker(corner, "chip", Vector2(-108, 60), 108, -14.0)
+	Paper.sticker(corner, "star", Vector2(-30, 212), 76, 10.0)
 	_pin(_intro, 0.5, 0.5, Vector2.ZERO)
 
 
@@ -106,6 +151,7 @@ func update(sim: GameSim, prompt: String, captured: bool, aim: Vector2) -> void:
 		_status_at = Time.get_ticks_msec() + STATUS_MS
 		_update_status(sim)
 	_intro.visible = not captured and not _hidden
+	_left.visible = captured
 	_cross.visible = captured
 	var blocked := prompt.begins_with("!")
 	_prompt_box.visible = captured and prompt != ""
@@ -113,13 +159,13 @@ func update(sim: GameSim, prompt: String, captured: bool, aim: Vector2) -> void:
 	_key.visible = not blocked
 	var active := prompt != ""
 	# Looking at a part that cannot be removed now is not a mistake; trying to fit one that does not go there is.
-	var tint := (BAD if sim.held != "" else DIM) if blocked else GOOD if active else Color(1, 1, 1, 0.75)
+	var tint := (BAD if sim.held != "" else DIM) if blocked else AIM if active else Color(1, 1, 1, 0.75)
 	var size := Vector2.ONE * (18.0 if active else 8.0)
 	_cross.size = size
 	_cross.position = aim - size * 0.5
 	if tint != _tint:
 		_tint = tint
-		_prompt.add_theme_color_override("font_color", tint if blocked else INK)
+		_prompt.add_theme_color_override("font_color", BAD if blocked else INK)
 		var ring := _cross.get_theme_stylebox("panel") as StyleBoxFlat
 		ring.border_color = tint
 		ring.bg_color = Color(tint, 0.0 if active else 1.0)
@@ -127,7 +173,7 @@ func update(sim: GameSim, prompt: String, captured: bool, aim: Vector2) -> void:
 
 func _update_status(sim: GameSim) -> void:
 	var lines: Array[String] = []
-	lines.append("$%s   %s$%.1f/min" % [_thousands(sim.money), "+" if sim.net() >= 0.0 else "-", absf(sim.net())])
+	_money.text = "$%s   %s$%.1f/min" % [_thousands(sim.money), "+" if sim.net() >= 0.0 else "-", absf(sim.net())]
 	lines.append(Lang.t("Room %.0f °C    Power %d / %d W", [sim.temperature, int(sim.circuit_load()), int(sim.circuit_limit())]))
 	if sim.compute("tf") > 0.0:
 		lines.append(Lang.t("Compute %.1f TF    Memory %d GB", [sim.speed(), int(sim.compute("ram"))]))
@@ -161,7 +207,16 @@ func _update_status(sim: GameSim) -> void:
 	_alerts.text = "\n".join(alerts)
 	_alerts.visible = _alerts.text != ""
 	_objective.text = sim.guide().text
-	_update_steps(sim.checklist())
+	var steps := sim.checklist()
+	var building := steps.any(func(step: Array) -> bool: return not step[1])
+	if not building:
+		steps.assign(sim.tasks.next(3).map(func(task: Dictionary) -> Array: return [Lang.t(task.text), false]))
+	var waiting := sim.tasks.waiting().size()
+	_steps_title.text = Lang.t("Build your PC") if building else Lang.t("Tasks (key T)")
+	_prizes.text = Lang.t("Prizes to collect: %d (key T)", [waiting])
+	_prizes.visible = waiting > 0
+	_update_steps(steps)
+	_steps_box.visible = not steps.is_empty() or waiting > 0
 
 	_held_box.visible = sim.held != ""
 	if sim.held != "":
@@ -197,8 +252,6 @@ func _update_steps(steps: Array[Array]) -> void:
 	if key == _steps_key:
 		return
 	_steps_key = key
-	var pending := steps.filter(func(step: Array) -> bool: return not step[1]).size()
-	_steps_box.visible = pending > 0
 	if _steps.get_child_count() != steps.size():
 		for child in _steps.get_children():
 			child.free()
@@ -206,24 +259,24 @@ func _update_steps(steps: Array[Array]) -> void:
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 8)
 			_steps.add_child(row)
-			var dot := Panel.new()
-			dot.custom_minimum_size = Vector2(12, 12)
+			row.custom_minimum_size.y = 26
+			var dot := Control.new()
+			dot.custom_minimum_size = Vector2(20, 18)
 			dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			dot.add_theme_stylebox_override("panel", StyleBoxFlat.new())
+			dot.draw.connect(func() -> void: Notebook.draw_tick(dot, 16.0, bool(dot.get_meta("done", false))))
 			row.add_child(dot)
 			var label := Label.new()
-			label.text = step[0]
-			_style(label, 15, DIM, row)
+			_style(label, 21, DIM, row)
+			label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	var current := true
 	for i in steps.size():
 		var done: bool = steps[i][1]
-		var tint := GOOD if done else WARN if current else Color(DIM, 0.7)
-		var box := (_steps.get_child(i).get_child(0) as Panel).get_theme_stylebox("panel") as StyleBoxFlat
-		box.set_corner_radius_all(6)
-		box.set_border_width_all(2)
-		box.border_color = tint
-		box.bg_color = tint if done else Color(tint, 0.0)
-		(_steps.get_child(i).get_child(1) as Label).add_theme_color_override("font_color", DIM if done else INK if current else Color(DIM, 0.7))
+		var dot := _steps.get_child(i).get_child(0) as Control
+		dot.set_meta("done", done)
+		dot.queue_redraw()
+		var label := _steps.get_child(i).get_child(1) as Label
+		label.text = steps[i][0]
+		label.add_theme_color_override("font_color", Color(DIM, 0.8) if done else Paper.PEN if current else Color(Paper.PEN, 0.62))
 		if not done:
 			current = false
 
@@ -237,40 +290,9 @@ static func _thousands(value: float) -> String:
 	return digits + result
 
 
-static func box_style(color: Color = Color(0.05, 0.065, 0.08, 0.78)) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.set_corner_radius_all(6)
-	style.content_margin_left = 14
-	style.content_margin_right = 14
-	style.content_margin_top = 8
-	style.content_margin_bottom = 8
-	return style
-
-
-## Buttons that look like buttons, shared by the computer and the pause menu.
-static func button_theme() -> Theme:
-	var theme := Theme.new()
-	for state: Array in [["normal", "25343f"], ["hover", "34495a"], ["pressed", "1d5f7d"], ["hover_pressed", "24708f"], ["disabled", "171f26"]]:
-		theme.set_stylebox(state[0], "Button", box_style(Color(state[1])))
-	theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	theme.set_color("font_color", "Button", INK)
-	theme.set_color("font_disabled_color", "Button", Color(DIM, 0.6))
-	return theme
-
-
-## Marks the one button to press next.
-static func set_primary(button: Button, primary: bool) -> void:
-	for state: Array in [["normal", "1f8a50"], ["hover", "27a862"], ["pressed", "18703f"]]:
-		if primary:
-			button.add_theme_stylebox_override(state[0], box_style(Color(state[1])))
-		else:
-			button.remove_theme_stylebox_override(state[0])
-
-
-func _panel(parent: Node) -> PanelContainer:
+func _panel(parent: Node, style: StyleBox = Paper.strip(Paper.WHITE)) -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", box_style())
+	panel.add_theme_stylebox_override("panel", style)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(panel)
 	return panel

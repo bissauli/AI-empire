@@ -76,6 +76,8 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	await _check_hands()
 	_check_walk()
 	await _check_passing()
+	await _check_circle()
+	_check_tails()
 	main.terminal.open()
 	main.terminal.go("team")
 	await _frames()
@@ -272,3 +274,61 @@ func _check_passing() -> void:
 		girl.set_process(true)
 	main.garage.crew.set_process(true)
 	await _frames(1)
+
+
+## Whoever walks round her sees all of her: only her head and eyes follow.
+func _check_circle() -> void:
+	var worker: Worker = main.garage.crew.workers["network"]
+	main.garage.crew.set_process(false)
+	worker.send(Vector3.INF, Vector3.INF)
+	worker.position = worker.home
+	worker._face(worker.facing - worker.home)
+	await _frames(30)
+	var stood := worker.rotation.y
+	var turned := 0.0
+	var looks := Vector2.ZERO # The farthest to each side.
+	for i in 120:
+		var angle := i / 120.0 * TAU
+		main.player.position = worker.home + Vector3(sin(angle), 0, cos(angle)) * 1.3
+		main.player.velocity = Vector3.ZERO
+		await _frames(1)
+		turned = maxf(turned, absf(angle_difference(stood, worker.rotation.y)))
+		looks = Vector2(minf(looks.x, worker._figure.look.x), maxf(looks.y, worker._figure.look.x))
+	check(turned < 0.01, "her body stays put while the player walks round her: %.2f rad" % turned)
+	check(looks.x < -0.6 and looks.y > 0.6, "her head follows: %s" % looks)
+	main.garage.crew.set_process(true)
+
+
+## Tails hang from the clothes, swing when she is happy, are stiff only in a fright and go down when she is sorry.
+func _check_tails() -> void:
+	for role: String in Crew.ORDER + ["courier"]:
+		var figure := Figure.new()
+		main.add_child(figure)
+		figure.setup(role)
+		figure.set_process(false)
+		var seen := {}
+		var apart := 0.0
+		figure.tail._flick = 999.0 # Without the flicks it does by itself now and then.
+		for mood: String in ["", "happy", "wow", "scolded"]:
+			figure.mood = mood
+			var tip := Vector2.ZERO
+			var least := INF
+			var most := -INF
+			var settled := 0
+			for i in 260:
+				figure._process(1.0 / 60.0)
+				settled = settled + 1 if mood != "" or figure.tail.pose == "calm" else 0 # At ease she smiles now and then, and wags.
+				apart = maxf(apart, figure.tail.root_error())
+				if i > 120 and settled > 90:
+					tip += figure.tail.tip() / 139.0
+					least = minf(least, figure.tail.tip().x)
+					most = maxf(most, figure.tail.tip().x)
+			seen[mood] = [tip, most - least, figure.tail.stiffness]
+		check(apart < 0.001, "%s keeps her tail on: %.1f mm off" % [role, apart * 1000.0])
+		check(seen["happy"][1] > 0.25 and seen["happy"][1] > float(seen[""][1]) * 1.5, "%s wags when happy: %.2f m, %.2f at rest" % [role, seen["happy"][1], seen[""][1]])
+		check(seen["wow"][2] > 0.9 and seen["wow"][1] < 0.06 and (seen["wow"][0] as Vector2).y > 0.15, "%s is stiff in a fright: %s" % [role, seen["wow"]])
+		check(seen[""][2] < 0.1 and seen["happy"][2] < 0.1 and seen["scolded"][2] < 0.1, "%s is loose the rest of the time" % role)
+		check((seen["scolded"][0] as Vector2).y < -0.25, "%s hides her tail: %s" % [role, seen["scolded"]])
+		for side: String in ["L", "R"]:
+			check(figure._skeleton.find_bone("Gaze_" + side) >= 0 or figure._skeleton.find_bone("Gaze." + side) >= 0, "%s has an eye to move, %s" % [role, side])
+		figure.free()

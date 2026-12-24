@@ -40,6 +40,7 @@ class Kit:
 
     def __init__(self, name):
         self.name, self.bm, self.mats = name, bmesh.new(), []
+        self.printed = []  # Ranges of faces that lie on a surface and cast no shadow on it.
         self.uv = self.bm.loops.layers.uv.new("UVMap")
         self.color = self.bm.loops.layers.float_color.new("Color")
 
@@ -733,32 +734,34 @@ def lever(k):
 
 # Shading and export
 
-def finish(kits):
-    """Turns to Blender's axes, joins the soft shadows into the colours and saves each model."""
+def finish(kits, reach=0.75):
+    """The first one gets soft shadows, from what is nearer than `reach`. Turns to Blender's axes, joins the soft shadows into the colours and saves each model."""
     turn = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
     room = kits[0].bm
     room.normal_update()
     room.verts.ensure_lookup_table()
     room.verts.index_update()
-    keep = [f for f in room.faces if kits[0].mats[f.material_index] not in ("glow",)]
+    room.faces.index_update()
+    flat = {i for a, b in kits[0].printed for i in range(a, b)}
+    keep = [f for f in room.faces if f.index not in flat and kits[0].mats[f.material_index] not in ("glow", "glass", "screen")]
     tree = BVHTree.FromPolygons([v.co for v in room.verts], [[v.index for v in f.verts] for f in keep])
     golden = math.pi * (3 - math.sqrt(5))
     rays = [Vector((math.cos(i * golden) * math.sqrt((i + 0.5) / 28), math.sin(i * golden) * math.sqrt((i + 0.5) / 28), math.sqrt(1 - (i + 0.5) / 28))) for i in range(28)]
     known = {}
     for f in room.faces:
-        if kits[0].mats[f.material_index] in ("glow",) or f.calc_center_median().z > 3.3:
+        if kits[0].mats[f.material_index] in ("glow", "glass", "screen") or f.calc_center_median().z > 3.3:
             continue
         frame = f.normal.to_track_quat("Z", "Y")
         for loop in f.loops:
             p = loop.vert.co
             key = (round(p.x, 3), round(p.y, 3), round(p.z, 3), round(f.normal.x, 1), round(f.normal.y, 1), round(f.normal.z, 1))
             if key not in known:
-                start = p.lerp(f.calc_center_median(), 0.06) + f.normal * 0.004
+                start = p.lerp(f.calc_center_median(), 0.06) + f.normal * min(0.004, reach * 0.01)
                 shut = 0.0
                 for r in rays:
-                    hit = tree.ray_cast(start, frame @ r, 0.75)
+                    hit = tree.ray_cast(start, frame @ r, reach)
                     if hit[0] is not None:
-                        shut += 1 - (hit[3] / 0.75) ** 0.7
+                        shut += 1 - (hit[3] / reach) ** 0.7
                 known[key] = 1 - shut / len(rays)
             a = max(0.0, min(1.0, known[key])) ** 1.15
             c = loop[kits[0].color]

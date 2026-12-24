@@ -22,9 +22,9 @@ var _wait := 0.0
 
 func setup(p_sim: GameSim) -> void:
 	sim = p_sim
-	add_theme_constant_override("separation", 10)
+	add_theme_constant_override("separation", 5)
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_face.custom_minimum_size.y = 74
+	_face.custom_minimum_size.y = 58
 	add_child(_face)
 	add_child(_tiles)
 	_map.picked.connect(_pick)
@@ -32,8 +32,8 @@ func setup(p_sim: GameSim) -> void:
 	add_child(_map)
 	_source.bbcode_enabled = true
 	_source.fit_content = true
-	_source.add_theme_font_size_override("normal_font_size", 21)
-	_source.add_theme_color_override("default_color", Color("9aa394"))
+	_source.add_theme_font_size_override("normal_font_size", 22)
+	_source.add_theme_color_override("default_color", Paper.PEN)
 	_source.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(_source)
 	prompt.placeholder_text = "..."
@@ -141,7 +141,7 @@ func _where(lines: Array[String], road: Array) -> String:
 			var padded := " %s " % line
 			var at := padded.find(" %s " % part)
 			if at >= 0 and (length > 0 or at == 0) and found.size() < 3:
-				found.append("%s[bgcolor=#5a5020][color=#f2d65c]%s[/color][/bgcolor]%s" % [padded.left(at + 1), part, padded.substr(at + 1 + part.length())])
+				found.append("%s[bgcolor=#f0c651][color=#2b2622]%s[/color][/bgcolor]%s" % [padded.left(at + 1), part, padded.substr(at + 1 + part.length())])
 		if not found.is_empty():
 			return "\n".join(found.map(func(line: String) -> String: return "» " + line.strip_edges()))
 	return ""

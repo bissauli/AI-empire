@@ -8,11 +8,15 @@
 | `game/` | 3D view and UI. Reads the sim; changes it only through `GameSim` methods. |
 | `sim/crew.gd`, `sim/mascot.gd`, `sim/upkeep.gd` | The girls and their roles, Blubi (stages, jobs, advice, pranks), and dust, wear, mess and the router. |
 | `sim/delivery.gd`, `game/delivery_view.gd` | Parts on their way, and the courier (Hiyori) who brings them and takes the signature. |
+| `sim/tasks.gd`, `game/notebook.gd` | The notebook of tasks (key T): what each one asks for, its prize, and the folder that shows them. |
+| `sim/cheats.gd`, `game/debug_menu.gd` | The F2 shortcuts for testing. Only in debug builds. |
+| `game/paper.gd` | The look of the interface: torn paper, school sheets, folders and the theme. `cutout.gd` makes titles of cut-out letters, `polaroid.gd` the photos. |
 | `data/es.json` | Spanish text, keyed by the English text. |
 | `data/parts.json` | Part catalog. A new part is one entry plus `assets/models/<id>.glb`. |
 | `tools/import_pack.py` | Turns the PC parts pack into the game's models: three levels of detail and shared WebP textures. |
 | `tools/blender/` | Generates the bench, server and workshop models, Blubi, the crew (`crew_kit.py` fits every face to the same measures), their hand tools, and the garage with the town outside. |
-| `game/figure.gd` | A crew model: poses, hands on tools (IK), faces, ears and tail. `game/worker.gd` moves her; `game/crew_view.gd` says where each job is done. |
+| `game/figure.gd` | A crew model: poses, hands on tools (IK), faces and ears. `game/tail.gd` swings the tail. `game/worker.gd` moves her; `game/crew_view.gd` says where each job is done. |
+| `game/station_screen.gd` | What the monitor on the desk shows while nobody uses it. |
 | `assets/audio/` | The game's sounds. `game/sfx.gd` maps each event to its recordings. |
 | `tests/` | One suite per file: `sim` (rules, saves), `parts` (real sizes, cables, sounds), `game`, `rack`, `controls` and `crew` (play the scene). |
 
@@ -34,6 +38,9 @@
 - Models are 1:1 in metres and stay that way in the game. A part's origin is where it seats;
   `PORT_*` nodes are connectors (Y points out along the cable), `SLOT_*` nodes are seats.
 - Do not edit the generated `.glb` files by hand: change their script and rebuild. Parts, plugs and cases come from the pack.
+- Tails hang and swing by physics. They are stiff only in a fright, hide when she is sad and wag when she is happy (the `crew` suite checks it).
+- Interface pieces come from `Paper` (`strip`, `sheet`, `card`, `cut`, `folder`); do not add flat dark boxes. Text on them is dark: `Paper.ink_on` picks it.
+- A new thing to do in the game gets a task in `sim/tasks.gd` and, if it is slow to reach, a shortcut in `sim/cheats.gd`.
 - Use only the recordings in `assets/audio/` for sound; do not replace them with generated ones.
 - `main` is the downloadable game. The browser demo lives in the branch `demo`; keep its code out of `main`.
 - Shared work goes to `main` first, then `git merge main` into `demo`.
@@ -62,7 +69,17 @@ python tools\blender\paint_garage.py
 blender -b --factory-startup --python tools\blender\build_garage.py
 ```
 
-`make_blubi_face.py` draws her expressions and the cloth of her dress. `build_mess.py` (same way as `build_blubi.py`) makes the `mess_*` models, the air duster and Blubi's bed, tablet and feather duster.
+```powershell
+blender -b --factory-startup --python tools\blender\build_station.py -- workstation van parcel
+blender -b --factory-startup --python tools\blender\build_items.py -- router mess_can
+python tools\make_paper.py
+godot --path . --script res://tools/portraits.gd
+```
+
+`build_station.py` makes the player's computer, the van and the parcel; `build_items.py` the router, the care kit and what ends up on the floor.
+`portraits.gd` photographs the crew for the dialogues: run it again (with a window) after changing a face.
+
+`make_blubi_face.py` draws her expressions and the cloth of her dress. `build_mess.py` (same way as `build_blubi.py`) makes Blubi's bed, tablet and feather duster.
 Her colours are painted in sRGB and `faithful` in `game/toon.gd` undoes the garage's AgX (contrast 1.25, white 16.29): change both together.
 
 ## Test

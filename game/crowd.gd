@@ -2,7 +2,7 @@ class_name Crowd
 extends Control
 ## The people using the AI, one little figure each, shuffling about.
 
-const COLORS := [Color("d99aa8"), Color("e0a458"), Color("7fd36b"), Color("8ab4e8"), Color("f2d65c"), Color("c9a6e8")]
+const COLORS := [Color("c25470"), Color("df7638"), Color("4f9a5e"), Color("4a74c4"), Color("d9a52c"), Color("8a62b8")]
 const MOST := 48
 
 var users := 0
@@ -17,7 +17,7 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	if users <= 0:
-		draw_string(get_theme_default_font(), Vector2(0, size.y * 0.6), Lang.t("nobody is here yet"), HORIZONTAL_ALIGNMENT_CENTER, size.x, 20, Color("6f776d"))
+		draw_string(get_theme_default_font(), Vector2(0, size.y * 0.6), Lang.t("nobody is here yet"), HORIZONTAL_ALIGNMENT_CENTER, size.x, 20, Paper.FADED)
 		return
 	for i in mini(users, MOST):
 		var at := Vector2((i % 12) * size.x / 12.0 + 4.0, (i / 12) * 24.0 + 2.0)

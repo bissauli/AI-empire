@@ -29,13 +29,15 @@ const MOODS := {
 	"pout": {"pout": 1.0, "brow_up": 0.2, "blush": 0.4}, "wow": {"wide": 0.7, "oh": 0.6, "brow_up": 0.6}, "sad": {"sad": 1.0, "frown": 0.6},
 	"scolded": {"sad": 0.9, "frown": 0.5, "brow_up": 0.6, "blush": 0.7}, "angry": {"angry": 0.8, "frown": 0.6}, "oh": {"oh": 0.8, "brow_up": 0.4},
 }
-## What ears and tail say: [ears out, ears back, how far the tail swings, how fast, how low it hangs].
+## What the ears say: [out, back]. The tail reads the same moods in tail.gd.
 const FEELINGS := {
-	"": [0.0, 0.0, 0.10, 1.0, 0.0], "smile": [0.05, -0.05, 0.24, 2.4, -0.1], "happy": [0.16, -0.12, 0.34, 3.4, -0.2], "grin": [-0.06, -0.10, 0.26, 2.6, -0.1],
-	"cat": [-0.08, -0.12, 0.18, 1.3, -0.2], "wink": [0.05, -0.08, 0.26, 2.6, -0.1], "focus": [-0.10, -0.16, 0.05, 0.8, 0.0], "calm": [0.04, 0.0, 0.10, 0.8, 0.0],
-	"shy": [0.42, 0.25, 0.10, 1.8, 0.35], "pout": [0.28, 0.30, 0.13, 1.6, 0.1], "wow": [-0.14, -0.22, 0.02, 1.0, -0.35], "oh": [-0.10, -0.18, 0.08, 1.4, -0.1],
-	"sad": [0.60, 0.25, 0.03, 0.6, 0.75], "scolded": [0.92, 0.50, 0.022, 9.0, 0.95], "angry": [0.35, 0.65, 0.12, 2.2, -0.2],
+	"": [0.0, 0.0], "smile": [0.05, -0.05], "happy": [0.16, -0.12], "grin": [-0.06, -0.10], "cat": [-0.08, -0.12], "wink": [0.05, -0.08],
+	"focus": [-0.10, -0.16], "calm": [0.04, 0.0], "shy": [0.42, 0.25], "pout": [0.28, 0.30], "wow": [-0.14, -0.22], "oh": [-0.10, -0.18],
+	"sad": [0.60, 0.25], "scolded": [0.92, 0.50], "angry": [0.35, 0.65],
 }
+const NECK := 1.15 ## Radians that neck and head turn to follow somebody; the eyes do the rest.
+const EYES := Vector2(0.0065, 0.0030) ## Metres the irises move to each side, and up or down.
+const START := 0.7 ## Seconds a scolding takes to go from fright to shame.
 const EAR_SHARE := {"engineer": -0.45, "cooler": 0.55} ## Hers hang already, so they press inwards; the wide ones only dip.
 ## Faces each one pulls by herself: at rest and at work.
 const HABITS := {
@@ -45,7 +47,7 @@ const HABITS := {
 	"support": [["smile", "shy", "happy"], ["smile", "happy", "oh"]], "cooler": [["calm", "smile", "cat"], ["focus", "calm"]],
 	"assembler": [["calm", "pout", "shy"], ["focus", "calm", "smile"]],
 }
-const DOGS := ["engineer", "electrician", "courier"] ## They wag; the others sway.
+const LIVELY := {"engineer": 1.35, "electrician": 1.25, "courier": 1.35, "curator": 0.85, "cooler": 0.8} ## How fast each one wags.
 
 var role := ""
 var look := Vector2.ZERO ## Yaw and pitch of the gaze, from her own front.
@@ -64,7 +66,14 @@ var _face: MeshInstance3D
 var _springs: SpringBoneSimulator3D
 var _rest := {} ## bone -> [index, local rest rotation, model-space rest rotation, model-space rest position]
 var _skirts: Array[Array] = [] ## [bone, side, 1.0 in front or -1.0 behind]
-var _ears := {}
+var _ears := {} ## side -> [bone, the one after it]
+var _springs_of := {} ## What bounces -> [value, speed]
+var _gaze := {} ## side -> [bone, its place, her right and up there, in the bone's parent]
+var _glance := Vector2.ZERO
+var _glance_left := 1.0
+var _fright := 0.0 ## Seconds left of being startled.
+var _was := "" ## The expression of the last frame.
+var tail := Tail.new()
 var _tools := {} ## name -> Node3D
 var _in_hand := {} ## tool -> [place from the hand, that place when the task began, how much of it shows]
 var _wanted := {} ## tool -> where the task puts it
@@ -103,8 +112,15 @@ func setup(p_role: String) -> void:
 		if bone.begins_with("SkirtFront") or (bone.begins_with("Skirt_") and ".001" in bone):
 			_skirts.append([bone, "L" if ".L" in bone else "R", 1.0 if (_rest[bone][3] as Vector3).z < 0.0 else -1.0])
 	for side: String in ["L", "R"]:
-		_ears[side] = "dog_ear.%s.001" % side if _rest.has("dog_ear.%s.001" % side) else "HairEar_%s.001" % side
+		_ears[side] = ["dog_ear.%s.001" % side, "dog_ear.%s.002" % side] if _rest.has("dog_ear.%s.001" % side) else ["HairEar_%s.003" % side, "HairEar_%s.004" % side]
+		if _rest.has("Gaze." + side):
+			var place := _skeleton.get_bone_rest(_rest["Gaze." + side][0]).origin
+			var ahead := (_rest["Gaze." + side][2] as Quaternion) * Vector3.UP # The bone points out of the eye.
+			var right := ahead.cross(Vector3.UP).normalized()
+			var head := (_rest["Head"][2] as Quaternion).inverse()
+			_gaze[side] = [_rest["Gaze." + side][0], place, head * right, head * right.cross(ahead).normalized()]
 	_add_springs()
+	tail.setup(self, _skeleton, _rest, role, float(LIVELY.get(role, 1.0)))
 	_pose(0.0)
 
 
@@ -144,10 +160,19 @@ func _add_springs() -> void:
 		_springs.set_gravity(i, 0.2)
 
 
+## A fright: ears up, eyes wide and the tail stiff.
+func startle(seconds: float = 1.3) -> void:
+	_fright = maxf(_fright, seconds)
+
+
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_time += delta
+	_fright -= delta
+	if mood == "scolded" and _was != "scolded":
+		startle(START)
+	_was = mood
 	_stride += pace * delta * PI * ON_FLOOR / (HALF_STEP * float(STRIDE.get(role, 1.0))) # The foot on the floor does not slip.
 	_pose(delta)
 	_shapes(delta)
@@ -172,7 +197,7 @@ func _pose(delta: float) -> void:
 	var working := not now in ["hips", "hip", "front", "rest", "broom", "clipboard", "carry"]
 	var step := _ease("step", clampf(pace / 1.1, 0.0, 1.0), 8.0, delta)
 	var hello := _ease("hello", wave, 7.0, delta)
-	var yaw := _ease("yaw", clampf(look.x, -1.0, 1.0), 7.0, delta)
+	var yaw := _ease("yaw", clampf(look.x * 0.88, -NECK, NECK), 5.0, delta)
 	var pitch := _ease("pitch", clampf(look.y, -0.6, 0.4), 7.0, delta)
 	var bend := _ease("bend", {"sweep": 0.26, "dust": 0.30, "service": 0.24, "install": 0.24, "take": 0.10, "plug": 0.26, "breaker": 0.04, "measure": 0.05}.get(now, 0.0), 5.0, delta)
 	var twist := _ease("twist", 0.16 * sin(_time * 2.6) if now == "sweep" else 0.0, 12.0, delta)
@@ -186,17 +211,19 @@ func _pose(delta: float) -> void:
 	_turn("Hips", _about(Vector3.UP, swing * 0.09 * step) * _about(Vector3.BACK, 0.02 * lean))
 	_turn("Spine", _about(Vector3.RIGHT, breath * 0.010 - 0.05 * step - bend) * _about(Vector3.UP, -swing * 0.1 * step + twist) * _about(Vector3.BACK, -0.03 * lean))
 	_turn("Chest", _about(Vector3.RIGHT, breath * 0.012 - bend * 0.35) * _about(Vector3.UP, twist * 0.5))
-	_turn("Neck", _about(Vector3.UP, yaw * 0.4) * _about(Vector3.RIGHT, pitch * 0.4 + bend * 0.4))
+	_turn("Neck", _about(Vector3.UP, yaw * 0.45) * _about(Vector3.RIGHT, pitch * 0.4 + bend * 0.4))
 	var tilt := 0.10 * hello + 0.03 * sin(_time * 0.7) + _ease("tilt", {"wink": 0.14, "cat": -0.12, "shy": 0.12, "happy": 0.08, "pout": -0.08}.get(_expression(), 0.0), 4.0, delta)
 	var ashamed := _ease("ashamed", 1.0 if _expression() == "scolded" else 0.0, 6.0, delta)
 	var nod := 0.05 * sin(_time * 5.0) * _ease("nod", 1.0 if talking else 0.0, 6.0, delta)
-	_turn("Head", _about(Vector3.UP, yaw * 0.5) * _about(Vector3.RIGHT, pitch * 0.5 * (1.0 - ashamed) + bend * 0.3 + nod - 0.32 * ashamed) * _about(Vector3.BACK, tilt))
+	_turn("Head", _about(Vector3.UP, yaw * 0.55) * _about(Vector3.RIGHT, pitch * 0.5 * (1.0 - ashamed) + bend * 0.3 + nod - 0.20 * ashamed) * _about(Vector3.BACK, tilt))
 	var legs := {}
 	for side: String in ["L", "R"]:
 		legs[side] = _leg(side, feet[side], step, 0.028 if now in ["sweep", "service", "hips"] else 0.006)
 	for skirt in _skirts:
 		_turn(skirt[0], _about(Vector3.RIGHT, skirt[2] * maxf(0.0, skirt[2] * float(legs[skirt[1]])) * 0.75 * step))
-	_tail(delta)
+	_look_around(yaw, pitch, ashamed, delta)
+	_listen(delta)
+	tail.update(_expression(), pace, delta)
 	for side: String in ["L", "R"]:
 		var sign := 1.0 if side == "R" else -1.0
 		var leg := swing * sign
@@ -572,37 +599,59 @@ func _draw_cable(points: Array) -> void:
 	mesh.surface_end()
 
 
-# --- Tail, ears and face ---
+# --- Eyes, ears and face ---
 
-func _tail(delta: float) -> void:
+## The eyes get there before the head, and wander a little.
+func _look_around(yaw: float, pitch: float, ashamed: float, delta: float) -> void:
+	_glance_left -= delta
+	if _glance_left < 0.0:
+		_glance_left = randf_range(0.8, 3.0)
+		_glance = Vector2(randf_range(-0.22, 0.22), randf_range(-0.2, 0.15)) if randf() < 0.6 else Vector2.ZERO
+	var way := Vector2(clampf((clampf(look.x, -1.5, 1.5) - yaw) * 1.6, -1.0, 1.0), clampf((look.y - pitch * 0.9) * 1.6, -1.0, 1.0)) + _glance
+	# Ashamed, she cannot hold the look: down and aside, and up again now and then.
+	var peek := smoothstep(0.55, 0.8, sin(_time * 1.1))
+	way = way.lerp(Vector2(-0.7 if role.length() % 2 == 0 else 0.7, -0.6).lerp(way + Vector2(0, 0.7), peek), ashamed)
+	var x := _ease("gaze_x", clampf(way.x, -1.0, 1.0), 16.0, delta) * EYES.x
+	var y := _ease("gaze_y", clampf(way.y, -1.0, 1.0), 16.0, delta) * EYES.y
+	for side: String in _gaze:
+		var eye: Array = _gaze[side]
+		# A positive yaw is to her left.
+		_skeleton.set_bone_pose_position(eye[0], (eye[1] as Vector3) - (eye[2] as Vector3) * x + (eye[3] as Vector3) * y)
+
+
+## A value that overshoots and settles, as an ear does.
+func _bounce(key: String, target: float, delta: float) -> float:
+	var held: Array = _springs_of.get_or_add(key, [target, 0.0])
+	var left := minf(delta, 0.1)
+	while left > 0.0:
+		var dt := minf(left, 1.0 / 120.0)
+		held[1] += ((target - float(held[0])) * 380.0 - float(held[1]) * 15.0) * dt
+		held[0] += float(held[1]) * dt
+		left -= dt
+	return held[0]
+
+
+func _listen(delta: float) -> void:
 	var expression := _expression()
-	var feeling: Array = FEELINGS["smile" if talking and expression != "scolded" and expression != "sad" else expression]
-	var dog := role in DOGS
-	var size := _ease("tail_size", float(feeling[2]) * (1.0 if dog else 0.8), 4.0, delta)
-	var low := _ease("tail_low", feeling[4], 5.0, delta)
-	var tense := _ease("tail_tense", 1.0 if expression in ["scolded", "wow"] else 0.0, 8.0, delta)
-	_eased["tail_time"] = float(_eased.get("tail_time", _time)) + delta * _ease("tail_speed", float(feeling[3]) * (3.0 if dog else 1.6), 4.0, delta)
-	var beat: float = _eased["tail_time"]
-	for i in 6:
-		var wag := sin(beat - i * (0.35 if dog else 0.75) * (1.0 - tense)) * size * (0.8 if dog else 0.45 + 0.2 * i)
-		# Tense, it goes straight: each joint undoes its part of the curl.
-		var curl := cos(beat * 0.6 - i * 0.5) * 0.05 * (1.0 - tense) + (low * 0.85 + 0.06 * pace if i == 0 else 0.10 * low) + (0.10 * tense if i > 1 else 0.0)
-		_turn("Tail.%03d" % (i + 1), _about(Vector3.UP, wag) * _about(Vector3.RIGHT, curl))
+	var feeling: Array = FEELINGS["smile" if talking and not expression in ["scolded", "sad", "happy", "wow"] else expression]
 	_twitch -= delta
 	if _twitch < -0.32:
 		_twitch = randf_range(1.2, 3.0) if talking else randf_range(2.0, 6.5)
 	var flick := sin(clampf(-_twitch / 0.32, 0.0, 1.0) * TAU * 1.5) * 0.26 if _twitch < 0.0 and expression != "scolded" else 0.0
 	var share := float(EAR_SHARE.get(role, 1.0))
-	var out := _ease("ear_out", feeling[0], 9.0, delta) * share + (0.03 * sin(_time * 34.0) if expression == "scolded" else 0.0)
-	var back := _ease("ear_back", feeling[1], 9.0, delta) * absf(share)
+	var step := 0.05 * sin(_stride * 2.0) * clampf(pace, 0.0, 1.0)
+	var out := (_bounce("ear_out", feeling[0], delta) + step) * share + (0.03 * sin(_time * 34.0) if expression == "scolded" else 0.0)
+	var back := _bounce("ear_back", feeling[1], delta) * absf(share)
 	for side: String in ["L", "R"]:
 		var sign := 1.0 if side == "R" else -1.0
 		var mine := flick if (int(_time) % 2 == 0) == (side == "R") else 0.0
-		_turn(_ears[side], _about(Vector3.BACK, -sign * (out + mine)) * _about(Vector3.RIGHT, back))
-		_turn(str(_ears[side]).replace(".001", ".002"), _about(Vector3.BACK, -sign * (out * 0.35 + mine * 0.4)) * _about(Vector3.RIGHT, back * 0.3))
+		_turn(_ears[side][0], _about(Vector3.BACK, -sign * (out + mine)) * _about(Vector3.RIGHT, back))
+		_turn(_ears[side][1], _about(Vector3.BACK, -sign * (out * 0.35 + mine * 0.4)) * _about(Vector3.RIGHT, back * 0.3))
 
 
 func _expression() -> String:
+	if _fright > 0.0:
+		return "wow"
 	if mood != "":
 		return mood
 	var busy := task != "" and task != "carry"

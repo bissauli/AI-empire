@@ -23,7 +23,7 @@ LASH = {"engineer": "5a1a16", "electrician": "7a3d12", "cleaner": "4a2450", "cur
 AKANE_SHAPES = {
     "open": [("A", 1)], "oh": [("O", 1)], "ee": [("I", 1)], "blink": [("EYE_close", 1)], "wink": [("EYE_close.L", 1), ("EYE_smile.L", 0.0)],
     "smile_eye": [("EYE_smile", 1)], "smile": [("smile", 1)], "grin": [("ワ", 1)], "cat": [("ω_normal", 1)], "frown": [("∧_normal", 1)],
-    "angry": [("EYE_Angry", 0.8), ("eyebrows_anger", 1)], "sad": [("eyebrows_Sorrow", 1), ("EYE_pien", 0.5)], "wide": [("EYE_surprised", 0.7), ("eyebrows_top", 0.8)],
+    "angry": [("EYE_Angry", 0.8), ("eyebrows_anger", 1)], "sad": [("eyebrows_Sorrow", 1)], "wide": [("EYE_surprised", 0.7), ("eyebrows_top", 0.8)],
     "narrow": [("EYE_Narrow", 0.8)], "pout": [("∧_normal", 0.7), ("eyebrows_anger", 0.4)], "brow_up": [("eyebrows_top", 1)], "blush": [("HEAD_Blushing", 1)],
 }
 SICK_SHAPES = {
@@ -358,6 +358,15 @@ LOOKS = {  # shirt, trousers or skirt, trim, boots, sole
 }
 
 
+TAILS = {  # tip, height, length, thickness, where the tip's colour begins, the hem around it
+    "engineer": ("e9d2bd", 0.965, 0.60, 0.056, 0.70, "d8352a"), "electrician": ("fff3d8", 0.965, 0.52, 0.062, 0.64, "eef1d8"),
+    "cleaner": ("e6f7ff", 0.955, 0.66, 0.046, 0.74, "ffffff"), "curator": ("ffffff", 0.955, 0.72, 0.054, 0.72, "c9a24a"),
+    "network": ("2fe0d0", 0.965, 0.66, 0.046, 0.72, "2fe0d0"), "assembler": ("2c2430", 0.965, 0.62, 0.044, 0.74, "ffb84d"),
+    "courier": ("ffe3cf", 0.975, 0.58, 0.056, 0.68, "2b2b2e"), "cooler": ("hair", 0.955, 0.70, 0.056, 9.0, "2b3a4a"),
+    "support": ("hair", 0.925, 0.70, 0.058, 9.0, "35c2b4"),
+}
+
+
 def build_shared(role):
     rig, part = akane_body(role)
     face, skin = part["Face"], part["Skin"]
@@ -412,6 +421,7 @@ def build_shared(role):
         delete(skin, lambda i, p: abs(p.x) > 0.525)
     body = Body([shirt, legs] + ([part["Cloth"]] if role in ("engineer", "network") else []))
     globals()["dress_" + role](g, body, {"shirt": shirt, "legs": legs, "rig": rig, "hair": hair, "skin": skin, "trim": trim})
+    tail(g, [o for o in keep if o not in (face, hair, skin)] + EXTRA, *TAILS[role])
 
     if role in ("engineer", "network"):
         delete(shirt, lambda i, p: abs(p.x) > 0.115)
@@ -488,7 +498,6 @@ def belt(g, body, code, z, buckle, wide=0.036, off=0.007):
 
 def dress_engineer(g, body, on):
     rig = on["rig"]
-    tail(rig, g, "dog", "e9d2bd", (0, -0.150, 0.99))
     collar(g, body, "33272a", 0.030)
     belt(g, body, "6b4426", 0.955, "d9b24a", 0.04, 0.016)
     for s in (-1, 1):
@@ -520,7 +529,6 @@ def dress_engineer(g, body, on):
 
 def dress_electrician(g, body, on):
     rig, legs = on["rig"], on["legs"]
-    tail(rig, g, "shiba", "fff3d8", (0, -0.132, 0.985))
     collar(g, body, "2f4668", 0.022, 0.026)
     # Dungarees: a bib, a back panel and straps with buckles.
     orange, dark = "f08a1c", "d8730f"
@@ -563,7 +571,6 @@ def dress_electrician(g, body, on):
 
 def dress_cleaner(g, body, on):
     rig = on["rig"]
-    tail(rig, g, "cat", "e6f7ff", (0, -0.150, 0.955))
     mint, deep, white, blush = "8fd0c2", "5fae9f", "ffffff", "ffb9c4"
     # A long flared skirt with a frill, and an apron that goes around her.
     wrap(g, body, deep, [(1.015, 0.010), (0.97, 0.018), (0.90, 0.034), (0.82, 0.056), (0.72, 0.080), (0.62, 0.100), (0.52, 0.116), (0.44, 0.126)], thick=0.003, steps=72, skirt=(0.90, 0.46), pleat=0.012, waves=12)
@@ -604,7 +611,6 @@ def dress_cleaner(g, body, on):
 
 def dress_curator(g, body, on):
     rig = on["rig"]
-    tail(rig, g, "long", "ffffff", (0, -0.150, 0.955))
     collar(g, body, "2f3a5c", 0.034)
     # Pleated skirt over dark tights.
     wrap(g, body, "4a5170", [(1.0, 0.008), (0.95, 0.014), (0.88, 0.026), (0.78, 0.044), (0.68, 0.060), (0.58, 0.074)], thick=0.003, steps=96, skirt=(0.90, 0.42), pleat=0.007, waves=24)
@@ -656,7 +662,6 @@ def dress_curator(g, body, on):
 def dress_network(g, body, on):
     rig, legs = on["rig"], on["legs"]
     neon, dark = "2fe0d0", "23263a"
-    tail(rig, g, "cat", neon, (0, -0.155, 0.985), 1.05)
     collar(g, body, dark, 0.030, 0.0, 0.002)
     g.tube([(math.sin(k * math.tau / 40) * 0.0425, 0.006 + math.cos(k * math.tau / 40) * 0.0445, 1.408) for k in range(40)], 0.0030, neon, "Neck", 6, 1.0, True)
     belt(g, body, dark, 0.945, neon, 0.032, 0.014)
@@ -693,7 +698,6 @@ def dress_assembler(g, body, on):
     rig, legs = on["rig"], on["legs"]
     amber, dark, cloth = "ffb84d", "4a3f55", "6e5a86"
     hair_spot(g, on["hair"])
-    tail(rig, g, "cat", "2c2430", (0, -0.140, 0.985), 1.0)
     # A one-piece work suit with a zip, an open collar and pockets.
     wrap(g, body, dark, [(0.985, 0.012), (0.945, 0.013)], thick=0.004, falling=False)
     collar(g, body, cloth, 0.022, 0.030, 0.002)
@@ -876,9 +880,7 @@ def build_courier():
         reduce(part[n], ratio) if n != "Face" else None
     g = Maker("Tail", rig, (0.5, 0.0, 0.6, 0.6))
     hair_spot(g, part["Hair"])
-    back = Body([part["Shorts"], part["Inner"], part["Jacket"]]).out(0.97, math.pi)
-    tail(rig, g, "dog", "ffe3cf", (0, -back + 0.02, 0.985), 1.0)
-    root_ears(rig)
+    tail(g, [part[n] for n in ("Shorts", "Pants", "Inner", "Jacket", "Belt", "Tights")], *TAILS["courier"])
     ears(g, "shiba", (0.080, -0.036, 0), "ffcbb4", "fff0e4", 1.0, on=[part["Cap"], part["Hair"]])
     finish_own("courier", rig, list(part.values()), [g.done()])
 
@@ -911,11 +913,6 @@ def hair_spot(g, hair):
     print("HAIR SPOT", [round(x, 3) for x in g.hair])
 
 
-def root_ears(rig):
-    for letter, s in (("L", -1), ("R", 1)):
-        add_chain(rig, [f"dog_ear.{letter}.001", f"dog_ear.{letter}.002"], [Vector((0.09 * s, -0.01, 1.60)), Vector((0.11 * s, -0.015, 1.65)), Vector((0.13 * s, -0.02, 1.70))], "Head")
-
-
 def build_cooler():
     rig = reset(SRC / "ameko/Ameko_20231231.fbx")
     part = own_parts({"a_Face": "Face", "b_Body": "Skin", "b_Hair": "Hair", "Cos_Winter_haori": "Haori", "Cos_Winter_head": "Crown", "Cos_Winter_obi": "Obi", "Cos_Winter_pants": "Pants",
@@ -929,7 +926,11 @@ def build_cooler():
     fit_girl(rig, face)
     cover = Body([part["Top"], part["Obi"]])
     delete(part["Skin"], lambda i, p: 0.62 < p.z < 1.30 and abs(p.x) < 0.30)
-    finish_own("cooler", rig, list(part.values()))
+    drop_tail(rig, part["Hair"], [o for n, o in part.items() if n not in ("Hair", "Face")])
+    g = Maker("Gear", rig, (0.42, 0.04, 0.60, 0.38))
+    g.fades = True
+    tail(g, [part[n] for n in ("Skirt", "Obi", "Top", "Pants")], *TAILS["cooler"])
+    finish_own("cooler", rig, list(part.values()), [g.done()])
 
 
 def build_support():
@@ -1006,6 +1007,9 @@ def build_support():
     g.tube([(math.sin(t) * (side + 0.026), -0.014, 1.492 + math.cos(t) * (top - 1.492 + 0.006)) for t in [math.radians(k) for k in range(-86, 87, 6)]], 0.0090, white, "Head", 10, 0.7)
     g.tube(curve([(-(side + 0.022), 0.012, 1.462), (-0.108, 0.078, 1.418), (-0.056, 0.112, 1.402)], 5), 0.0034, white, "Head", 8)
     g.ball(0.0100, (-0.050, 0.113, 1.402), teal, "Head", None, 14)
+    drop_tail(rig, part["Hair"], [cloth, part["Jacket"], tights, low])
+    g.hair, g.fades = (0.55, 0.05, 0.62, 0.10), True
+    tail(g, [cloth, part["Jacket"]], *TAILS["support"])
     gear = g.done()
     finish_own("support", rig, [face, low, part["Hair"], cloth, part["Jacket"], tights], [gear])
 

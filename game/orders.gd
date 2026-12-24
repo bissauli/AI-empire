@@ -7,18 +7,20 @@ signal closed
 signal picked(choice: String) ## "ask", "rest" or one of Mascot.TASKS.
 
 const CHOICES: Array[String] = ["ask", "follow", "tablet", "clean", "watch", "rest"]
-const ON := Color("5fd8c6")
+const ON := Paper.TEAL
 
 var sim: GameSim
 var buttons := {} ## choice -> Button
 var _details := {} ## choice -> [name, what it does]
 var _title := Label.new()
+var _photo := Polaroid.make(190.0, 0.05)
 
 
 func _ready() -> void:
 	layer = 4
 	visible = false
-	var back := Control.new()
+	var back := ColorRect.new()
+	back.color = Color(0.09, 0.06, 0.04, 0.45)
 	add_child(back)
 	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	back.gui_input.connect(func(event: InputEvent) -> void:
@@ -29,24 +31,31 @@ func _ready() -> void:
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var box := PanelContainer.new()
-	var style := Hud.box_style(Color(0.05, 0.065, 0.08, 0.94))
-	style.border_color = ON
-	style.border_width_top = 4
-	style.set_content_margin_all(16)
+	var style := Paper.sheet(30.0, 62.0, 9)
+	style.margin_at = 44.0
+	style.holes = true
+	style.pad(18, 18)
+	style.content_margin_left = 58
 	box.add_theme_stylebox_override("panel", style)
-	center.add_child(box)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", -14)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.theme = Paper.make_theme()
+	center.add_child(row)
+	_photo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_photo.z_index = 1
+	row.add_child(_photo)
+	row.add_child(box)
 	var column := VBoxContainer.new()
 	column.custom_minimum_size.x = 520
-	column.theme = Hud.button_theme()
 	column.add_theme_constant_override("separation", 6)
 	box.add_child(column)
-	_title.add_theme_font_size_override("font_size", 22)
-	_title.add_theme_color_override("font_color", ON)
+	Paper.write(_title, Paper.title(), 32, Paper.MAROON)
 	_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	column.add_child(_title)
 	for choice in CHOICES:
 		var button := Button.new()
-		button.custom_minimum_size.y = 58
+		button.custom_minimum_size.y = 60
 		button.focus_mode = Control.FOCUS_NONE
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -56,12 +65,12 @@ func _ready() -> void:
 		var lines := VBoxContainer.new()
 		lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		lines.alignment = BoxContainer.ALIGNMENT_CENTER
-		lines.add_theme_constant_override("separation", -2)
+		lines.add_theme_constant_override("separation", -5)
 		button.add_child(lines)
 		lines.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 0)
 		lines.offset_left = 14
 		var pair: Array[Label] = []
-		for size: int in [18, 14]:
+		for size: int in [25, 18]:
 			var label := Label.new()
 			label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -87,6 +96,7 @@ func refresh() -> void:
 	if not visible:
 		return
 	var mascot := sim.mascot
+	_photo.show_photo("blubi", "sad" if mascot.quiet else "happy" if mascot.stage >= 2 else "calm", "Blubi")
 	_title.text = "Blubi  ·  %s" % Lang.t(Mascot.TITLES[mascot.stage])
 	for i in CHOICES.size():
 		var choice := CHOICES[i]
@@ -96,6 +106,7 @@ func refresh() -> void:
 			title = Lang.t(Mascot.TASK_NAMES[choice])
 		var locked := mascot.stage < int(Mascot.TASK_STAGE.get(choice, 0))
 		(buttons[choice] as Button).disabled = locked
+		Paper.dress(buttons[choice], Color("bfe0dc") if current else Paper.CREAM, Paper.INK)
 		var pair: Array[Label] = _details[choice]
 		pair[0].text = "%d   %s%s" % [i + 1, title, "   ·   " + Lang.t("now") if current else ""]
 		pair[0].add_theme_color_override("font_color", ON if current else Hud.DIM if locked else Hud.INK)

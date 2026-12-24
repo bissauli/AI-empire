@@ -66,7 +66,7 @@ func _draw() -> void:
 	elif shown == "idle":
 		hop = -cell * float(int(_time * 1.5) % 2) * 0.5
 	var origin := Vector2(floorf((size.x - cell * 14.0) * 0.5), floorf(size.y - cell * 11.0) + hop)
-	var color := Color("77708c") if shown == "asleep" else Color("f2d65c") if shown == "happy" else Color("7fd36b")
+	var color := Color("77708c") if shown == "asleep" else Color("f2d65c") if shown == "happy" else Color("6cc07a")
 
 	var put := func(x: float, y: float, w: float, h: float, tint: Color) -> void:
 		draw_rect(Rect2(origin + Vector2(x, y) * cell, Vector2(w, h) * cell), tint)
@@ -80,7 +80,7 @@ func _draw() -> void:
 	for i in mini(level, 4):
 		var x: int = [6, 3, 10, 8][i]
 		put.call(x, -2, 1, 2, INK)
-		put.call(x, -3, 1, 1, color if int(_time * 3.0 + i) % 3 else Color.WHITE)
+		put.call(x, -3, 1, 1, color if int(_time * 3.0 + i) % 3 else Paper.ORANGE)
 
 	var blink := fmod(_time, 3.7) > 3.55
 	for x: int in [3, 9]:
@@ -103,8 +103,8 @@ func _draw() -> void:
 	elif shown == "confused":
 		for i in 6:
 			put.call(4 + i, 7 + i % 2 * 0.6, 1, 0.6, INK)
-		draw_string(get_theme_default_font(), origin + Vector2(12.0, 1.0) * cell, "?", HORIZONTAL_ALIGNMENT_LEFT, -1, int(cell * 4.0), Color.WHITE)
+		draw_string(get_theme_default_font(), origin + Vector2(12.0, 1.0) * cell, "?", HORIZONTAL_ALIGNMENT_LEFT, -1, int(cell * 4.0), Paper.MAROON)
 	else:
 		put.call(6, 7, 2, 1, INK)
 	if shown == "asleep":
-		draw_string(get_theme_default_font(), origin + Vector2(12.0, 0.5) * cell, "zZ", HORIZONTAL_ALIGNMENT_LEFT, -1, int(cell * 2.5), Color.WHITE)
+		draw_string(get_theme_default_font(), origin + Vector2(12.0, 0.5) * cell, "zZ", HORIZONTAL_ALIGNMENT_LEFT, -1, int(cell * 2.5), Paper.PEN)

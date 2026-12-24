@@ -20,6 +20,7 @@ func _draw() -> void:
 	for i in total:
 		var at := Vector2(i % columns, i / columns) * cell
 		var box := Rect2(at.floor() + Vector2(2, 2), (cell - Vector2(4, 4)).floor())
-		draw_rect(box, Color("d8dcae") if i < used else Color("0f1211"))
+		draw_rect(box, Paper.YELLOW if i < used else Color(Paper.INK, 0.10))
 		if i < used:
-			draw_rect(Rect2(box.position, Vector2(box.size.x, 3)), Color.WHITE)
+			draw_rect(Rect2(box.position, Vector2(box.size.x, 3)), Color(1, 1, 1, 0.55))
+		draw_rect(box, Color(Paper.INK, 0.35), false, 1.0)

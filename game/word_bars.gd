@@ -35,7 +35,7 @@ func show_odds(items: Array, good: String = "", bad: String = "") -> void:
 		var has := i < items.size()
 		row.set_meta("word", str(items[i][0]) if has else "")
 		row.set_meta("odds", float(items[i][1]) if has else 0.0)
-		row.set_meta("color", Color("7fd36b") if has and items[i][0] == good else Color("f06a5a") if has and items[i][0] == bad else Color("8a948c"))
+		row.set_meta("color", Color("6fb07c") if has and items[i][0] == good else Paper.RED if has and items[i][0] == bad else Color("a99a82"))
 		row.queue_redraw()
 
 
@@ -47,8 +47,8 @@ func _draw_row(row: Button) -> void:
 	var color: Color = row.get_meta("color")
 	var font := row.get_theme_default_font()
 	var hover := row.is_hovered() and word != "."
-	row.draw_rect(Rect2(Vector2.ZERO, row.size), Color("303835") if hover else Color("0f1211"))
+	row.draw_rect(Rect2(Vector2.ZERO, row.size), Paper.WHITE if hover else Paper.CREAM)
 	row.draw_rect(Rect2(0, 0, maxf(4.0, row.size.x * odds), row.size.y), Color(color, 0.45))
 	row.draw_rect(Rect2(0, 0, 5, row.size.y), color)
-	row.draw_string(font, Vector2(14, 25), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color("e6e2d3"))
-	row.draw_string(font, Vector2(0, 25), "%d%%" % roundi(odds * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, row.size.x - 10, 26, Color("e6e2d3"))
+	row.draw_string(font, Vector2(14, 25), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Paper.INK)
+	row.draw_string(font, Vector2(0, 25), "%d%%" % roundi(odds * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, row.size.x - 10, 26, Paper.INK)

@@ -12,25 +12,21 @@ var _lamp := Control.new()
 
 
 func setup(title: String, color: Color) -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("1c201f")
-	style.border_color = color
-	style.set_border_width_all(3)
-	style.set_content_margin_all(3)
-	style.shadow_color = Color(0, 0, 0, 0.45)
-	style.shadow_size = 1
-	style.shadow_offset = Vector2(8, 8)
+	var style := Paper.card(color, 40.0, title.length())
+	style.pin = Paper.RED if color != Color(Paper.RED) else Paper.YELLOW
+	style.lift = Vector2(5, 7)
 	add_theme_stylebox_override("panel", style)
 
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 0)
 	add_child(column)
 	var strip := PanelContainer.new()
-	var strip_style := StyleBoxFlat.new()
-	strip_style.bg_color = color
-	strip_style.set_content_margin_all(5)
-	strip_style.content_margin_left = 10
-	strip.add_theme_stylebox_override("panel", strip_style)
+	var over := StyleBoxEmpty.new()
+	over.content_margin_left = 14
+	over.content_margin_right = 12
+	over.content_margin_top = 4
+	over.content_margin_bottom = 4
+	strip.add_theme_stylebox_override("panel", over)
 	strip.mouse_default_cursor_shape = Control.CURSOR_MOVE
 	strip.gui_input.connect(_drag)
 	column.add_child(strip)
@@ -39,8 +35,7 @@ func setup(title: String, color: Color) -> void:
 	var label := Label.new()
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.text = title
-	label.add_theme_color_override("font_color", Color("1c201f"))
-	label.add_theme_font_size_override("font_size", 18)
+	Paper.write(label, Paper.title(), 25, Paper.ink_on(color))
 	row.add_child(label)
 	_lamp.custom_minimum_size = Vector2(16, 16)
 	_lamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -63,17 +58,8 @@ func _process(_delta: float) -> void:
 
 func _draw_lamp() -> void:
 	var lit := active and Time.get_ticks_msec() % 500 < 320
-	_lamp.draw_rect(Rect2(0, 1, 14, 14), Color("151815"))
-	_lamp.draw_rect(Rect2(3, 4, 8, 8), Color("8dff6a") if lit else Color("5a2a26"))
-	if lit:
-		_lamp.draw_rect(Rect2(3, 4, 3, 3), Color.WHITE)
-
-
-## Screws in the corners of the casing.
-func _draw() -> void:
-	for corner: Vector2 in [Vector2(5, 40), Vector2(size.x - 12, 40), Vector2(5, size.y - 12), Vector2(size.x - 12, size.y - 12)]:
-		draw_rect(Rect2(corner, Vector2(7, 7)), Color("8d8478"))
-		draw_line(corner + Vector2(1, 1), corner + Vector2(6, 6), Color("3a342d"), 2.0)
+	_lamp.draw_circle(Vector2(8, 16), 7.0, Color(Paper.INK, 0.55))
+	_lamp.draw_circle(Vector2(8, 16), 5.0, Color("b6ff8a") if lit else Color(Paper.INK, 0.5))
 
 
 ## Where the cable socket sits, just outside the given side.

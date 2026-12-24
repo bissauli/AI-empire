@@ -6,23 +6,27 @@ extends Control
 signal picked(words: Array)
 signal pointed(words: Array) ## The road under the mouse, or [] when it leaves.
 
-const ROW := 46.0
-const LIT := Color("7fd36b")
-const DULL := Color("8a948c")
-const BOX := Color("e6e2d3")
-const INK := Color("151815")
-const LOST := Color("f06a5a")
+const ROW := 46.0 ## Between words, when there is room.
+const TIGHT := 36.0
+const LIT := Color("6fb07c")
+const DULL := Color("a99a82")
+const BOX := Paper.CREAM
+const INK := Paper.INK
+const LOST := Paper.RED
 
 var _root := ""
 var _lost := false
 var _roads: Array = [] ## [word, odds, [[word, odds], ...]], likeliest first.
 var _way: Array = [] ## The words it will take.
 var _hover: Array = []
+var _row := ROW
 var _boxes: Array = [] ## [rect, road]
 
 
 func _init() -> void:
-	custom_minimum_size.y = ROW * 6
+	custom_minimum_size.y = TIGHT * 6.0
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	size_flags_stretch_ratio = 4.0
 	mouse_exited.connect(_point.bind([]))
 
 
@@ -47,6 +51,7 @@ func show_from(model: TextModel, words: Array, way: Array = []) -> void:
 
 func _draw() -> void:
 	_boxes.clear()
+	_row = clampf(size.y / 6.0, TIGHT, ROW)
 	var middle := size.y * 0.5
 	var start := _box(Vector2(0, middle), _root if _root != "" else ">", LOST if _lost else BOX, [])
 	if _lost:
@@ -58,15 +63,15 @@ func _draw() -> void:
 	var leaves := 0
 	for road: Array in _roads:
 		leaves += maxi((road[2] as Array).size(), 1)
-	var y := middle - leaves * ROW * 0.5 + ROW * 0.5
+	var y := middle - leaves * _row * 0.5 + _row * 0.5
 	for road: Array in _roads:
 		var rows := maxi((road[2] as Array).size(), 1)
-		var at := Vector2(column, y + (rows - 1) * ROW * 0.5)
+		var at := Vector2(column, y + (rows - 1) * _row * 0.5)
 		var first := _step(start, at, road[0], road[1], [road[0]])
 		for i in (road[2] as Array).size():
 			var then: Array = road[2][i]
-			_step(first, Vector2(column * 2.1, y + i * ROW), then[0], then[1], [road[0], then[0]])
-		y += rows * ROW
+			_step(first, Vector2(column * 2.1, y + i * _row), then[0], then[1], [road[0], then[0]])
+		y += rows * _row
 
 
 ## One stretch of road and the word at its end.
@@ -81,7 +86,7 @@ func _step(from: Rect2, at: Vector2, word: String, odds: float, road: Array) -> 
 		points.append(begin.bezier_interpolate(begin + Vector2(bend, 0), at - Vector2(bend, 0), at, i / 16.0))
 	draw_polyline(points, color, 2.0 + 16.0 * odds)
 	var rect := _box(at, word, LIT if lit else BOX.darkened(0.25 if odds < 0.15 else 0.0), road)
-	_text(Vector2(rect.end.x + 4, at.y - 6), "%d%%" % roundi(odds * 100.0), 18, Color(color, 1.0))
+	_text(Vector2(rect.end.x + 4, at.y - 6), "%d%%" % roundi(odds * 100.0), 18, Color(Paper.FADED if not lit else Paper.GREEN, 1.0))
 	return rect
 
 
@@ -94,7 +99,8 @@ func _box(at: Vector2, word: String, color: Color, road: Array) -> Rect2:
 	var font := get_theme_default_font()
 	var width := 30.0 if word == "." else font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 20.0
 	var rect := Rect2(at.x, at.y - 17, width, 34)
-	draw_rect(rect.grow(3), INK)
+	draw_rect(Rect2(rect.position + Vector2(2, 3), rect.size), Color(0.1, 0.06, 0.03, 0.3))
+	draw_rect(rect.grow(1.5), Paper.WHITE)
 	draw_rect(rect, color)
 	if word == ".":
 		draw_rect(rect.grow(-9), LOST)

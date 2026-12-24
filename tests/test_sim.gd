@@ -37,9 +37,81 @@ func run() -> int:
 	_specialists()
 	_mascot()
 	_delivery()
+	_tasks()
+	_cheats()
 	_language()
 	_playthrough()
 	return failures
+
+
+## The notebook: done by doing, paid once, kept in the save, and empty in older ones.
+func _tasks() -> void:
+	var sim := GameSim.new()
+	check(sim.claim_task("door") != "", "a prize needs its task")
+	sim.toggle_door()
+	check("door" in sim.tasks.done and sim.tasks.waiting().size() == 1, "opening the door is noticed")
+	var money := sim.money
+	check(sim.claim_task("door") == "" and sim.money == money + 10.0, "the prize is paid")
+	check(sim.claim_task("door") != "" and sim.money == money + 10.0, "and only once")
+	sim.box_fans = 1
+	sim.tick(1.0)
+	check("fan" in sim.tasks.done, "what the garage shows counts too")
+	var loaded := GameSim.from_dict(JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(loaded.tasks.done == sim.tasks.done and loaded.tasks.claimed == sim.tasks.claimed, "the notebook survives saving")
+	var old := sim.to_dict()
+	old.erase("tasks")
+	loaded = GameSim.from_dict(old)
+	check(loaded != null and loaded.tasks.claimed.is_empty(), "a save from before the notebook loads")
+	var ids := {}
+	for task in Tasks.LIST:
+		ids[task.id] = true
+		check(int(task.page) < Tasks.PAGES.size() and int(task.prize) > 0, "%s has a page and a prize" % task.id)
+	check(ids.size() == Tasks.LIST.size(), "no task is repeated")
+	# Everything that is not read from the garage has to be told by some action.
+	Cheats.run("build", sim)
+	sim.money = 9000.0
+	sim.set_mode("eco")
+	Cheats.run("train", sim)
+	sim.set_training(true)
+	sim.set_renting(true)
+	sim.chat("the cat")
+	sim.set_data("")
+	sim.buy_pack(DataPacks.all().keys()[0], true)
+	sim.set_task("tablet")
+	sim.upkeep.dust = 1.0
+	sim.wipe()
+	sim.upkeep.litter(RandomNumberGenerator.new())
+	sim.pick_up(sim.upkeep.mess[0])
+	sim.toggle_power()
+	sim.remove("gpu0")
+	sim.install("gpu0")
+	sim.delivery.enabled = true
+	for i in 3:
+		sim.buy("cooler_stock")
+	sim.tick(Delivery.SECONDS + 0.1)
+	sim.delivery.sign_for(sim)
+	for id: String in ["mode", "train", "rent", "talk_ai", "pack", "order", "wipe", "pick", "swap", "sign", "bulk"]:
+		check(id in sim.tasks.done, "the notebook notices: " + id)
+
+
+## Every shortcut of the F2 menu works from a new game and leaves a garage that can be saved.
+func _cheats() -> void:
+	for cheat in Cheats.LIST:
+		var sim := GameSim.new()
+		sim.delivery.enabled = true
+		if cheat[0] == "users":
+			Cheats.run("train", sim)
+		elif cheat[0] == "deliver":
+			Cheats.run("surprise", sim)
+		var reason := Cheats.run(cheat[0], sim)
+		check(reason == "", "F2, %s: %s" % [cheat[2], reason])
+		check(GameSim.from_dict(JSON.parse_string(JSON.stringify(sim.to_dict()))) != null, "F2, %s: the game can be saved" % cheat[2])
+	var trained := GameSim.new()
+	Cheats.run("train", trained)
+	check(trained.powered and trained.publish() == "", "a new game can publish after two clicks")
+	var rack := GameSim.new()
+	Cheats.run("rack", rack)
+	check(rack.toggle_node_power(0) == "" and rack.rack.online() == 1, "the server of the shortcut turns on")
 
 
 func _delivery() -> void:
@@ -737,6 +809,12 @@ func _language() -> void:
 		texts.append(window[0])
 	for spec: Array in PartDB.SPECS:
 		texts.append(spec[1])
+	texts.append_array(Tasks.PAGES)
+	for task in Tasks.LIST:
+		texts.append_array([task.text, task.how])
+	texts.append_array(Cheats.PAGES)
+	for cheat in Cheats.LIST:
+		texts.append(cheat[2])
 	texts.append_array(Mascot.TITLES)
 	texts.append_array(Mascot.THOUGHTS)
 	texts.append_array(Mascot.TASK_NAMES.values())

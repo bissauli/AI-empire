@@ -75,6 +75,12 @@ var _squash_speed := 0.0
 var _last_yaw := 0.0
 
 
+## One drawing for the whole face, as for a photo.
+func _show_cell(cell: int) -> void:
+	for part: String in ["cell", "brow", "mouth"]:
+		_face.set_shader_parameter(part, _cell(cell))
+
+
 func setup(p_garage: Garage, p_player: Player) -> void:
 	garage = p_garage
 	player = p_player

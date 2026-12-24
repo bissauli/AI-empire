@@ -8,6 +8,7 @@ const TURN := 6.0 ## Radians per second at most.
 const ROOM := 0.95 ## Metres from which she starts going round somebody.
 const CHATTY := ["tablet", "write", "measure"] ## Work she can talk over; anywhere else she would block the player's aim.
 const GREET := 2.6 ## Metres at which she notices the player.
+const SEES := 1.95 ## Radians to each side where she can still look at somebody without turning round.
 
 signal talked(role: String)
 signal scolded(role: String)
@@ -25,6 +26,9 @@ var _busy := false
 var _greeted := false
 var _wave := 0.0
 var _shame := 0.0 ## Seconds left of being sorry.
+var _joy := 0.0 ## Seconds left of being really happy.
+var _sees := false ## Whether the player is in front of her or beside her.
+var _eye := Vector3.INF ## Where the player was, to know how fast they come.
 var _task := ""
 var _spin := 0.0
 var _point := Vector3.INF ## What her hands work on.
@@ -98,8 +102,15 @@ func at_work() -> bool:
 	return _busy and _flat(_goal - position).length() < 0.12
 
 
-func cheer(seconds: float = 2.0) -> void:
-	_wave = seconds
+## Good news: she wags. With `hello` she also waves.
+func cheer(seconds: float = 2.0, hello: bool = false) -> void:
+	_joy = maxf(_joy, seconds)
+	if hello:
+		_wave = seconds
+
+
+func startle(seconds: float = 1.3) -> void:
+	_figure.startle(seconds)
 
 
 func _process(delta: float) -> void:
@@ -109,6 +120,7 @@ func _process(delta: float) -> void:
 		spot.refresh()
 	_shame -= delta
 	_wave -= delta
+	_joy -= delta
 	var way := _flat(_goal - position)
 	var camera := get_viewport().get_camera_3d()
 	var eye := camera.global_position if camera != null else position + Vector3.FORWARD
@@ -128,19 +140,26 @@ func _process(delta: float) -> void:
 		_face(step, delta)
 	else:
 		_figure.pace = move_toward(_figure.pace, 0.0, delta * 5.0)
-		var look_at_player := not _busy and near.length() < GREET
-		_face(near if look_at_player else _flat(_aim - position), delta)
+		_face(_flat(_aim - position), delta) # Only head and eyes follow the player, who may walk round her.
 	_figure.task = _task if at_work() else "carry" if _cargo != null else ""
 	_figure.focus = _point if at_work() else Vector3.INF
 	_figure.talking = speaking > 0.0
+	var aside := absf(to_local(Vector3(eye.x, position.y, eye.z)).signed_angle_to(Vector3.FORWARD, Vector3.UP))
+	_sees = near.length() < 3.5 and aside < SEES + (0.15 if _sees else 0.0)
+	# Somebody running up from behind gives her a fright.
+	var rush := (near.length() - _flat(_eye - position).length()) / delta if _eye != Vector3.INF and delta > 0.0 else 0.0
+	_eye = eye
 	if near.length() > GREET + 1.0:
 		_greeted = false
-	elif near.length() < GREET and not _greeted and not _busy:
+	elif near.length() < 1.1 and not _greeted and not _sees and rush < -2.6 and rush > -9.0:
+		_greeted = true
+		startle()
+	elif near.length() < GREET and not _greeted and not _busy and _sees:
 		_greeted = true
 		_wave = 1.6
 	_figure.wave = 1.0 if _wave > 0.0 and not _busy else 0.0
-	_figure.mood = "scolded" if _shame > 0.0 else "sad" if _garage.sim.broke and hired() else "happy" if _wave > 0.0 else "smile" if speaking > 0.0 else ""
-	var target := to_local(eye if near.length() < 3.5 and not at_work() else _aim + Vector3(0, 0.9, 0)) - Vector3(0, 1.47, 0)
+	_figure.mood = "scolded" if _shame > 0.0 else "sad" if _garage.sim.broke and hired() else "happy" if _wave > 0.0 or _joy > 0.0 else "smile" if speaking > 0.0 else ""
+	var target := to_local(eye if _sees and not at_work() else _aim + Vector3(0, 0.9, 0)) - Vector3(0, 1.47, 0)
 	if _cargo != null:
 		_cargo.position = _figure.cargo_at
 	_figure.look = Vector2(atan2(-target.x, -target.z), atan2(target.y, Vector2(target.x, target.z).length())) if _flat(target).length() > 0.05 else Vector2.ZERO
@@ -192,15 +211,17 @@ func _describe() -> String:
 
 func _use() -> String:
 	if hired():
+		cheer(2.5)
 		talked.emit(role)
 		return ""
 	return _garage.sim.hire(role)
 
 
-## Nothing changes in the game: her ears go down, her tail goes stiff and she says she is sorry.
+## Nothing changes in the game: it startles her, then her ears go down, she hides her tail and says she is sorry.
 func _scold() -> String:
 	if hired():
 		_shame = 4.5
 		_wave = 0.0
+		_joy = 0.0
 		scolded.emit(role)
 	return ""

@@ -80,10 +80,12 @@ func setup(p_sim: GameSim, p_garage: Garage, p_blubi: Blubi) -> void:
 	sim.happened.connect(_on_happened)
 	blubi.asked.connect(ask)
 	garage.crew.talked.connect(_on_talked)
+	garage.crew.talked.connect(func(_role: String) -> void: sim.tasks.note("talk", sim))
 	garage.crew.scolded.connect(func(role: String) -> void:
 		_queue.clear()
 		speech.hush()
-		_crew(role, "scolded"))
+		_crew(role, "scolded")
+		sim.tasks.note("scold", sim))
 
 
 func update(delta: float, playing: bool, at_computer: bool) -> void:
@@ -98,7 +100,7 @@ func update(delta: float, playing: bool, at_computer: bool) -> void:
 	if not _queue.is_empty() and not speech.speaking() and (speech._left < 1.2):
 		var next: Array = _queue.pop_front()
 		_speaker = next[0]
-		speech.say(next[0], next[1], next[2])
+		speech.say(next[0], next[1], next[2], next[3])
 	_wait -= delta
 	if _wait > 0.0 or sim.mascot.quiet or speech.busy():
 		return
@@ -150,20 +152,23 @@ func _blubi(key: String) -> void:
 	var index := 0 if sim.mascot.stage == 0 or lines.size() == 1 else 1
 	if key.begins_with("prank"):
 		index = randi() % lines.size()
-	_add("Blubi", Lang.t(Mascot.TITLES[sim.mascot.stage]), Lang.t(lines[index]))
+	_add("Blubi", Lang.t(Mascot.TITLES[sim.mascot.stage]), Lang.t(lines[index]),
+		"sad" if key.begins_with("prank") or key in ["outage", "overheated", "broke"] else "happy" if key.begins_with("stage") or key in ["hello", "helped", "awake"] else "calm")
 
 
 func _crew(role: String, key: String, args: Array = []) -> void:
-	_add(Crew.ROLES[role].name, Lang.t(Crew.ROLES[role].title), Lang.t(CREW[role][key], args))
+	_add(Crew.ROLES[role].name, Lang.t(Crew.ROLES[role].title), Lang.t(CREW[role][key], args),
+		"sad" if key == "scolded" else "happy" if key in ["hired", "fixed", "unlocked", "ears"] else "calm")
 
 
-func _add(who: String, title: String, text: String) -> void:
+func _add(who: String, title: String, text: String, mood: String = "calm") -> void:
 	if _queue.size() < 3:
-		_queue.append([who, title, text])
+		_queue.append([who, title, text, mood])
 
 
 func _on_happened(kind: String, data: Dictionary) -> void:
 	match kind:
+		"courier": _add("Hiyori", Lang.t("Courier"), data.line, "happy")
 		"unlocked":
 			_crew(data.role, "unlocked")
 			garage.hint("crew:" + data.role, POINT)

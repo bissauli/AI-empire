@@ -1,13 +1,13 @@
 class_name Board
 extends Control
-## The workbench: blocks the player drags around and joins with cables, with the data running along them.
+## The cork board: cards the player drags around and joins with string, with the data running along them.
 
 signal plugged(link: String)
 signal unplugged(link: String)
 
 const PORT := 20.0
-const CABLE := Color("7fd36b")
-const CABLE_OFF := Color("59615a")
+const CABLE := Color("d0423a")
+const CABLE_OFF := Color("8a7a66")
 
 var blocks := {} ## id -> BoardBlock
 var links: Array[Dictionary] = [] ## {id, from, to, on, flow}
@@ -79,19 +79,21 @@ func _draw() -> void:
 			var path := _path(link, _in_port(link) if link.on else _mouse)
 			# Shadow on the wood, black sleeve, and a shine along the top.
 			var shadow := Transform2D(0.0, Vector2(6, 8)) * path
-			draw_polyline(shadow, Color(0, 0, 0, 0.35), 12.0)
-			draw_polyline(path, Color("151815"), 14.0)
-			draw_polyline(path, color, 8.0)
-			draw_polyline(Transform2D(0.0, Vector2(-1, -2)) * path, color.lightened(0.5), 2.0)
+			draw_polyline(shadow, Color(0, 0, 0, 0.3), 8.0)
+			draw_polyline(path, color.darkened(0.45), 9.0, true)
+			draw_polyline(path, color, 6.0, true)
+			draw_polyline(Transform2D(0.0, Vector2(-1, -1.5)) * path, color.lightened(0.4), 1.5, true)
 			if link.flow:
 				_draw_data(path)
 		for port: Vector2 in [_out_port(link), _in_port(link)]:
-			draw_rect(Rect2(port - Vector2(PORT, PORT) * 0.5, Vector2(PORT, PORT)), Color("151815"))
-			draw_rect(Rect2(port - Vector2(6, 6), Vector2(12, 12)), color)
+			draw_circle(port + Vector2(3, 5), 10.0, Color(0, 0, 0, 0.28))
+			draw_circle(port, 10.0, color.darkened(0.3))
+			draw_circle(port - Vector2(1, 1.5), 8.0, color)
+			draw_circle(port - Vector2(3, 4), 2.4, Color(1, 1, 1, 0.7))
 		if not link.on and _dragging != link.id:
-			# A blinking frame says: grab here.
+			# A blinking ring says: grab here.
 			if fmod(_time, 1.0) < 0.6:
-				draw_rect(Rect2(_out_port(link) - Vector2(16, 16), Vector2(32, 32)), Color("f2d65c"), false, 3.0)
+				draw_arc(_out_port(link), 17.0, 0.0, TAU, 28, Paper.YELLOW, 3.5, true)
 
 
 ## Squares, circles and triangles travelling down the cable.

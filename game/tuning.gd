@@ -4,10 +4,10 @@ extends VBoxContainer
 
 signal chosen(reason: String)
 
-const CHALK := Color("e6e2d3")
-const FADED := Color("9aa394")
-const INK := Color("151815")
-const ON := Color("f2d65c")
+const CHALK := Paper.PEN
+const FADED := Paper.FADED
+const INK := Paper.INK
+const ON := Paper.YELLOW
 const MODES := {"eco": "ECO", "normal": "NORMAL", "turbo": "TURBO"}
 const STYLES := {"careful": "CAREFUL", "normal": "NORMAL", "bold": "BOLD"}
 
@@ -21,7 +21,7 @@ var _money: Label
 
 func setup(p_sim: GameSim) -> void:
 	sim = p_sim
-	add_theme_constant_override("separation", 7)
+	add_theme_constant_override("separation", 3)
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_line("How hard the PC works", 22, CHALK)
 	_choices("mode", MODES, sim.set_mode)
@@ -37,7 +37,7 @@ func setup(p_sim: GameSim) -> void:
 	buttons["rent"] = rent
 	_rent_note = _line("Others pay for your PC, but it cannot train meanwhile.", 19, FADED)
 	_line("Money per minute", 22, CHALK)
-	_money = _line("", 20, CHALK)
+	_money = _line("", 19, CHALK)
 
 
 func refresh() -> void:
@@ -47,7 +47,7 @@ func refresh() -> void:
 			on = key == "mode:" + sim.mode
 		elif key.begins_with("style:"):
 			on = sim.model() != null and key == "style:" + sim.model().style
-		Terminal._paint(buttons[key], ON if on else CHALK, INK)
+		Terminal._paint(buttons[key], ON if on else Paper.CREAM, INK)
 	var watts := int(sim.rig_watts())
 	_mode_note.text = {
 		"eco": Lang.t("60%% speed for half the power: %d W. Cool and cheap.", [watts]),

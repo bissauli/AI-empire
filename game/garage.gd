@@ -22,7 +22,7 @@ const DISPLAY := {
 }
 const OUTLET := Vector3(-0.6, 1.05, -3.0)
 const TOOLS_AT := Vector3(0.66, BENCH_TOP, -2.08) ## Duster and thermal paste, to the right of the PC.
-const ROUTER_AT := Vector3(2.90, BENCH_TOP, 0.08)
+const ROUTER_AT := Vector3(2.86, BENCH_TOP, 0.13)
 const LEVER_AT := Vector3(1.90, 1.32, -2.80) ## The grip of the main switch.
 const BLUBI_BED := Vector3(2.81, BENCH_TOP, -1.38) ## At the end of the desk.
 const MESS_AT: Array[Vector3] = [Vector3(-1.5, 0, 0.3), Vector3(-0.6, 0, 1.1), Vector3(0.9, 0, 0.7), Vector3(1.4, 0, 1.6), Vector3(-0.7, 0, 2.3), Vector3(0.6, 0, -0.7)]
@@ -33,11 +33,15 @@ const SURFACES := {
 	"concrete": ["concrete", 0.72, 0.0, 0.6], "plaster": ["plaster", 0.9, 0.0, 0.5], "wood": ["wood", 0.62, 0.0, 0.6], "metal": ["metal", 0.45, 0.15, 0.3],
 	"fabric": ["fabric", 0.95, 0.0, 0.8], "pegs": ["pegs", 0.8, 0.0, 0.7], "plain": ["", 0.6, 0.0, 0.0], "art": ["art", 0.75, 0.0, 0.0], "rug": ["art", 0.98, 0.0, 0.0],
 	"town": ["", 1.0, 0.0, 0.0], "sky": ["", 1.0, 0.0, 0.0], "glow": ["", 1.0, 0.0, 0.0],
+	"gloss": ["", 0.22, 0.05, 0.0], "glass": ["", 0.08, 0.0, 0.0], "screen": ["", 1.0, 0.0, 0.0],
 }
 const DOOR_PARTS := 5
 const DOOR_PART := 0.48 ## Height of each section of the door.
 const DOOR_BEND := 0.30
 const FAN_AT := [[Vector3(1.45, 0.0, -1.75), 145.0], [Vector3(-1.38, 0.0, -2.70), 100.0]]
+const TOWER_AT := Vector3(0.520, 0.0, -0.165) ## The computer's case on the desk, as build_station.py puts it.
+const TOWER_TURN := 28.0
+const TOWER_FANS := [[Vector3(-0.004, 0.185, 0.168), 0.0], [Vector3(-0.004, 0.310, 0.168), 0.0], [Vector3(-0.012, 0.345, -0.178), 180.0]]
 const FLUFF := 260 ## Specks of dust when everything is covered.
 
 static var _surfaces := {} ## name -> StandardMaterial3D
@@ -61,6 +65,8 @@ var _hint := ""
 var _hint_left := 0.0
 var _fluff: MultiMeshInstance3D
 var _router_light: MeshInstance3D
+var _screen: StationScreen
+var _tower_rotors: Array[Node3D] = []
 var _shelf := Node3D.new()
 var _shelf_key := ""
 var _outlet: Node3D
@@ -100,6 +106,7 @@ func setup(p_sim: GameSim) -> void:
 func _process(delta: float) -> void:
 	if not sim.tripped:
 		Build3D.spin(_fan_rotors, delta)
+		Build3D.spin(_tower_rotors, delta * 0.7)
 	if _hint_left > 0.0:
 		_hint_left -= delta
 		if _hint_left <= 0.0:
@@ -206,7 +213,11 @@ func guide_spot(target: String) -> Hotspot:
 
 ## One of the garage's own models, dressed with its painted surfaces.
 func _garage_model(name: String, at: Vector3 = Vector3.ZERO) -> Node3D:
-	var node := Build3D.model(self, MODELS + name + ".glb", at)
+	return dressed(self, name, at)
+
+
+static func dressed(parent: Node, name: String, at: Vector3 = Vector3.ZERO, yaw_deg: float = 0.0) -> Node3D:
+	var node := Build3D.model(parent, MODELS + name + ".glb", at, yaw_deg)
 	for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
 		for i in mesh.mesh.get_surface_count():
 			mesh.set_surface_override_material(i, _surface(mesh.mesh.surface_get_material(i).resource_name))
@@ -227,7 +238,10 @@ static func _surface(name: String) -> StandardMaterial3D:
 		mat.normal_enabled = true
 		mat.normal_scale = spec[3]
 		mat.normal_texture = load(MODELS + spec[0] + "_n.webp")
-	if name in ["town", "sky", "glow"]:
+	if name == "glass":
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(1, 1, 1, 0.13)
+	if name in ["town", "sky", "glow", "screen"]:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	if name in ["town", "sky"]:
 		mat.albedo_color = Color(1.3, 1.3, 1.3) # Brighter than the room, as a day is.
@@ -353,12 +367,12 @@ func _build_extras() -> void:
 
 ## What keeps the PC healthy: the duster, the paste, the router and whatever ends up on the floor.
 func _build_upkeep() -> void:
-	var duster := Build3D.model(self, "res://assets/models/tool_air_duster.glb", TOOLS_AT, 20.0)
+	var duster := _garage_model("air_duster", TOOLS_AT)
+	duster.rotation_degrees.y = 20.0
 	dust_spot = _tool_spot(duster, Vector3(0.09, 0.24, 0.09),
 		func() -> String: return Lang.t("Clean the dust (%d%%)", [ceili(sim.upkeep.dust * 100.0)]) if sim.upkeep.dust >= 0.03 else "!" + Lang.t("No dust to clean."),
 		func() -> String: return sim.wipe())
-	var paste := Build3D.part(self, "tool_thermal_paste")
-	paste.position = TOOLS_AT + Vector3(0.15, 0.0, 0.02)
+	var paste := _garage_model("thermal_paste", TOOLS_AT + Vector3(0.15, 0.0, 0.02))
 	paste.rotation_degrees.y = 35.0
 	service_spot = _tool_spot(paste, Vector3(0.14, 0.05, 0.14),
 		func() -> String:
@@ -368,16 +382,16 @@ func _build_upkeep() -> void:
 		func() -> String: return sim.service())
 	Build3D.label(self, "CARE", TOOLS_AT + Vector3(0.08, 0.002, 0.1), 0.028).rotation_degrees.x = -90.0
 
-	var router := Build3D.part(self, "prop_garage_router")
-	router.position = ROUTER_AT
+	var router := _garage_model("router", ROUTER_AT)
 	router.rotation_degrees.y = -90.0
-	_router_light = Build3D.box(self, Vector3(0.012, 0.012, 0.012), ROUTER_AT + Vector3(-0.09, 0.05, 0), Color("2ecc71"))
+	_router_light = Build3D.box(self, Vector3(0.002, 0.005, 0.009), ROUTER_AT + Vector3(-0.0692, 0.0235, 0), Color("2ecc71"))
 	Build3D.label(self, "INTERNET", ROUTER_AT + Vector3(-0.12, 0.002, 0), 0.028).basis = Basis(Vector3.UP, -PI * 0.5) * Basis(Vector3.RIGHT, -PI * 0.5)
 	router_spot = _tool_spot(router, Vector3(0.24, 0.2, 0.2),
 		func() -> String: return "!" + Lang.t("The internet works.") if sim.upkeep.online else Lang.t("Restart the router"),
 		func() -> String: return sim.restart_router())
 	for i in MESS_AT.size():
-		var item := Build3D.model(self, "res://assets/models/mess_%s.glb" % MESS[i], MESS_AT[i], i * 77.0)
+		var item := _garage_model("mess_" + MESS[i], MESS_AT[i])
+		item.rotation_degrees.y = i * 77.0
 		mess_spots.append(_tool_spot(item, Vector3(0.24, 0.16, 0.24),
 			func() -> String: return Lang.t("Pick it up") if i in sim.upkeep.mess else "",
 			func() -> String: return sim.pick_up(i)))
@@ -432,18 +446,35 @@ func _build_return_spot() -> void:
 
 func _build_desk() -> void:
 	_solid(Vector3(0.9, BENCH_TOP, 2.0), Vector3(3.0, BENCH_TOP * 0.5, -0.6))
-	var station := Build3D.model(self, "res://assets/props/lab/prop_lab_monitor_station.glb", Vector3(3.05, BENCH_TOP, -0.6), -90.0)
-	# Lit screens, so the computer is the obvious thing to use across the room.
-	for side: float in [-1.0, 1.0]:
-		var screen := Node3D.new()
-		screen.position = Vector3(0.214 * side, 0.3205, -0.022)
-		screen.rotation_degrees.y = -15.0 * side
-		station.add_child(screen)
-		Build3D.box(screen, Vector3(0.45, 0.2, 0.002), Vector3.ZERO, Color.BLACK).material_override = Build3D.material(Color("12527a") if side < 0.0 else Color("0f3d5c"), true)
-		Build3D.label(screen, "AI LAB" if side < 0.0 else "Click to train", Vector3(0, 0, 0.003), 0.055 if side < 0.0 else 0.042).modulate = Color("eaf7ff")
+	var station := _garage_model("workstation", Vector3(3.05, BENCH_TOP, -0.6))
+	station.rotation_degrees.y = -90.0
+	_screen = StationScreen.new()
+	add_child(_screen)
+	_screen.setup(sim)
+	var picture := StandardMaterial3D.new()
+	picture.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	picture.albedo_color = Color(1.35, 1.35, 1.35) # The tone mapping darkens it.
+	picture.albedo_texture = _screen.get_texture()
+	for mesh: MeshInstance3D in station.find_children("*", "MeshInstance3D", true, false):
+		for i in mesh.mesh.get_surface_count():
+			if mesh.mesh.surface_get_material(i).resource_name == "screen":
+				mesh.set_surface_override_material(i, picture)
+	# The fans behind the glass are the same ones the shop sells.
+	var tower := Node3D.new()
+	tower.position = TOWER_AT
+	tower.rotation_degrees.y = TOWER_TURN
+	station.add_child(tower)
+	for place: Array in TOWER_FANS:
+		var fan := Node3D.new()
+		tower.add_child(fan)
+		var model := Build3D.part(fan, "fan_halo_120")
+		model.position = -Build3D.bounds(fan).get_center()
+		fan.position = place[0]
+		fan.rotation_degrees.y = place[1]
+	_tower_rotors = Build3D.rotors(tower)
 	Build3D.model(self, "res://assets/models/blubi_bed.glb", BLUBI_BED, 90.0)
 	Build3D.label(self, "COMPUTER", Vector3(3.47, 1.42, -0.6), 0.08).rotation_degrees.y = -90.0
-	terminal_spot = Hotspot.make(Vector3(0.6, 0.5, 1.0),
+	terminal_spot = Hotspot.make(Vector3(0.6, 0.5, 1.12),
 		func() -> String: return "" if sim.held != "" else Lang.t("Use the computer"),
 		func() -> String:
 			terminal_requested.emit()

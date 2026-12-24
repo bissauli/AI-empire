@@ -13,10 +13,10 @@ const STATS := [ ## [key, label]
 	["tf", "speed TF"], ["ram", "memory GB"], ["cooling", "cooling"], ["capacity", "supplies W"],
 	["gpu_slots", "GPU slots"], ["bays", "card slots"], ["ai_slots", "AIs held"], ["rent", "earns $/min"],
 ]
-const INK := Color("151815")
-const CHALK := Color("e6e2d3")
-const FADED := Color("9aa394")
-const RED := Color("f08a7a")
+const INK := Paper.INK
+const CHALK := Paper.INK
+const FADED := Paper.FADED
+const RED := Paper.RED
 
 var sim: GameSim
 var _tab := 0
@@ -29,13 +29,8 @@ var _photos := {} ## model id -> Texture2D
 
 func setup(p_sim: GameSim) -> void:
 	sim = p_sim
-	# The terminal font keeps every digit readable, which the pixel one does not.
-	var look := Theme.new()
-	look.default_font = Terminal.SCREEN
-	look.default_font_size = 22
-	theme = look
-	var casing := Terminal._casing(Color("f2d65c"))
-	casing.set_content_margin_all(14)
+	var casing := Paper.folder(Paper.FOLDER, 0.0)
+	casing.pad(16)
 	add_theme_stylebox_override("panel", casing)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -87,7 +82,7 @@ func _open(tab: int) -> void:
 	_tab = tab
 	_scroll.scroll_vertical = 0
 	for i in _tabs.size():
-		Terminal._paint(_tabs[i], Color("f2d65c") if i == tab else Color("2b312f"), INK if i == tab else CHALK)
+		Terminal._paint(_tabs[i], Paper.ORANGE if i == tab else Paper.CREAM, Paper.WHITE if i == tab else INK)
 	for child in _grid.get_children():
 		_grid.remove_child(child)
 		child.queue_free()
@@ -149,21 +144,21 @@ func _room() -> Array[Dictionary]:
 
 func _add_card(spec: Dictionary) -> void:
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", Terminal._box_style(Color("262c2a"), Color("4a5450"), 6))
+	card.add_theme_stylebox_override("panel", _card_style(false))
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_grid.add_child(card)
 	# The card under the mouse lights up.
 	card.mouse_entered.connect(func() -> void:
-		card.add_theme_stylebox_override("panel", Terminal._box_style(Color("303835"), Color("f2d65c"), 6)))
+		card.add_theme_stylebox_override("panel", _card_style(true)))
 	card.mouse_exited.connect(func() -> void:
 		if not card.get_global_rect().has_point(card.get_global_mouse_position()):
-			card.add_theme_stylebox_override("panel", Terminal._box_style(Color("262c2a"), Color("4a5450"), 6)))
+			card.add_theme_stylebox_override("panel", _card_style(false)))
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 4)
 	card.add_child(column)
 
 	var window := PanelContainer.new()
-	window.add_theme_stylebox_override("panel", Terminal._box_style(Color("66706b")))
+	window.add_theme_stylebox_override("panel", Paper.bar(Color("cfd9d2"), 6.0))
 	window.custom_minimum_size.y = 176
 	column.add_child(window)
 	var path := "res://assets/models/%s.glb" % spec.photo
@@ -174,13 +169,14 @@ func _add_card(spec: Dictionary) -> void:
 		photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		window.add_child(photo)
 	else:
-		var none := _line("[ no photo ]", 16, Color("20231f"), window)
+		var none := _line("[ no photo ]", 18, FADED, window)
 		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		none.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var owned := _line("", 15, Color.WHITE, window)
+	var owned := _line("", 20, Paper.MAROON, window)
 	owned.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 
-	var title := _line(spec.title, 26, CHALK, column)
+	var title := _line(spec.title, 28, CHALK, column)
+	Paper.write(title, Paper.title(), 28, CHALK)
 	title.clip_text = true
 	for stat: Array in spec.stats:
 		var row := HBoxContainer.new()
@@ -204,16 +200,15 @@ func _add_card(spec: Dictionary) -> void:
 	column.add_child(bottom)
 	var tag := Label.new()
 	tag.text = " $%d " % int(spec.price)
-	tag.add_theme_font_size_override("font_size", 32)
-	tag.add_theme_color_override("font_color", INK)
-	tag.add_theme_stylebox_override("normal", Terminal._box_style(Color("f2d65c"), INK))
+	Paper.write(tag, Paper.title(), 34, Paper.MAROON)
+	var price := Paper.strip(Paper.YELLOW, int(spec.price))
+	price.pad(6, 6, 4)
+	tag.add_theme_stylebox_override("normal", price)
 	bottom.add_child(tag)
 	var buy := Button.new()
 	Terminal.juice(buy)
 	buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	Terminal._paint(buy, Color("7fd36b"), INK)
-	buy.add_theme_stylebox_override("disabled", Terminal._box_style(Color("1c201f"), Color("4a5450")))
-	buy.add_theme_color_override("font_disabled_color", FADED)
+	Terminal._paint(buy, Paper.GREEN, Paper.CREAM)
 	buy.pressed.connect(func() -> void:
 		var reason: String = (spec.buy as Callable).call()
 		if reason == "":
@@ -221,6 +216,15 @@ func _add_card(spec: Dictionary) -> void:
 		chosen.emit(reason))
 	bottom.add_child(buy)
 	_cards.append({"spec": spec, "buy": buy, "owned": owned, "warning": warning})
+
+
+## A clipping; the one under the mouse lifts.
+static func _card_style(lifted: bool) -> Paper:
+	var style := Paper.strip(Paper.WHITE if lifted else Paper.CREAM, 5)
+	style.rim = 0.0
+	style.torn = 1.6
+	style.lift = Vector2(5, 8) if lifted else Vector2(3, 4)
+	return style.pad(10)
 
 
 func _line(text: String, size_px: int, color: Color, parent: Node) -> Label:

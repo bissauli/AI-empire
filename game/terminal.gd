@@ -4,27 +4,26 @@ extends CanvasLayer
 
 const PIXEL := preload("res://assets/fonts/PixelifySans.ttf")
 const SCREEN := preload("res://assets/fonts/VT323-Regular.ttf")
-const TYPED := preload("res://assets/fonts/SpecialElite-Regular.ttf")
+const TYPED := Paper.TYPED
 
 signal closed
 signal failed(reason: String)
 
 const WINDOWS := { ## page -> [title, the colour of the block it belongs to]
-	"teach": ["MEMORY  >  what it reads", "d8dcae"],
-	"train": ["TRAINING RIG  >  watch it learn", "e0a458"],
-	"tune": ["TRAINING RIG  >  power and money", "e0a458"],
-	"talk": ["YOUR AI  >  talk to it", "7fd36b"],
-	"publish": ["THE INTERNET  >  release it", "d99aa8"],
+	"teach": ["MEMORY  >  what it reads", "f0c651"],
+	"train": ["TRAINING RIG  >  watch it learn", "df7638"],
+	"tune": ["TRAINING RIG  >  power and money", "df7638"],
+	"talk": ["YOUR AI  >  talk to it", "5a9a68"],
+	"publish": ["THE INTERNET  >  release it", "c25470"],
 }
-const INK := Color("151815")
-const CASE := Color("1c201f")
-const WELL := Color("0f1211")
-const FADED := Color("9aa394")
-const RED := Color("f08a7a")
-const CHALK := Color("e6e2d3")
-const DIM := Color("9aa394")
-const GREEN := Color("7fd36b")
-const YELLOW := Color("f2d65c")
+const INK := Paper.INK
+const FADED := Paper.FADED
+const RED := Paper.RED
+const CHALK := Paper.PEN ## What is written on the paper.
+const PAPER := Paper.CREAM ## What the buttons are cut from.
+const DIM := Paper.FADED
+const GREEN := Paper.GREEN
+const YELLOW := Paper.MAROON
 
 var sim: GameSim
 var station := "" ## The sheet on the desk: "teach", "talk", "publish", "shop" or none.
@@ -127,8 +126,7 @@ func setup(p_sim: GameSim) -> void:
 	_team.chosen.connect(_report)
 	_build_welcome(root)
 	var foot := _strip(root, Control.PRESET_BOTTOM_WIDE, -40, 0)
-	_label(_next, 22, YELLOW, foot)
-	_party.font = PIXEL
+	_label(_next, 24, PAPER, foot)
 	root.add_child(_party)
 	_party.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_boot.font = SCREEN
@@ -145,6 +143,8 @@ func open() -> void:
 		station = "teach"
 	refresh()
 	_arrange(false)
+	# The labels only know how tall they are once they have been laid out.
+	get_tree().process_frame.connect(func() -> void: _arrange(false), CONNECT_ONE_SHOT)
 	var who := sim.model().title if sim.model() != null else Lang.t("nobody")
 	_boot.start(["AI EMPIRE BIOS v0.1", Lang.t("memory .............. ok"), Lang.t("cables .............. ok"), Lang.t("waking %s...", [who])] as Array[String])
 	Sfx.play("power_on")
@@ -306,78 +306,50 @@ func _process(delta: float) -> void:
 
 # --- Building ---
 
-static func _box_style(color: Color, border: Color = Color.TRANSPARENT, shadow: int = 0) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.set_content_margin_all(8)
-	if border.a > 0.0:
-		style.border_color = border
-		style.set_border_width_all(2)
-	if shadow > 0:
-		style.shadow_color = Color(0, 0, 0, 0.45)
-		style.shadow_size = 1
-		style.shadow_offset = Vector2(shadow, shadow)
-	return style
+static func _box_style(color: Color, _border: Color = Color.TRANSPARENT, shadow: int = 0) -> Paper:
+	var style := Paper.cut(color)
+	style.shade = 0.3 if shadow > 0 else 0.0
+	return style.pad(8)
 
 
-## Flat square keys that sink when pressed.
 static func _paint(button: Button, color: Color, ink: Color) -> void:
-	button.add_theme_stylebox_override("normal", _box_style(color, INK, 4))
-	button.add_theme_stylebox_override("hover", _box_style(color.lightened(0.15), INK, 4))
-	button.add_theme_stylebox_override("pressed", _box_style(color.darkened(0.2), INK, 1))
-	button.add_theme_stylebox_override("hover_pressed", _box_style(color.darkened(0.2), INK, 1))
-	button.add_theme_stylebox_override("disabled", _box_style(Color(color, 0.25), Color(INK, 0.4)))
-	for key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
-		button.add_theme_color_override(key, ink)
-	button.add_theme_color_override("font_disabled_color", Color(ink, 0.55))
+	Paper.dress(button, color, ink)
 
 
 func _make_theme() -> Theme:
-	var theme := Theme.new()
-	theme.default_font = SCREEN
-	theme.default_font_size = 22
-	var sample := Button.new()
-	_paint(sample, CHALK, INK)
-	for type: String in ["Button", "OptionButton"]:
-		for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
-			theme.set_stylebox(state, type, sample.get_theme_stylebox(state))
-		theme.set_stylebox("focus", type, StyleBoxEmpty.new())
-		for key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			theme.set_color(key, type, INK)
-		theme.set_color("font_disabled_color", type, Color(INK, 0.5))
-	sample.free()
-	for type: String in ["LineEdit", "TextEdit"]:
-		theme.set_stylebox("normal", type, _box_style(WELL, Color("3a423b")))
-		theme.set_stylebox("read_only", type, _box_style(WELL, Color("3a423b")))
-		theme.set_stylebox("focus", type, _box_style(Color.TRANSPARENT, GREEN))
-		theme.set_color("font_color", type, CHALK)
-		theme.set_color("font_placeholder_color", type, Color(FADED, 0.65))
-		theme.set_color("caret_color", type, GREEN)
-	theme.set_stylebox("background", "ProgressBar", _box_style(Color("101312")))
-	theme.set_stylebox("fill", "ProgressBar", _box_style(GREEN))
-	theme.set_color("font_color", "ProgressBar", CHALK)
-	return theme
+	return Paper.make_theme()
 
 
 func _font(node: Control, font: Font) -> void:
 	node.add_theme_font_override("font", font)
 
 
-## The casing every window shares, edged in its station's colour.
-static func _casing(color: Color) -> StyleBoxFlat:
-	var style := _box_style(CASE, color, 8)
-	style.set_border_width_all(3)
-	style.set_content_margin_all(3)
-	return style
+## The school sheet every window is written on, with a heading of its station's colour.
+static func _casing(color: Color) -> Paper:
+	var style := Paper.sheet(30.0, 88.0, 3)
+	style.band = 50.0
+	style.band_color = color
+	style.tape = 1
+	return style.pad(4)
+
+
+## Room for the title over the heading that the sheet already has.
+static func _heading() -> StyleBoxEmpty:
+	var empty := StyleBoxEmpty.new()
+	empty.content_margin_left = 16
+	empty.content_margin_right = 6
+	empty.content_margin_top = 4
+	empty.content_margin_bottom = 4
+	return empty
 
 
 ## The coloured strip with a window's name, as on the blocks.
 func _window_strip(title: Label, color: Color, parent: Node) -> void:
 	var strip := PanelContainer.new()
-	strip.add_theme_stylebox_override("panel", _box_style(color))
+	strip.add_theme_stylebox_override("panel", _heading())
 	parent.add_child(strip)
-	_label(title, 20, INK, strip)
-	_font(title, PIXEL)
+	_label(title, 27, PAPER, strip)
+	_font(title, Paper.title())
 
 
 func _padded(parent: Node) -> VBoxContainer:
@@ -412,7 +384,7 @@ func _text(text: String, size: int, color: Color, parent: Node) -> Label:
 
 func _strip(root: Control, preset: Control.LayoutPreset, top: int, bottom: int) -> HBoxContainer:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _box_style(Color("151815")))
+	panel.add_theme_stylebox_override("panel", Paper.plank())
 	root.add_child(panel)
 	panel.set_anchors_and_offsets_preset(preset)
 	panel.offset_top = top
@@ -429,7 +401,8 @@ func _build_top(root: Control) -> void:
 	_money.add_theme_font_size_override("font_size", 26)
 	_note.add_theme_constant_override("separation", 10)
 	top.add_child(_note)
-	_label(_goal, 21, YELLOW, _note)
+	_label(_goal, 24, PAPER, _note)
+	_font(_goal, Paper.title())
 	_goal.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_goal_bar.max_value = 100.0
 	_goal_bar.show_percentage = false
@@ -439,18 +412,18 @@ func _build_top(root: Control) -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size.x = 16
 	top.add_child(gap)
-	_money.add_theme_color_override("font_color", GREEN)
-	_font(_money, SCREEN)
+	_money.add_theme_color_override("font_color", Paper.YELLOW)
+	_font(_money, Paper.title())
 	_money.add_theme_font_size_override("font_size", 34)
 	top.add_child(_money)
 	var shop := _button("SHOP", func() -> void: go("" if station == "shop" else "shop"))
-	_paint(shop, Color("d9c7a3"), INK)
+	_paint(shop, Paper.YELLOW, INK)
 	top.add_child(shop)
 	var team := _button("TEAM", func() -> void: go("" if station == "team" else "team"))
-	_paint(team, Color("d99aa8"), INK)
+	_paint(team, Paper.PINK, INK)
 	top.add_child(team)
 	var leave := _button("X  ESC", close)
-	_paint(leave, Color("c2473d"), CHALK)
+	_paint(leave, Paper.RED, PAPER)
 	top.add_child(leave)
 
 
@@ -465,20 +438,21 @@ func _block(id: String, title: String, color: Color, at: Vector2) -> BoardBlock:
 
 
 func _build_blocks() -> void:
-	var memory := _block("data", "1. MEMORY", Color("d8dcae"), Vector2(40, 30))
-	_label(_memory_count, 21, DIM, memory.body)
+	var memory := _block("data", "1. MEMORY", Color("f0c651"), Vector2(40, 30))
+	_label(_memory_count, 23, DIM, memory.body)
 	_cells.custom_minimum_size.y = 68
 	memory.body.add_child(_cells)
 	_memory_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_memory_preview.clip_text = true
 	_label(_memory_preview, 19, CHALK, memory.body)
-	_font(_memory_preview, SCREEN)
+	_font(_memory_preview, TYPED)
+	_memory_preview.add_theme_font_size_override("font_size", 16)
 	_memory_preview.autowrap_mode = TextServer.AUTOWRAP_OFF
 	memory.body.add_child(_button("WRITE", func() -> void: go("teach")))
 
-	var rig := _block("rig", "2. TRAINING RIG", Color("e0a458"), Vector2(450, 30))
+	var rig := _block("rig", "2. TRAINING RIG", Color("df7638"), Vector2(450, 30))
 	_label(_status, 18, CHALK, rig.body)
-	_font(_status, SCREEN)
+	_status.add_theme_font_size_override("font_size", 21)
 	_graph.custom_minimum_size.y = 56
 	_graph.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_graph.draw.connect(_draw_graph)
@@ -499,7 +473,7 @@ func _build_blocks() -> void:
 	var ai := _block("ai", "3. YOUR AI", GREEN, Vector2(450, 340))
 	ai.in_side = SIDE_TOP
 	ai.out_side = SIDE_LEFT
-	_label(_title, 18, CHALK, ai.body).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_label(_title, 24, CHALK, ai.body).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_label(_babble, 20, GREEN, ai.body).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_babble.custom_minimum_size.y = 40
 	_babble.max_lines_visible = 2
@@ -507,7 +481,7 @@ func _build_blocks() -> void:
 	_face.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ai.body.add_child(_face)
 	_label(_score, 16, YELLOW, ai.body).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_font(_score, SCREEN)
+	_font(_score, Paper.title())
 	_score.add_theme_font_size_override("font_size", 22)
 	var actions := _box(HBoxContainer.new(), 8, ai.body)
 	var talk := _button("TALK", func() -> void: go("talk"))
@@ -516,12 +490,12 @@ func _build_blocks() -> void:
 	_delete = _button("DELETE", _ask_delete)
 	actions.add_child(_delete)
 
-	var net := _block("net", "4. THE INTERNET", Color("d99aa8"), Vector2(40, 340))
+	var net := _block("net", "4. THE INTERNET", Color("c25470"), Vector2(40, 340))
 	net.in_side = SIDE_RIGHT
 	_label(_online, 34, CHALK, net.body)
 	_label(_income, 24, GREEN, net.body)
-	_font(_online, SCREEN)
-	_font(_income, SCREEN)
+	_font(_online, Paper.title())
+	_font(_income, Paper.title())
 	_crowd.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_crowd.clip_contents = true
 	net.body.add_child(_crowd)
@@ -546,8 +520,8 @@ func _build_paper(root: Control) -> void:
 	var framed := _box(VBoxContainer.new(), 0, _paper)
 	framed.add_child(_paper_strip)
 	var head_row := _box(HBoxContainer.new(), 8, _paper_strip)
-	_label(_paper_title, 20, INK, head_row)
-	_font(_paper_title, PIXEL)
+	_label(_paper_title, 27, PAPER, head_row)
+	_font(_paper_title, Paper.title())
 	head_row.add_child(_button("X", func() -> void: go("")))
 	var column := _padded(framed)
 	_build_teach(_page("teach", column))
@@ -591,7 +565,7 @@ func _build_welcome(root: Control) -> void:
 	_name.text_submitted.connect(func(_value: String) -> void: _create())
 	page.add_child(_name)
 	var start := _button("SWITCH IT ON", _create)
-	_paint(start, GREEN, INK)
+	_paint(start, GREEN, PAPER)
 	start.add_theme_font_size_override("font_size", 22)
 	page.add_child(start)
 	_welcome_back = _button("not now", func() -> void:
@@ -609,11 +583,13 @@ func _build_teach(page: VBoxContainer) -> void:
 	_data.text_changed.connect(func() -> void:
 		_refresh_room()
 		_assess_left = 0.5)
+	_font(_data, TYPED)
+	_data.add_theme_font_size_override("font_size", 18)
 	page.add_child(_data)
 	_label(_room, 20, FADED, page)
 	_label(_worth, 20, RED, page)
 	var save := _button("SAVE", func() -> void: go(""))
-	_paint(save, Color("d8dcae"), INK)
+	_paint(save, Paper.YELLOW, INK)
 	page.add_child(save)
 	_text("Out of ideas? Buy sentences:", 20, FADED, page)
 	for id: String in DataPacks.all():
@@ -640,14 +616,17 @@ func _build_publish(page: VBoxContainer) -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	page.add_child(scroll)
-	_label(_rating, 24, CHALK, scroll)
+	_label(_rating, 17, CHALK, scroll)
+	_font(_rating, TYPED)
 	_stamp.text = "* ONLINE *"
-	_stamp.add_theme_font_size_override("font_size", 34)
+	_font(_stamp, Paper.title())
+	_stamp.add_theme_font_size_override("font_size", 38)
+	_stamp.rotation = -0.03
 	_stamp.add_theme_color_override("font_color", GREEN)
 	_stamp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	page.add_child(_stamp)
 	_publish = _button("PUBLISH", func() -> void: _do_publish())
-	_paint(_publish, Color("d99aa8"), INK)
+	_paint(_publish, Color("c25470"), PAPER)
 	_publish.add_theme_font_size_override("font_size", 22)
 	page.add_child(_publish)
 
@@ -668,7 +647,7 @@ func _refresh_models() -> void:
 				_naming = false
 				_report(sim.select_model(i)))
 		if i == sim.active_model:
-			_paint(button, GREEN, INK)
+			_paint(button, GREEN, PAPER)
 		_models.add_child(button)
 	if not sim.models.is_empty() and sim.models.size() < sim.model_slots():
 		_models.add_child(_button("+", func() -> void:
@@ -698,7 +677,8 @@ func _refresh_live() -> void:
 		var color := Color(WINDOWS[station][1])
 		_paper_title.text = Lang.t(WINDOWS[station][0])
 		_paper.add_theme_stylebox_override("panel", _casing(color))
-		_paper_strip.add_theme_stylebox_override("panel", _box_style(color))
+		_paper_strip.add_theme_stylebox_override("panel", _heading())
+		_paper_title.add_theme_color_override("font_color", Paper.ink_on(color))
 
 	var learned := 0.0
 	if model != null:
@@ -718,7 +698,7 @@ func _refresh_live() -> void:
 	_delete.visible = model != null
 	_data.editable = model != null
 	_train.text = Lang.t("STOP") if sim.training else Lang.t("START")
-	_paint(_train, YELLOW if sim.training else CHALK, INK)
+	_paint(_train, Paper.YELLOW if sim.training else PAPER, INK)
 	_publish.disabled = model == null
 	_cheap.text = Lang.t("used, with junk $%d", [int(DataPacks.price(false))])
 	_premium.text = Lang.t("clean $%d", [int(DataPacks.price(true))])
@@ -883,6 +863,7 @@ func _create() -> void:
 
 func _ask_delete() -> void:
 	var dialog := ConfirmationDialog.new()
+	dialog.theme = Paper.make_theme()
 	dialog.dialog_text = Lang.t("Delete %s? What it learned is lost.", [sim.model().title])
 	dialog.confirmed.connect(func() -> void: _report(sim.delete_model()))
 	dialog.visibility_changed.connect(func() -> void:
@@ -931,7 +912,12 @@ func _do_publish() -> void:
 
 func _draw_graph() -> void:
 	var area := _graph.size
-	_graph.draw_rect(Rect2(Vector2.ZERO, area), Color("101312"))
+	_graph.draw_rect(Rect2(Vector2.ZERO, area), Paper.WHITE)
+	for x in range(0, int(area.x), 16):
+		_graph.draw_line(Vector2(x, 0), Vector2(x, area.y), Color(Paper.RULE, 0.45), 1.0)
+	for y in range(0, int(area.y), 16):
+		_graph.draw_line(Vector2(0, y), Vector2(area.x, y), Color(Paper.RULE, 0.45), 1.0)
+	_graph.draw_rect(Rect2(Vector2.ZERO, area), Color(Paper.INK, 0.5), false, 1.5)
 	if sim.model() == null or sim.model().history.size() < 2:
 		return
 	var history := sim.model().history
@@ -947,7 +933,7 @@ func _draw_graph() -> void:
 	var points := PackedVector2Array()
 	for i in smooth.size():
 		points.append(Vector2(10.0 + (area.x - 20.0) * i / float(smooth.size() - 1), area.y - 8.0 - (area.y - 16.0) * smooth[i] / top))
-	_graph.draw_polyline(points, GREEN, 3.0, true)
+	_graph.draw_polyline(points, Paper.RED, 3.0, true)
 
 
 func _report(reason: String) -> void:

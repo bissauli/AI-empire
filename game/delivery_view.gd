@@ -10,7 +10,6 @@ const OFF := 12.0 ## Metres along the road where the truck is out of sight.
 const PATH: Array[Vector3] = [Vector3(-0.35, 0, 4.35), Vector3(0.0, 0, 3.2), Vector3(0.35, 0, 2.15)]
 const SPEED := 1.2
 const THANKS := 2.6
-const CARD := Color("b98d57")
 
 var state := AWAY
 var spot: Hotspot ## The signature; off unless she is waiting.
@@ -20,7 +19,7 @@ var _wheels: Array[Node3D] = []
 var _courier: Node3D ## Holds the figure; loaded on the first delivery.
 var _figure: Figure
 var _box := Node3D.new()
-var _ink: MeshInstance3D
+var _ink: Node3D
 var _leg := 0
 var _time := 0.0
 
@@ -85,12 +84,12 @@ func _process(delta: float) -> void:
 		WAITING:
 			_figure.talking = _time < 1.6
 			_figure.mood = "smile"
-			_face_player(delta)
+			_watch_player(delta)
 		THANKING:
 			_figure.talking = _time < 1.4
 			_figure.wave = 1.0 if _time > 0.3 else 0.0
-			_figure.mood = "smile"
-			_face_player(delta)
+			_figure.mood = "happy"
+			_watch_player(delta)
 			if _time > THANKS:
 				_figure.wave = 0.0
 				_figure.talking = false
@@ -145,16 +144,22 @@ func _walk(delta: float, by: int) -> bool:
 			return true
 		return false
 	_figure.pace = SPEED
+	_figure.look = Vector2.ZERO
 	_courier.position += way.normalized() * minf(SPEED * delta, way.length())
 	_turn(way, delta)
 	return false
 
 
-func _face_player(delta: float) -> void:
+## She stands facing the garage; her head and eyes follow the player.
+func _watch_player(delta: float) -> void:
 	_figure.pace = 0.0
+	_turn(Vector3.FORWARD, delta)
 	var camera := get_viewport().get_camera_3d()
-	if camera != null:
-		_turn(camera.global_position - _courier.global_position, delta)
+	if camera == null:
+		return
+	var way := _courier.to_local(camera.global_position) - Vector3(0, 1.47, 0)
+	var aside := atan2(-way.x, -way.z)
+	_figure.look = Vector2(aside, atan2(way.y, Vector2(way.x, way.z).length())) if absf(aside) < Worker.SEES else Vector2.ZERO
 
 
 func _turn(way: Vector3, delta: float) -> void:
@@ -163,7 +168,7 @@ func _turn(way: Vector3, delta: float) -> void:
 
 
 func _say(line: String) -> void:
-	_garage.sim.happened.emit("courier", {"line": "%s: %s" % [Delivery.COURIER, line]})
+	_garage.sim.happened.emit("courier", {"line": line})
 	Sfx.voice(1.15)
 
 
@@ -172,43 +177,17 @@ func _make_box() -> void:
 	_box = Node3D.new()
 	_courier.add_child(_box)
 	_box.position = Vector3(0, 1.04, -0.34)
-	Build3D.box(_box, Vector3(0.42, 0.26, 0.28), Vector3.ZERO, CARD)
-	Build3D.box(_box, Vector3(0.08, 0.262, 0.282), Vector3.ZERO, Color("d9c49a"))
-	Build3D.box(_box, Vector3(0.17, 0.006, 0.22), Vector3(0.08, 0.134, 0), Color("f7f5ec"))
-	for i in 4:
-		Build3D.box(_box, Vector3(0.12, 0.002, 0.008), Vector3(0.08, 0.138, -0.075 + i * 0.03), Color("7a7f87"))
-	_ink = Build3D.box(_box, Vector3(0.1, 0.002, 0.018), Vector3(0.08, 0.139, 0.07), Color("1f3f9e"))
+	Garage.dressed(_box, "parcel")
+	_ink = Garage.dressed(_box, "parcel_ink")
 	_ink.visible = false
 
 
+## The cab leads towards -X.
 func _build_truck() -> void:
-	var paint := Color("e8792b")
-	var dark := Color("22252a")
-	# The cab leads towards -X.
-	Build3D.box(_truck, Vector3(2.1, 1.45, 1.35), Vector3(0.55, 1.22, 0), Color("ece8df"))
-	Build3D.box(_truck, Vector3(2.12, 0.22, 1.37), Vector3(0.55, 1.0, 0), paint)
-	Build3D.box(_truck, Vector3(0.95, 1.05, 1.3), Vector3(-1.05, 1.02, 0), paint)
-	Build3D.box(_truck, Vector3(0.62, 0.42, 1.32), Vector3(-1.17, 1.27, 0), Color("8fc3d8"))
-	Build3D.box(_truck, Vector3(3.2, 0.14, 1.2), Vector3(0.05, 0.45, 0), dark)
-	Build3D.box(_truck, Vector3(0.06, 0.12, 0.2), Vector3(-1.54, 0.72, -0.45), Color("fff3c4"))
-	var name := Build3D.label(_truck, "HIYORI EXPRESS", Vector3(0.55, 1.45, -0.69), 0.17)
-	name.rotation_degrees.y = 180.0
+	Garage.dressed(_truck, "van")
+	var name := Build3D.label(_truck, "HIYORI EXPRESS", Vector3(0.66, 1.44, -0.674), 0.135)
+	name.rotation_degrees = Vector3(-4.0, 180.0, 0.0)
 	name.modulate = Color("8a3b0c")
-	name.outline_size = 0
-	for x: float in [-1.05, 0.95]:
-		for z: float in [-0.66, 0.66]:
-			var wheel := Node3D.new()
-			wheel.position = Vector3(x, 0.32, z)
-			_truck.add_child(wheel)
-			_wheels.append(wheel)
-			for part: Array in [[0.32, 0.22, dark], [0.14, 0.24, Color("c8ccd2")]]:
-				var tyre := MeshInstance3D.new()
-				var shape := CylinderMesh.new()
-				shape.top_radius = part[0]
-				shape.bottom_radius = part[0]
-				shape.height = part[1]
-				shape.radial_segments = 20
-				tyre.mesh = shape
-				tyre.material_override = Build3D.material(part[2])
-				tyre.rotation.x = PI * 0.5
-				wheel.add_child(tyre)
+	for x: float in [-1.05, 0.98]:
+		for z: float in [-0.60, 0.60]:
+			_wheels.append(Garage.dressed(_truck, "van_wheel", Vector3(x, 0.32, z)))

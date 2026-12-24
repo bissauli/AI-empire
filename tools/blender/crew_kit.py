@@ -420,16 +420,31 @@ class Maker:
         self.o = bpy.data.objects.new(name, self.mesh)
         bpy.context.collection.objects.link(self.o)
         self.rig, self.hair = rig, hair
+        self.fades = False  # Whether her hair changes colour from the root to the tip, so that the tail does too.
         self.bm = bmesh.new()
         self.layer = self.bm.verts.layers.deform.verify()
         self.uv = self.bm.loops.layers.uv.new("UVMap")
         self.colors = {}
 
-    def finish(self, verts, code, bone, soft=True):
+    def slot(self, code):
         if code not in self.colors:
             self.colors[code] = len(self.mesh.materials)
             named = code in ("hair", "cloth", "gear", "skin")
             self.mesh.materials.append(plain(code if named else "gear_" + code, None if named else code))
+        return self.colors[code]
+
+    def surface(self, on=()):
+        """What is made so far and the objects in `on`, for rays."""
+        self.bm.verts.index_update()
+        points, faces = [v.co.copy() for v in self.bm.verts], [[v.index for v in f.verts] for f in self.bm.faces]
+        for o in on:
+            start = len(points)
+            points += [v.co.copy() for v in o.data.vertices]
+            faces += [[v + start for v in p.vertices] for p in o.data.polygons]
+        return BVHTree.FromPolygons(points, faces)
+
+    def finish(self, verts, code, bone, soft=True):
+        self.slot(code)
         for f in {f for v in verts for f in v.link_faces}:
             f.material_index = self.colors[code]
             f.smooth = soft
@@ -522,15 +537,9 @@ class Maker:
 def ears(g, kind, at, inner="ffd9cf", tuft="fff6ee", size=1.0, tips=None, on=()):
     """A pair of ears. `at`: where the right one is, seen from above; it grows out of whatever it meets there:
     the gear made so far and the objects in `on`. Kinds: cat, shiba, floppy."""
-    points, faces = [v.co.copy() for v in g.bm.verts], []
-    g.bm.verts.index_update()
-    faces = [[v.index for v in f.verts] for f in g.bm.faces]
-    for o in on:
-        start = len(points)
-        points += [v.co.copy() for v in o.data.vertices]
-        faces += [[v + start for v in p.vertices] for p in o.data.polygons]
-    head = BVHTree.FromPolygons(points, faces)
-    worst = 0.0
+    head = g.surface(on)
+    middle = Vector((0.0, -0.015, 1.53))
+    seats = {}
     tall, wide, deep, lean, fold = {"cat": (0.118, 0.098, 0.030, 0.42, 0.0), "shiba": (0.098, 0.100, 0.040, 0.36, 0.0), "floppy": (0.150, 0.096, 0.030, 0.95, 1.0)}[kind]
     tall, wide, deep = tall * size, wide * size, deep * size
     for s in (-1, 1):
@@ -541,29 +550,10 @@ def ears(g, kind, at, inner="ffd9cf", tuft="fff6ee", size=1.0, tips=None, on=())
         ahead = (ahead - up * ahead.dot(up)).normalized()
         across = up.cross(ahead) * (1 if up.cross(ahead).dot(out) > 0 else -1)
         root = head.ray_cast(Vector((at[0] * s, at[1], 2.2)), Vector((0, 0, -1)))[0]
-        # How far each side of the ear has to go down until it is inside the head, at its front and at its back.
-        drops = []
-        for i in range(13):
-            a = i / 6 - 1
-            deepest = 0.0
-            for y in (-deep, 0.0, deep * 0.3):
-                start = root + across * (a * wide * 0.5) + ahead * (y * (1 - a * a)) + up * 0.07
-                hit = head.ray_cast(start, -up, 0.25)[0]
-                deepest = max(deepest, (start - hit).length - 0.07 if hit else 0.0)
-            drops.append(max(0.0, deepest) + 0.014)
-        for _ in range(2):
-            drops = [max(drops[i], (drops[max(0, i - 1)] + drops[min(12, i + 1)]) / 2) for i in range(13)]
-        worst = max(worst, max(drops))
-
-        def sink(a, t):
-            at_ = (max(-1.0, min(1.0, a)) + 1) * 6
-            i = min(11, int(at_))
-            return (drops[i] + (drops[i + 1] - drops[i]) * (at_ - i)) * (1 - t) ** 2.2
-
         def spot(a, t, lift):
             # a: -1 inner border, 1 outer. t: 0 root, 1 tip.
-            half = wide * 0.5 * (1 - t) ** (0.72 if kind != "floppy" else 0.42) * (1 + 0.10 * math.sin(t * math.pi))
-            p = root + across * (a * half + 0.012 * size * t) + up * (tall * t - sink(a, t))
+            half = wide * 0.5 * (1 - t) ** (0.72 if kind != "floppy" else 0.42) * (1 + 0.10 * math.sin(t * math.pi)) * (0.74 + 0.26 * smooth(0.0, 0.26, t))
+            p = root + across * (a * half + 0.012 * size * t) + up * tall * t
             p += ahead * (lift * (1 - a * a) * (1 - t) ** 0.6)
             if fold:
                 # Hangs from about a third of its length.
@@ -573,12 +563,18 @@ def ears(g, kind, at, inner="ffd9cf", tuft="fff6ee", size=1.0, tips=None, on=())
                 rest = p - stem
                 length = rest.dot(up)
                 p = p - up * length + (out * math.sin(turn) * 0.62 + up * math.cos(turn) * 0.75 + Vector((0, 0.10 * math.sin(turn), -0.62 * math.sin(turn)))) * length * 0.98
-            return p
+            # The foot of the ear follows the head and goes into it, all the way round.
+            near = head.find_nearest(p)[0]
+            foot = near + (middle - near).normalized() * 0.014
+            return p.lerp(foot, 1 - smooth(0.0, 0.30, t))
+
+        base = head.ray_cast(root + up * 0.05, -up)[0] or root
+        seats[letter] = [base + (middle - base).normalized() * 0.012, root + up * tall * 0.45, root + up * tall]
 
         def pull(p):
             t = max(-1.0, min(1.0, (p - root).dot(up) / tall))
-            if t < 0.16:
-                k = smooth(-0.04, 0.16, t)
+            if t < 0.10:
+                k = smooth(-0.10, 0.10, t)
                 return {"Head": 1 - k, f"dog_ear.{letter}.001": k} if k > 0 else {"Head": 1.0}
             k = smooth(0.25, 0.75, t)
             return {f"dog_ear.{letter}.001": 1 - k, f"dog_ear.{letter}.002": k} if k < 1 else {f"dog_ear.{letter}.002": 1.0}
@@ -603,7 +599,30 @@ def ears(g, kind, at, inner="ffd9cf", tuft="fff6ee", size=1.0, tips=None, on=())
         if tips:
             cap = [[spot(k / n * 2 - 1, 0.74 + i / 6 * 0.26, -deep * 1.02) - ahead * 0.0012 for k in range(n + 1)] for i in range(7)]
             g.grid(cap, tips, pull)
-    print("EARS sunk up to %.0f mm" % (worst * 1000))
+    # The bones turn where the ear meets the head, or it would swing off it.
+    parent = g.rig.data.bones["dog_ear.L.001"].parent.name if "dog_ear.L.001" in g.rig.data.bones else "Head"
+    for letter, (foot, half, end) in seats.items():
+        add_chain(g.rig, [f"dog_ear.{letter}.001", f"dog_ear.{letter}.002"], [foot, half, end], parent)
+
+
+def drop_tail(rig, hair, others):
+    """Takes out the tail that came with the model: its hair, its bones and what else hung from them."""
+    own = lambda n: n.startswith("Tail")
+    delete(hair, lambda i, p: sum(w for n, w in weights(hair, i).items() if own(n)) > 0.3)
+    for o in others:
+        hips = o.vertex_groups.get("Hips") or o.vertex_groups.new(name="Hips")
+        for v in o.data.vertices:
+            w = sum(w for n, w in weights(o, v.index).items() if own(n))
+            if w > 0:
+                hips.add([v.index], w, "ADD")
+    for o in [hair, *others]:
+        for group in [x for x in o.vertex_groups if own(x.name)]:
+            o.vertex_groups.remove(group)
+    activate(rig)
+    bpy.ops.object.mode_set(mode="EDIT")
+    for b in [b for b in rig.data.edit_bones if own(b.name)]:
+        rig.data.edit_bones.remove(b)
+    bpy.ops.object.mode_set(mode="OBJECT")
 
 
 def curve(points, steps):
@@ -619,50 +638,114 @@ def curve(points, steps):
     return line + [points[-2]]
 
 
-def tail(rig, g, kind, tip="fff6ee", root=(0, -0.125, 0.985), size=1.0):
-    """A tail with six bones of its own. Kinds: cat (slim), dog (bushy, up), shiba (curled), fox (large brush)."""
-    x, y, z = root
-    paths = {
-        "cat": ([(0, 0, 0), (0, -0.10, -0.03), (0.02, -0.21, -0.10), (0.05, -0.31, -0.07), (0.07, -0.37, 0.05), (0.05, -0.36, 0.18), (0.0, -0.31, 0.27)], [0.020, 0.024, 0.026, 0.027, 0.027, 0.025, 0.004], 0.03, 0.80),
-        "dog": ([(0, 0, 0), (0, -0.07, 0.03), (0.01, -0.15, 0.09), (0.02, -0.21, 0.18), (0.02, -0.22, 0.28), (0.0, -0.19, 0.36)], [0.020, 0.036, 0.050, 0.054, 0.042, 0.003], 0.13, 0.70),
-        "shiba": ([(0, 0, 0), (0, -0.06, 0.05), (0, -0.13, 0.13), (0.01, -0.14, 0.22), (0.03, -0.08, 0.27), (0.05, -0.02, 0.23), (0.06, -0.03, 0.16)], [0.024, 0.040, 0.052, 0.055, 0.052, 0.040, 0.004], 0.12, 0.72),
-        "long": ([(0, 0, 0), (0, -0.09, -0.04), (0, -0.20, -0.13), (-0.02, -0.29, -0.20), (-0.05, -0.39, -0.20), (-0.07, -0.46, -0.10), (-0.05, -0.47, 0.02)], [0.022, 0.034, 0.045, 0.052, 0.050, 0.036, 0.003], 0.11, 0.74),
-    }
-    way, radii, frill, white = paths[kind]
-    line = curve([(x + p[0] * size, y + p[1] * size, z + p[2] * size) for p in way], 5)
-    names = [f"Tail.00{i}" for i in range(1, 7)]
-    marks = [line[round(i * (len(line) - 1) / 6)] for i in range(7)]
-    add_chain(rig, names, marks, "Hips")
-    total = len(line) - 1
-    width = []
-    for i in range(len(line)):
-        t = i / total * (len(radii) - 1)
-        k = min(int(t), len(radii) - 2)
-        width.append((radii[k] + (radii[k + 1] - radii[k]) * smooth(0, 1, t - k)) * size)
+TAIL_BONES, TIP_BONES = 8, 3
 
-    def pull(p):
-        i = min(range(len(line)), key=lambda k: (line[k] - p).length_squared)
-        t = i / total * 6 - 0.5
-        k = int(max(0, min(5, math.floor(t))))
-        f = max(0.0, min(1.0, t - k)) if k < 5 else 0.0
-        return {names[k]: 1 - f, names[min(5, k + 1)]: f} if f > 0 else {names[k]: 1.0}
-    segments = 16 if frill > 0.05 else 12
-    cut = round(total * white)
-    g.tube(line[:cut + 1], width[:cut + 1], "hair", pull, segments, 1.0, False, frill * 0.5)
-    g.tube(line[cut:], [w * 1.03 for w in width[cut:]], tip, pull, segments, 1.0, False, frill * 0.5)
-    if frill > 0.05:
-        # Locks that stand off the outline, all lying towards the tip.
-        rng = random.Random(7)
-        for i in range(4, total - 2, 2):
-            along = (line[i + 1] - line[i - 1]).normalized()
-            side = along.cross(Vector((1, 0.01, 0))).normalized()
-            other = along.cross(side)
-            for j in range(5):
-                turn = (j + (i % 4) * 0.25 + rng.random() * 0.25) * math.tau / 5
-                away = side * math.cos(turn) + other * math.sin(turn)
-                r, long = width[i], width[i] * (1.15 + 0.5 * rng.random())
-                lock = [line[i] + away * r * 0.72, line[i] + away * r * 1.02 + along * long * 0.45, line[i] + away * r * 1.16 + along * long]
-                g.tube(curve(lock, 2), [r * 0.34, r * 0.38, r * 0.30, r * 0.18, r * 0.01], "hair" if i < cut - 1 else tip, pull, 6, 0.42)
+
+def tail(g, on, tip="fff6ee", z=0.965, long=0.62, thick=0.050, white=0.70, ring="33272a", seed=7):
+    """A tail of hair: a dock that comes out of the clothes, and long locks that part at the tip. `on`: what she wears.
+    Bones Tail.001 to .008 run down the middle; TailL and TailR carry the locks of each side from half way on."""
+    worn = g.surface(on)
+    found = [worn.ray_cast(Vector((x, -1.5, z)), Vector((0, 1, 0)))[0] for x in (-0.026, -0.012, 0.004, 0.012, 0.026)]  # Some skirts have a slit there.
+    skin = min((p for p in found if p), key=lambda p: p.y)
+    steps, line, ways = 48, [Vector((0, skin.y + 0.030, z + 0.004))], []
+    for i in range(steps + 1):
+        t = i / steps
+        e = math.radians(-10 - 72 * smooth(0.02, 0.50, t) + 26 * smooth(0.70, 1.0, t))
+        ways.append(Vector((0, -math.cos(e), math.sin(e))))
+        if i < steps:
+            line.append(line[-1] + ways[-1] * long / steps)
+
+    def at(t):
+        if t >= 1:
+            return line[-1] + ways[-1] * (t - 1) * long, ways[-1]
+        k = min(steps - 1, int(t * steps))
+        f = t * steps - k
+        return line[k].lerp(line[k + 1], f), ways[k].lerp(ways[k + 1], f).normalized()
+
+    names = [f"Tail.{i + 1:03d}" for i in range(TAIL_BONES)]
+    add_chain(g.rig, names, [at(i / TAIL_BONES)[0] for i in range(TAIL_BONES + 1)], "Hips")
+    split = 0.5
+    for side, s in (("L", -1), ("R", 1)):
+        marks = [at(split + (1 - split) * i / TIP_BONES)[0] + Vector((s * thick * 0.35, 0, 0)) for i in range(TIP_BONES + 1)]
+        add_chain(g.rig, [f"Tail{side}.{i + 1:03d}" for i in range(TIP_BONES)], marks, names[int(split * TAIL_BONES) - 1])
+
+    def share(chain, count, t):
+        u = max(0.0, min(count - 1.0, t * count - 0.5))
+        k = min(count - 2, int(u))
+        return {f"{chain}.{k + 1:03d}": 1 - (u - k), f"{chain}.{k + 2:03d}": u - k}
+
+    def pull(t, aside):
+        mine = smooth(split, split + 0.25, t) * min(1.0, abs(aside) * 1.5)
+        result = {n: w * (1 - mine) for n, w in share("Tail", TAIL_BONES, t).items()}
+        for n, w in share("TailR" if aside > 0 else "TailL", TIP_BONES, (t - split) / (1 - split)).items():
+            result[n] = w * mine
+        return {n: w for n, w in result.items() if w > 0.004}
+
+    def girth(t):
+        return thick * (0.40 + 0.60 * smooth(0.0, 0.42, t)) * (1 - 0.72 * smooth(0.55, 1.0, t))
+
+    deep, pale = g.slot("hair"), g.slot(tip)
+    u, half, top, low = g.hair
+
+    def lock(t0, t1, angle, wide, out, rows=11, sides=8, turn=0.0, flat=0.42, cut=0.0):
+        """One lock lying on the tail at `angle` (0 on top, towards her right), from t0 to its point at t1."""
+        rings = []
+        for i in range(rows):
+            s = i / (rows - 1)
+            t = t0 + (t1 - t0) * s
+            centre, way = at(t)
+            up = Vector((1, 0, 0)).cross(way).normalized()
+            up = up if up.z > 0 or up.y < 0 and up.z > -0.2 else -up
+            a = angle + turn * s
+            away = up * math.cos(a) + Vector((1, 0, 0)) * math.sin(a)
+            over = way.cross(away).normalized()
+            size = wide * (0.42 + 0.58 * smooth(0.0, 0.35, s)) * (max(0.0, 1 - s ** 2.6) ** 0.8) + 0.0002
+            p = centre + away * girth(t) * out * (1 + 0.55 * s ** 3)
+            ring = []
+            for k in range(sides):
+                b = k * math.tau / sides
+                v = g.bm.verts.new(p + over * math.cos(b) * size + away * math.sin(b) * size * flat)
+                for name, w in pull(t, math.sin(a)).items():
+                    group = g.o.vertex_groups.get(name) or g.o.vertex_groups.new(name=name)
+                    v[g.layer][group.index] = w
+                ring.append(v)
+            rings.append(ring)
+        for i in range(rows - 1):
+            t = t0 + (t1 - t0) * (i + 0.5) / (rows - 1)
+            for k in range(sides):
+                f = g.bm.faces.new([rings[i][k], rings[i][(k + 1) % sides], rings[i + 1][(k + 1) % sides], rings[i + 1][k]])
+                f.smooth = True
+                f.material_index = pale if t > white + cut else deep
+                for loop, (r, c) in zip(f.loops, ((i, k), (i, k + 1), (i + 1, k + 1), (i + 1, k))):
+                    down = min(1.0, t0 + (t1 - t0) * r / (rows - 1)) if g.fades else r / (rows - 1)
+                    loop[g.uv].uv = (u + abs(c / sides * 2 - 1) * half, top + (low - top) * down)
+        g.bm.faces.new(rings[0][::-1]).material_index = deep
+
+    rng = random.Random(seed)
+    lock(0.0, 0.93, 0.0, thick * 0.86, 0.0, 18, 14, 0.0, 0.92)
+    for count, t0, t1, wide, out in ((7, 0.10, 1.04, 0.52, 0.62), (8, 0.06, 0.86, 0.50, 0.80), (7, 0.015, 0.62, 0.42, 0.86)):
+        for j in range(count):
+            angle = (j + (count % 2) * 0.5 + rng.uniform(-0.18, 0.18)) * math.tau / count
+            lock(t0 + rng.uniform(0, 0.05), t1 + rng.uniform(-0.09, 0.05), angle, thick * wide * rng.uniform(0.85, 1.15), out, 12, 8, rng.uniform(-0.5, 0.5), 0.40, rng.uniform(-0.05, 0.05))
+    # A hemmed opening in the clothes, so that it is seen to come out of them.
+    hem = girth(0.0) * 1.12
+    g.tube([Vector((math.sin(a) * hem, skin.y - 0.001, z + math.cos(a) * hem)) for a in [k * math.tau / 18 for k in range(18)]], 0.0055, ring, "Hips", 8, 1.0, True)
+
+
+def gaze_bones(rig, face):
+    """Each iris hangs from a bone of its own, at its middle and pointing out of the eye, so that she can look around."""
+    me = face.data
+    slot = [m.name for m in me.materials].index("iris")
+    for letter, s in (("L", -1), ("R", 1)):
+        faces = [p for p in me.polygons if p.material_index == slot and p.center.x * s > 0]
+        mine = {v for p in faces for v in p.vertices}
+        centre = sum((me.vertices[v].co for v in mine), Vector()) / len(mine)
+        way = sum((p.normal * p.area for p in faces), Vector()).normalized()
+        name = "Gaze." + letter
+        add_chain(rig, [name], [centre, centre + (way if way.y > 0 else -way) * 0.02], "Head")
+        for group in face.vertex_groups:
+            group.remove(list(mine))
+        (face.vertex_groups.get(name) or face.vertex_groups.new(name=name)).add(list(mine), 1.0, "REPLACE")
 
 
 class Body:
@@ -847,6 +930,15 @@ def export(role, rig, objects):
                 k.value = 0.0
         o.data.calc_loop_triangles()
         total += len(o.data.loop_triangles)
+    gaze_bones(rig, next(o for o in objects if o.name == "Face"))
+    clothes = [v.co for o in objects if o.name not in ("Hair", "Face", "Skin") for v in o.data.vertices
+               if abs(v.co.x) < 0.42 and not any("ail" in o.vertex_groups[g.group].name or "ear" in o.vertex_groups[g.group].name for g in v.groups if g.weight > 0.05)]
+    outline = []
+    for z in (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3):
+        ring = [p for p in clothes if abs(p.z - z) < 0.045 and (abs(p.x) < 0.24 or z < 0.75)]
+        back = [-p.y for p in ring if abs(p.x) < 0.07]
+        outline.append([round(max(back), 3) if back else 0.0, round(max(abs(p.x) for p in ring), 3) if ring else 0.0])
+    print("OUTLINE", role, outline)
     path = ROOT / role / "model.glb"
     path.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", export_yup=True, export_image_format="NONE", export_animations=False,

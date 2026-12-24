@@ -33,10 +33,33 @@ signal scolded(role: String)
 
 var workers := {} ## role -> Worker
 var _garage: Garage
+var _tripped := false
+var _published := 0
 
 
 func setup(garage: Garage) -> void:
 	_garage = garage
+	_tripped = garage.sim.tripped
+	_published = garage.sim.published.size()
+	garage.sim.happened.connect(_on_happened)
+
+
+## What frightens them and what makes them happy.
+func _on_happened(kind: String, data: Dictionary) -> void:
+	match kind:
+		"overheated": _all("startle", 1.6)
+		"prank": _all("startle", 0.9)
+		"stage": _all("cheer", 4.0)
+		"hired":
+			refresh()
+			(workers[data.role] as Worker).cheer(5.0)
+
+
+func _all(what: String, seconds: float) -> void:
+	for worker: Worker in workers.values():
+		if what == "cheer" and not worker.hired():
+			continue
+		worker.call(what, seconds * randf_range(0.85, 1.2))
 
 
 ## Whoever is not known yet is not loaded: the models only cost memory once they are needed.
@@ -58,6 +81,12 @@ func spot(role: String) -> Hotspot:
 
 
 func _process(_delta: float) -> void:
+	if _garage.sim.tripped and not _tripped:
+		_all("startle", 1.5)
+	_tripped = _garage.sim.tripped
+	if _garage.sim.published.size() > _published:
+		_all("cheer", 6.0)
+	_published = _garage.sim.published.size()
 	for role: String in workers:
 		var worker: Worker = workers[role]
 		var job := _garage.sim.crew.job(role, _garage.sim)

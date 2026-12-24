@@ -72,6 +72,8 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	await _frames()
 	check(main.sim.rig.part_in("cpu") == "" and main.sim.money == GameSim.START_MONEY, "new game resets")
 	await _courier_visit()
+	await _shopping()
+	await _menus()
 	main.queue_free()
 	await _frames()
 
@@ -104,3 +106,66 @@ func _courier_visit() -> void:
 			break
 		await _frames(1)
 	check(view.state == DeliveryView.AWAY and not view.door_needed(), "she leaves and the door closes")
+
+
+func _wait_for(view: DeliveryView, state: int) -> bool:
+	for i in 1800:
+		if view.state == state:
+			return true
+		await _frames(1)
+	return false
+
+
+## Three things bought with the buttons of the shop come in one parcel, and she can be called again.
+func _shopping() -> void:
+	var sim: GameSim = main.sim
+	var view: DeliveryView = main.garage.delivery
+	sim.money = 5000.0
+	for amount: int in [3, 1]:
+		var parts := sim.inventory.size()
+		main.terminal.open()
+		main.terminal.go("shop")
+		await _frames()
+		for i in amount:
+			(main.terminal._shop._cards[0].buy as Button).pressed.emit()
+			await _frames()
+		check(sim.delivery.orders.size() == amount and sim.inventory.size() == parts, "%d bought in the shop, on their way" % amount)
+		main.terminal.close()
+		await _frames()
+		check(await _wait_for(view, DeliveryView.WAITING), "she brings the order of %d" % amount)
+		await _use(view.spot, Vector3(0.35, 0.0, 0.8), "signature")
+		check(sim.inventory.size() == parts + amount and sim.delivery.orders.is_empty(), "the %d parts reach the shelf" % amount)
+		check(await _wait_for(view, DeliveryView.AWAY), "she leaves again")
+	check("bulk" in sim.tasks.done and "sign" in sim.tasks.done, "the notebook saw both deliveries")
+
+
+func _press(action: String) -> void:
+	var event := InputEventAction.new()
+	event.action = action
+	event.pressed = true
+	main._unhandled_input(event)
+	await _frames()
+
+
+## The notebook on T, its prizes, and the shortcuts on F2.
+func _menus() -> void:
+	var sim: GameSim = main.sim
+	main.player.enabled = true
+	await _press("tasks")
+	check(main.notebook.visible and not main.player.enabled, "T opens the notebook")
+	var money := sim.money
+	main.notebook.claimed.emit("sign")
+	await _frames()
+	check(sim.money >= money + 24.0 and "sign" in sim.tasks.claimed, "a prize is collected")
+	await _press("debug")
+	check(main.debug.visible and not main.notebook.visible, "F2 opens the shortcuts instead")
+	money = sim.money
+	(main.debug.buttons["money_1"] as Button).pressed.emit()
+	check(sim.money >= money + 999.0, "F2 gives money")
+	for id: String in ["hire", "build", "train", "users", "mess", "outage", "trip", "fix", "rack", "surprise", "deliver"]:
+		(main.debug.buttons[id] as Button).pressed.emit()
+		await _frames()
+	check(sim.crew.hired.size() == Crew.ORDER.size() and main.garage.crew.workers.size() == Crew.ORDER.size(), "everyone hired is in the garage")
+	check(sim.rack.owned and sim.users() >= 49.0 and sim.delivery.orders.size() == 3, "the other shortcuts work in the garage")
+	await _press("debug")
+	check(not main.debug.visible and main.player.enabled, "F2 closes them")

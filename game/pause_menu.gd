@@ -12,25 +12,34 @@ var _new_game := Button.new()
 var quiet := CheckButton.new()
 var _language := Button.new()
 var _armed := false
+var _title := Cutout.make("Paused", 58)
 
 
 func _ready() -> void:
 	layer = 3
 	var shade := ColorRect.new()
-	shade.color = Color(0, 0, 0, 0.6)
+	shade.color = Color(0.09, 0.06, 0.04, 0.6)
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var column := VBoxContainer.new()
-	column.custom_minimum_size.x = 320
-	column.theme = Hud.button_theme()
-	column.add_theme_constant_override("separation", 10)
-	center.add_child(column)
-	var title := Label.new()
-	title.text = "Paused"
-	column.add_child(title)
+	column.custom_minimum_size.x = 340
+	column.add_theme_constant_override("separation", 12)
+	var folder := PanelContainer.new()
+	folder.theme = Paper.make_theme()
+	var style := Paper.folder(Paper.FOLDER, 150.0)
+	style.pad(34, 22, 30)
+	folder.add_theme_stylebox_override("panel", style)
+	center.add_child(folder)
+	folder.add_child(column)
+	column.add_child(_title)
+	var corner := Control.new()
+	corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	folder.add_child(corner)
+	Paper.sticker(corner, "cat", Vector2(318, -34), 82, 12.0)
+	Paper.sticker(corner, "flower", Vector2(-58, 330), 72, -10.0)
 	_add(column, Button.new(), "Resume", close)
 	var label := Label.new()
 	label.text = "Mouse sensitivity"
@@ -45,7 +54,8 @@ func _ready() -> void:
 	column.add_child(quiet)
 	_add(column, _language, "", func() -> void:
 		language_changed.emit("en" if Lang.code == "es" else "es")
-		_name_language())
+		_name_language()
+		_title.text = Lang.t("Paused"))
 	_name_language()
 	_add(column, _new_game, "New game", _on_new_game)
 	visible = false
@@ -54,6 +64,7 @@ func _ready() -> void:
 func open() -> void:
 	visible = true
 	_armed = false
+	_title.text = Lang.t("Paused")
 	_name_language()
 	_new_game.text = "New game"
 
@@ -79,5 +90,7 @@ func _on_new_game() -> void:
 
 func _add(parent: Node, button: Button, text: String, action: Callable) -> void:
 	button.text = text
+	button.custom_minimum_size.y = 46
+	Terminal.juice(button)
 	button.pressed.connect(action)
 	parent.add_child(button)

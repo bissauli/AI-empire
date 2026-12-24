@@ -1,4 +1,4 @@
-"""Builds what Blubi leaves on the floor and the air duster, out of simple shapes.
+"""Builds Blubi's bed, tablet and feather duster, out of simple shapes. What ends up on the floor is in build_items.py.
 
 blender -b --factory-startup --python tools/blender/build_mess.py
 """
@@ -106,73 +106,7 @@ def export(path):
     print("SAVED", path.name, path.stat().st_size // 1024, "KB", count, "faces")
 
 
-# --- What ends up on the floor, and the duster. Origins on the ground.
 MODELS = OUT / "models"
-start()
-m = Maker("sock")
-m.tube([(-0.07, 0, 0.024), (-0.02, 0.004, 0.026), (0.03, 0.0, 0.028), (0.055, 0.028, 0.026), (0.058, 0.07, 0.024), (0.055, 0.1, 0.02)], [0.03, 0.028, 0.03, 0.033, 0.03, 0.018], "e8e4da", 14)
-m.tube([(-0.075, 0, 0.024), (-0.055, 0.001, 0.0245)], [0.032, 0.0315], "d9534a", 14)
-m.tube([(-0.044, 0.002, 0.025), (-0.036, 0.003, 0.0255)], [0.0305, 0.0302], "d9534a", 14)
-for v in m.bm.verts:
-    v.co.z *= 0.62
-m.done()
-export(MODELS / "mess_sock.glb")
-start()
-m = Maker("can")
-m.rod((-0.05, 0, 0.033), (0.05, 0, 0.033), 0.031, 0.031, "e2562f", 24)
-m.rod((-0.058, 0, 0.033), (-0.05, 0, 0.033), 0.025, 0.031, "b9c0c6", 24)
-m.rod((0.05, 0, 0.033), (0.058, 0, 0.033), 0.031, 0.025, "b9c0c6", 24)
-m.rod((-0.012, 0, 0.033), (0.012, 0, 0.033), 0.0318, 0.0318, "ffe9c4", 24)
-m.ball((0.05, 0.035, 0.0015), (0.085, 0.02, 0.001), "7a3413", None, None, 18, 6)
-m.done()
-export(MODELS / "mess_can.glb")
-start()
-import random
-random.seed(4)
-m = Maker("paper")
-for at, size in (((0, 0, 0.034), 0.036), ((0.075, 0.03, 0.026), 0.028), ((-0.03, 0.075, 0.022), 0.024)):
-    made = bmesh.ops.create_icosphere(m.bm, subdivisions=2, radius=size, matrix=Matrix.Translation(at))["verts"]
-    for v in made:
-        v.co = Vector(at) + (v.co - Vector(at)) * random.uniform(0.76, 1.08)
-    m._finish(made, "f1eee4", False)
-m.done()
-export(MODELS / "mess_paper.glb")
-start()
-m = Maker("peel")
-for k in range(4):
-    t = k * math.tau / 4 + 0.4
-    d = Vector((math.cos(t), math.sin(t), 0))
-    m.tube([Vector((0, 0, 0.05)), d * 0.025 + Vector((0, 0, 0.042)), d * 0.06 + Vector((0, 0, 0.02)), d * 0.1 + Vector((0, 0, 0.006)), d * 0.125 + Vector((0, 0, 0.007))], [0.009, 0.014, 0.018, 0.013, 0.002], "f5cf3d", 8)
-m.rod((0, 0, 0.045), (0.004, 0, 0.078), 0.009, 0.005, "8a6a24", 8)
-m.done()
-export(MODELS / "mess_peel.glb")
-start()
-m = Maker("cup")
-m.rod((-0.04, 0, 0.041), (0.06, 0, 0.034), 0.041, 0.03, "f7f4ec", 24)
-m.rod((-0.01, 0, 0.039), (0.025, 0, 0.0365), 0.0375, 0.0345, "4f9a8f", 24)
-m.rod((-0.052, 0, 0.0415), (-0.04, 0, 0.041), 0.043, 0.043, "3a3f46", 24)
-m.ball((0.06, 0.045, 0.0015), (-0.095, 0.01, 0.001), "5a3a22", None, None, 20, 6)
-m.done()
-export(MODELS / "mess_cup.glb")
-start()
-m = Maker("fish")
-m.ball((0.05, 0.022, 0.03), (0, 0, 0.031), "ff9a5a", None, None, 20, 12)
-for s in (-1, 1):
-    m.ball((0.02, 0.005, 0.017), (-0.058, 0, 0.031 + 0.013 * s), "ff7a4a", None, None, 12, 8)
-    m.ball(0.0055, (0.031, 0.0185 * s, 0.037), "27344d", None, None, 10, 8)
-m.ball((0.018, 0.004, 0.014), (-0.002, 0, 0.062), "ff7a4a", None, None, 12, 8)
-m.done()
-export(MODELS / "mess_fish.glb")
-start()
-m = Maker("duster")
-m.rod((0, 0, 0), (0, 0, 0.15), 0.033, 0.033, "2f86c9", 28)
-m.rod((0, 0, 0.055), (0, 0, 0.11), 0.0335, 0.0335, "f4f6f7", 28)
-m.rod((0, 0, 0.15), (0, 0, 0.172), 0.033, 0.014, "c4cbd1", 28)
-m.rod((0, 0, 0.172), (0, 0, 0.192), 0.013, 0.013, "23272b", 16)
-m.box((0.018, 0.045, 0.012), (0, 0.012, 0.198), "23272b", (0.25, 0, 0), 0.003)
-m.rod((0, 0.02, 0.188), (0, 0.12, 0.188), 0.0022, 0.0022, "e2562f", 8)
-m.done()
-export(MODELS / "tool_air_duster.glb")
 
 # Blubi's bed, tablet and feather duster. She faces +Y, so the headboard is at -Y.
 def slab(m, size, at, code, corner=0.16, puff=0.45):

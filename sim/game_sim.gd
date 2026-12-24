@@ -76,6 +76,7 @@ var upkeep := Upkeep.new()
 var delivery := Delivery.new()
 var crew := Crew.new()
 var mascot := Mascot.new()
+var tasks := Tasks.new()
 
 var _rating := {} ## Last rating of the current AI.
 var _rating_wait := 0.0
@@ -264,6 +265,8 @@ func install(slot: String) -> String:
 	if reason != "":
 		return reason
 	var old := part_in(slot)
+	if slot in crew.left_empty:
+		tasks.note("swap", self)
 	if Rack.is_slot(slot):
 		rack.put(slot, held)
 	else:
@@ -334,6 +337,8 @@ func set_mode(p_mode: String) -> String:
 	var reason := rig.missing_for_boot(float(MODES[p_mode].power))
 	if powered and reason != "":
 		return reason
+	if p_mode != mode:
+		tasks.note("mode", self)
 	mode = p_mode
 	if circuit_load() > circuit_limit():
 		_trip()
@@ -357,6 +362,7 @@ func set_renting(enabled: bool) -> String:
 	renting = enabled
 	if enabled:
 		training = false
+		tasks.note("rent", self)
 	return _done()
 
 
@@ -384,6 +390,7 @@ func wipe() -> String:
 		return Lang.t("It is already clean.")
 	upkeep.dust = maxf(0.0, upkeep.dust - Upkeep.WIPE)
 	upkeep.cleaned += 1
+	tasks.note("wipe", self)
 	return _done()
 
 
@@ -392,6 +399,7 @@ func pick_up(spot: int) -> String:
 		return Lang.t("There is nothing there.")
 	upkeep.mess.erase(spot)
 	upkeep.cleaned += 1
+	tasks.note("pick", self)
 	return _done()
 
 
@@ -421,7 +429,15 @@ func set_quiet(enabled: bool) -> String:
 
 ## Gives Blubi a job, and wakes her up if she was napping.
 func set_task(task: String) -> String:
-	return _finish(mascot.assign(task))
+	var reason := mascot.assign(task)
+	if reason == "":
+		tasks.note("order", self)
+	return _finish(reason)
+
+
+## Collects the prize of a finished task.
+func claim_task(id: String) -> String:
+	return tasks.claim(id, self)
 
 
 func toggle_power() -> String:
@@ -459,6 +475,7 @@ func reset_breaker() -> String:
 
 func toggle_door() -> String:
 	door_open = not door_open
+	tasks.note("door", self)
 	return _done()
 
 
@@ -573,6 +590,7 @@ func set_training(enabled: bool) -> String:
 		if reason != "":
 			return reason
 		renting = false
+		tasks.note("train", self)
 	training = enabled
 	return _done()
 
@@ -597,6 +615,7 @@ func buy_pack(id: String, premium: bool) -> String:
 			model().bought.append(line)
 	model().set_sentences(lines)
 	_rating = {}
+	tasks.note("pack", self)
 	return _done()
 
 
@@ -610,6 +629,7 @@ func chat(prompt: String) -> String:
 		reply = item.complete(prompt)
 	var said := TextModel.clean(prompt)
 	if said != "":
+		tasks.note("talk_ai", self)
 		item.heard.append(said)
 		while item.heard.size() > HEARD:
 			item.heard.pop_front()
@@ -707,6 +727,7 @@ func tick(delta: float) -> void:
 	upkeep.tick(self, delta, _rng)
 	crew.tick(self, delta, _rng)
 	mascot.tick(self, delta, _rng)
+	tasks.tick(self, delta)
 	_tick_money(delta)
 	var leaving := Mascot.LOYALTY[mascot.stage] if mascot.doing("follow") else 1.0
 	if crew.working("network", self):
@@ -861,7 +882,7 @@ func to_dict() -> Dictionary:
 		"plugged": plugged, "tripped": tripped, "door_open": door_open,
 		"circuit_upgraded": circuit_upgraded, "box_fans": box_fans, "cooling_unit": cooling_unit, "temperature": temperature,
 		"rack": rack.to_dict(), "mode": mode, "breaker_resets": breaker_resets,
-		"upkeep": upkeep.to_dict(), "crew": crew.to_dict(), "mascot": mascot.to_dict(),
+		"upkeep": upkeep.to_dict(), "crew": crew.to_dict(), "mascot": mascot.to_dict(), "tasks": tasks.to_dict(),
 		"active_model": active_model, "published": published.duplicate(), "garage_done": garage_done,
 		"ais": models.map(func(item: TextModel) -> Dictionary: return item.to_dict()),
 	}
@@ -899,8 +920,8 @@ static func from_dict(data: Variant) -> GameSim:
 	# Saves from before the rack existed have no entry for it.
 	if data.has("rack") and not (data.rack is Dictionary and sim.rack.load_dict(data.rack)):
 		return null
-	# So do saves from before the crew, the dust and Blubi.
-	for part: Array in [[sim.upkeep, "upkeep"], [sim.crew, "crew"], [sim.mascot, "mascot"]]:
+	# So do saves from before the crew, the dust, Blubi and the notebook.
+	for part: Array in [[sim.upkeep, "upkeep"], [sim.crew, "crew"], [sim.mascot, "mascot"], [sim.tasks, "tasks"]]:
 		if data.get(part[1]) is Dictionary:
 			part[0].load_dict(data[part[1]])
 	sim.mode = str(data.get("mode", "normal")) if MODES.has(data.get("mode", "normal")) else "normal"

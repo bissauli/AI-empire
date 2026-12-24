@@ -3,11 +3,11 @@ extends VBoxContainer
 ## Training as something to watch: the sentence being studied, the odds it gives each next word, how long
 ## is left and how hot the PC runs.
 
-const CHALK := Color("e6e2d3")
-const DIM := Color("9aa394")
-const GREEN := Color("7fd36b")
-const RED := Color("f06a5a")
-const ORANGE := Color("e0a458")
+const CHALK := Paper.PEN
+const DIM := Paper.FADED
+const GREEN := Color("4f9a5e")
+const RED := Paper.RED
+const ORANGE := Paper.ORANGE
 
 var sim: GameSim
 var _tiles := WordTiles.new()
@@ -127,5 +127,5 @@ func _show_heat() -> void:
 
 func _draw_streak() -> void:
 	for i in 24:
-		var color := Color("0f1211") if i >= _results.size() else GREEN if _results[i] else RED
+		var color := Color(Paper.INK, 0.12) if i >= _results.size() else GREEN if _results[i] else RED
 		_streak.draw_rect(Rect2(i * _streak.size.x / 24.0, 0, _streak.size.x / 24.0 - 3.0, 16), color)

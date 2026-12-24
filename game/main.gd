@@ -5,7 +5,7 @@ const AUTOSAVE_SECONDS := 20.0
 const LOCK_SECONDS := 0.7 ## How long a browser gets to grant the mouse capture.
 const CLICK_PIXELS := 8.0 ## In free look, moving further than this is a drag, not a click.
 const KEYS := {
-	"blubi": KEY_E, "quiet": KEY_B, "scold": KEY_R, "move_forward": KEY_W, "move_back": KEY_S, "move_left": KEY_A, "move_right": KEY_D, "sprint": KEY_SHIFT,
+	"blubi": KEY_E, "quiet": KEY_B, "scold": KEY_R, "tasks": KEY_T, "debug": KEY_F2, "move_forward": KEY_W, "move_back": KEY_S, "move_left": KEY_A, "move_right": KEY_D, "sprint": KEY_SHIFT,
 }
 
 var save_path := "user://save.json"
@@ -16,6 +16,8 @@ var hud := Hud.new()
 var terminal: Terminal
 var pause := PauseMenu.new()
 var orders := Orders.new()
+var notebook := Notebook.new()
+var debug: DebugMenu ## Only in debug builds.
 var quality := Quality.new()
 var chatter := Chatter.new()
 var blubi: Blubi
@@ -35,6 +37,16 @@ func _ready() -> void:
 	add_child(player)
 	add_child(hud)
 	add_child(orders)
+	add_child(notebook)
+	notebook.closed.connect(_capture)
+	notebook.claimed.connect(func(id: String) -> void:
+		act(sim.claim_task.bind(id))
+		Sfx.play("success"))
+	if Cheats.available():
+		debug = DebugMenu.new()
+		add_child(debug)
+		debug.closed.connect(_capture)
+		debug.picked.connect(func(id: String) -> void: act(Cheats.run.bind(id, sim)))
 	add_child(pause)
 	add_child(quality)
 	add_child(Sfx.new())
@@ -105,13 +117,13 @@ func _process(delta: float) -> void:
 		return
 	sim.tick(delta)
 	_check_lock(delta)
-	chatter.update(delta, _playing() or terminal.visible or orders.visible, terminal.visible)
+	chatter.update(delta, _playing() or terminal.visible or _menu() != null, terminal.visible)
 	if _dirty:
 		_refresh()
 	var spot := player.aimed() if player.enabled else null
 	var prompt: String = spot.describe.call() if spot != null else ""
 	_set_focus(spot if prompt != "" else null)
-	hud.update(sim, prompt, _playing() or terminal.visible or orders.visible, player.aim_point())
+	hud.update(sim, prompt, _playing() or terminal.visible or _menu() != null, player.aim_point())
 	hud.point_at(player.camera, garage.marker.target, player.enabled)
 	_autosave -= delta
 	if _autosave <= 0.0:
@@ -122,8 +134,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		if terminal.visible:
 			terminal.close()
-		elif orders.visible:
-			orders.close()
+		elif _menu() != null:
+			_menu().close()
 		elif pause.visible:
 			pause.close()
 		else:
@@ -132,6 +144,20 @@ func _unhandled_input(event: InputEvent) -> void:
 			pause.open()
 			save()
 		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("debug") and debug != null and not pause.visible and not terminal.visible:
+		if debug.visible:
+			debug.close()
+		else:
+			_open_menu(debug)
+		return
+	if event.is_action_pressed("tasks") and not pause.visible and not terminal.visible:
+		if notebook.visible:
+			notebook.close()
+		else:
+			_open_menu(notebook)
+		return
+	if notebook.visible or (debug != null and debug.visible):
 		return
 	if orders.visible:
 		if orders.press(event):
@@ -260,6 +286,7 @@ func _refresh() -> void:
 	blubi.refresh()
 	pause.quiet.set_pressed_no_signal(sim.mascot.quiet)
 	orders.refresh()
+	notebook.refresh()
 	if _quiet != sim.mascot.quiet or _task != sim.mascot.task:
 		var woke := _quiet
 		_quiet = sim.mascot.quiet
@@ -315,9 +342,24 @@ func _toggle_quiet() -> void:
 
 
 func _open_orders() -> void:
+	_open_menu(orders)
+
+
+## The menu over the garage, if there is one: Blubi's, the tasks or the shortcuts.
+func _menu() -> CanvasLayer:
+	for menu: CanvasLayer in [orders, notebook, debug]:
+		if menu != null and menu.visible:
+			return menu
+	return null
+
+
+func _open_menu(menu: CanvasLayer) -> void:
+	for other: CanvasLayer in [orders, notebook, debug]:
+		if other != null and other != menu:
+			other.visible = false
 	player.enabled = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	orders.open(sim)
+	menu.call("open", sim)
 
 
 func _order(choice: String) -> void:
@@ -345,7 +387,9 @@ func _on_happened(kind: String, data: Dictionary) -> void:
 		"delivery":
 			Sfx.play("done", -3.0)
 			hud.toast(Lang.t("The courier is at the door. Sign for your delivery."), true)
-		"courier": hud.toast(data.line, true)
+		"task":
+			Sfx.play("success", -2.0)
+			hud.toast(Lang.t("Task done: %s. Press T to collect $%d.", [Lang.t(Tasks.find(data.id).text), int(Tasks.find(data.id).prize)]), true)
 		"unlocked": Sfx.play("success", -4.0)
 		"prank":
 			if data.idea == "door":

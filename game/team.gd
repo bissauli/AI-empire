@@ -4,9 +4,9 @@ extends PanelContainer
 
 signal chosen(reason: String)
 
-const INK := Color("151815")
-const CHALK := Color("e6e2d3")
-const FADED := Color("9aa394")
+const INK := Paper.INK
+const CHALK := Paper.INK
+const FADED := Paper.FADED
 
 var sim: GameSim
 var _cards: Array[Dictionary] = [] ## {role, button, status}
@@ -17,12 +17,8 @@ var _job := OptionButton.new()
 
 func setup(p_sim: GameSim) -> void:
 	sim = p_sim
-	var look := Theme.new()
-	look.default_font = Terminal.SCREEN
-	look.default_font_size = 20
-	theme = look
-	var casing := Terminal._casing(Color("d99aa8"))
-	casing.set_content_margin_all(12)
+	var casing := Paper.folder(Color("d9a0a4"), 0.0)
+	casing.pad(16)
 	add_theme_stylebox_override("panel", casing)
 	build()
 
@@ -43,6 +39,7 @@ func build() -> void:
 	for role in Crew.ORDER:
 		_add_card(role, column)
 	var row := _card(Color(Speech.VOICES["Blubi"][0]), column)
+	_photo("blubi", "calm", "Blubi", row)
 	_blubi = _line("", 20, CHALK, row)
 	_job = OptionButton.new()
 	_job.custom_minimum_size.x = 260
@@ -66,7 +63,7 @@ func refresh() -> void:
 		var hired := role in sim.crew.hired
 		button.disabled = not known or (not hired and sim.money < float(who.fee))
 		button.text = Lang.t("LET GO") if hired else Lang.t("HIRE $%d", [int(who.fee)]) if known else Lang.t("LOCKED")
-		Terminal._paint(button, Color("c2473d") if hired else Color("7fd36b"), CHALK if hired else INK)
+		Terminal._paint(button, Paper.RED if hired else Paper.GREEN, Paper.CREAM)
 		(card.status as Label).text = Lang.t("Not working: there is no money.") if hired and sim.broke else Lang.t("Working for $%d/min", [int(who.wage)]) if hired else Lang.t("Available: $%d now and $%d/min", [int(who.fee), int(who.wage)]) if known else Lang.t("To meet her: %s", [Lang.t(who.unlock)])
 	var next := Mascot.STAGES[sim.mascot.stage + 1] if sim.mascot.stage + 1 < Mascot.STAGES.size() else 0.0
 	_blubi.text = "Blubi, %s.  %s" % [Lang.t(Mascot.TITLES[sim.mascot.stage]).to_lower(),
@@ -81,19 +78,20 @@ func _add_card(role: String, parent: Node) -> void:
 	var who: Dictionary = Crew.ROLES[role]
 	var color := Color(Speech.VOICES[who.name][0])
 	var row := _card(color, parent)
+	_photo(role, "calm", who.name, row)
 	var name_column := VBoxContainer.new()
-	name_column.custom_minimum_size.x = 190
+	name_column.custom_minimum_size.x = 170
 	row.add_child(name_column)
-	_line(who.name, 30, color, name_column)
-	_line(Lang.t(who.title), 20, CHALK, name_column)
+	Paper.write(_line(who.name, 34, color, name_column), Paper.title(), 34, color.darkened(0.5))
+	_line(Lang.t(who.title), 23, CHALK, name_column)
 	_line(Lang.t(who.category), 18, FADED, name_column)
 	var facts := VBoxContainer.new()
 	facts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	facts.add_theme_constant_override("separation", 0)
 	row.add_child(facts)
-	for fact: Array in [["Problem: %s", who.problem, Color("f08a7a")], ["With her: %s", who.effect, Color("7fd36b")], ["Without her: %s", who.without, FADED]]:
-		_line(Lang.t(fact[0], [Lang.t(fact[1])]), 19, fact[2], facts)
-	var status := _line("", 19, Color("f2d65c"), facts)
+	for fact: Array in [["Problem: %s", who.problem, Paper.RED], ["With her: %s", who.effect, Paper.GREEN], ["Without her: %s", who.without, FADED]]:
+		_line(Lang.t(fact[0], [Lang.t(fact[1])]), 20, fact[2], facts)
+	var status := _line("", 19, Paper.PEN, facts)
 	var button := _button("", func() -> void:
 		var reason := sim.dismiss(role) if role in sim.crew.hired else sim.hire(role)
 		if reason == "":
@@ -104,15 +102,22 @@ func _add_card(role: String, parent: Node) -> void:
 
 func _card(color: Color, parent: Node) -> HBoxContainer:
 	var card := PanelContainer.new()
-	var style := Terminal._box_style(Color("262c2a"))
-	style.border_color = color
-	style.border_width_left = 5
+	var style := Paper.sheet(0.0, 0.0, int(color.h * 90.0))
+	style.color = Paper.WHITE.lerp(color, 0.10)
+	style.pad(12, 10)
 	card.add_theme_stylebox_override("panel", style)
 	parent.add_child(card)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	card.add_child(row)
 	return row
+
+
+func _photo(who: String, mood: String, name: String, row: Node) -> void:
+	var photo := Polaroid.make(96.0, -0.04 if row.get_parent().get_index() % 2 == 0 else 0.04)
+	photo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	photo.show_photo(who, mood, name)
+	row.add_child(photo)
 
 
 func _button(text: String, action: Callable, parent: Node) -> Button:
