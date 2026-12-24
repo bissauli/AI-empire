@@ -33,8 +33,3 @@ static func use(p_code: String) -> void:
 			table.add_message(text, spanish()[text])
 		TranslationServer.add_translation(table)
 	TranslationServer.set_locale(code)
-
-
-## The language of the operating system, if the game speaks it.
-static func system() -> String:
-	return OS.get_locale_language() if OS.get_locale_language() in CODES else "en"

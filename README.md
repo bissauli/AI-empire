@@ -55,7 +55,7 @@ The vision and maze models (`sim/ai/`) are not in the game yet: they come in lat
 (see `DISENO_FASE1.md`).
 
 Controls: WASD, Shift, mouse, wheel to zoom, left click to use, right click to put a part back, E to talk to Blubi, B to send her to sleep, T for the notebook of tasks, R to scold one of the girls, Esc. F2 opens the shortcuts for testing (only when run from the editor or a debug build).
-Languages: English and Spanish, in the Esc menu.
+Languages: it starts in English; Spanish is in the Esc menu.
 
 ## Branches
 

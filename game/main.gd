@@ -62,7 +62,8 @@ func _ready() -> void:
 	pause.sensitivity_changed.connect(func(value: float) -> void: player.sensitivity = value)
 	var data: Variant = SaveStore.read(save_path)
 	var loaded := GameSim.from_dict(data)
-	Lang.use(str(data.get("language", Lang.system())) if data is Dictionary else Lang.system())
+	# English until the player picks another one. The old key "language" was copied from the system, so it is not read.
+	Lang.use(str(data.get("chosen_language", "en")) if data is Dictionary else "en")
 	if loaded != null:
 		player.sensitivity = clampf(float(data.get("sensitivity", 1.0)), 0.2, 3.0)
 	_start(loaded if loaded != null else GameSim.new())
@@ -270,7 +271,7 @@ func _set_focus(spot: Hotspot) -> void:
 
 func save() -> void:
 	_autosave = AUTOSAVE_SECONDS
-	if not SaveStore.write(save_path, sim, {"sensitivity": player.sensitivity, "language": Lang.code}):
+	if not SaveStore.write(save_path, sim, {"sensitivity": player.sensitivity, "chosen_language": Lang.code}):
 		hud.toast(Lang.t("Could not save the game."))
 
 
@@ -373,6 +374,7 @@ func _set_language(code: String) -> void:
 	Lang.use(code)
 	terminal.rebuild()
 	_refresh()
+	save()
 
 
 ## News that the player should hear even with their back turned.
