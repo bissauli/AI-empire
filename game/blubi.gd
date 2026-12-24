@@ -21,7 +21,9 @@ const LAYER := 1 << 10 ## Her own layer of visuals, which the lamp over the benc
 const BED := Garage.BLUBI_BED + Vector3(0.02, 0.08, 0) ## She sits in the middle of her bed, or lies in it.
 const POST := Vector3(2.70, Garage.BENCH_TOP - 0.035, 0.33) ## Where she sits to watch the router.
 const SEAT := 0.12 ## Closer than this to a seat, she sits down.
+const MOST_RAISED := 0.5 ## How far back her head goes to look up, in radians.
 const LIE := 0.75 ## How far back she lies to sleep, in radians.
+const HOLD := Vector3(0.56, 0.00, -0.16) ## The turn of an arm whose hand is on the edge of the tablet in her lap.
 const GRIP := Vector3(0.052, -0.064, -0.006) ## Where her right hand holds the duster.
 ## What she dusts, one place after another: around the PC, the desk and the shelf.
 const DUSTY: Array[Vector3] = [Vector3(-0.72, Garage.BENCH_TOP, -2.2), Vector3(0.5, Garage.BENCH_TOP + 0.05, -2.2), Vector3(3.0, Garage.BENCH_TOP + 0.35, -0.6), Vector3(Garage.SHELF_X, 1.2, -0.4)]
@@ -39,6 +41,7 @@ var _model: Node3D
 var _parts := {}
 var _rest := {} ## Where each part belongs.
 var _neck: Node3D
+var _attention := Vector2.ZERO ## How far her head is raised and turned towards the player.
 var _face: ShaderMaterial
 var _loose: Array[ShaderMaterial] = [] ## What draws her hair, skirt and tail, which trail behind her.
 var _sway := Vector3.ZERO
@@ -109,8 +112,8 @@ func setup(p_garage: Garage, p_player: Player) -> void:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for i in mesh.mesh.get_surface_count():
 			mesh.set_surface_override_material(i, looks[mesh.mesh.surface_get_material(i).resource_name])
-	_tablet = Build3D.model(_model, "res://assets/models/blubi_tablet.glb", Vector3(0, 0.165, -0.095))
-	_tablet.rotation.x = -0.5
+	_tablet = Build3D.model(_model, "res://assets/models/blubi_tablet.glb", Vector3(0, 0.151, -0.085))
+	_tablet.rotation.x = -1.15
 	Build3D.box(_tablet, Vector3(0.134, 0.086, 0.001), Vector3(0, 0, 0.0048), Color.BLACK).material_override = Build3D.material(Color("7fd4f0"), true)
 	for i in 3:
 		Build3D.box(_tablet, Vector3(0.1 - 0.025 * i, 0.009, 0.001), Vector3(-0.0125 * i, 0.022 - 0.02 * i, 0.0054), Color.BLACK).material_override = Build3D.material(Color("fdfcff"), true)
@@ -275,8 +278,8 @@ func _look(delta: float, asleep: bool) -> void:
 	elif typing and not glad:
 		# One hand holds the tablet and the other taps it, in bursts.
 		var burst := smoothstep(-0.2, 0.3, sin(_time * 1.1))
-		arm_l = Vector3(1.25, 0, -0.1)
-		arm_r = Vector3(1.25 + 0.13 * burst * sin(_time * 15.0), 0.1 * burst * sin(_time * 3.1), -0.1)
+		arm_l = HOLD
+		arm_r = HOLD + Vector3(0.1 + 0.13 * sin(_time * 15.0), 0.1 * sin(_time * 3.1) + 0.12, 0) * burst
 	elif dusting and not talking and not glad:
 		arm_r = Vector3(1.1 + 0.2 * sin(_time * 5.0), 0.5 * sin(_time * 10.0), 0.1)
 	elif glad:
@@ -334,6 +337,16 @@ func _look(delta: float, asleep: bool) -> void:
 		nod.z += 0.24 * bump
 	elif _act == "stretch":
 		nod.x += 0.18 * bump
+	# Everybody is taller than her: she raises her face to whoever is in front, or all they see is hair.
+	var seen := _model.global_basis.orthonormalized().inverse() * (player.camera.global_position - _neck.global_position)
+	var facing := atan2(-seen.x, -seen.z)
+	var attention := Vector2.ZERO
+	if not asleep and _errand_left <= 0.0 and seen.length() < 3.0 and absf(facing) < 1.6:
+		attention = Vector2(clampf(atan2(seen.y, Vector2(seen.x, seen.z).length()), -0.3, MOST_RAISED), clampf(facing, -0.7, 0.7))
+		if typing and not talking:
+			nod.x = 0.03 * sin(_time * 1.1)
+	_attention = _attention.lerp(attention, 1.0 - exp(-5.0 * delta))
+	nod += Vector3(_attention.x, _attention.y, 0)
 	_turn(delta, "Neck", nod, 90.0)
 
 	# She stretches when she jumps, flattens when she stops, and breathes.

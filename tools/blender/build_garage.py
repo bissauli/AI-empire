@@ -410,9 +410,8 @@ def desk(k):
 
 
 def chair(k):
-    """Tucked under the desk, with ears on its back."""
-    x, z = 2.52, -0.60
-    where = at(x, 0, z, -90)
+    """With ears on its back. A model of its own, so that it rolls and turns; whoever sits looks towards -Z."""
+    where = at(0, 0, 0)
     for i in range(5):
         a = i / 5 * math.tau
         k.tube([where @ Vector((0, 0.10, 0)), where @ Vector((math.sin(a) * 0.25, 0.065, math.cos(a) * 0.25))], 0.014, "metal", DARK)
@@ -791,10 +790,13 @@ def finish(kits, reach=0.75):
 
 if __name__ == "__main__":
     room, out, panel, handle = Kit("Room"), Kit("Town"), Kit("Door"), Kit("Lever")
-    for part in (shell, windows, lamps, bench, shelf, desk, chair, counter, breaker, cabinet, lockers, corners):
+    for part in (shell, windows, lamps, bench, shelf, desk, counter, breaker, cabinet, lockers, corners):
         part(room)
     town(out)
     daylight(out)
     door(panel)
     lever(handle)
     finish([room, out, panel, handle])
+    seat = Kit("Chair")
+    chair(seat)
+    finish([seat])

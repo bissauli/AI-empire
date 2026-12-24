@@ -55,6 +55,9 @@ func _go() -> void:
 	root.add_child(blubi)
 	blubi.setup(garage, player)
 	blubi.set_process(false)
+	blubi.set_physics_process(false)
+	blubi._tablet.visible = false
+	blubi._duster.visible = false
 	blubi.global_transform = Transform3D(Basis(Vector3.UP, 0.0), Vector3(0, 1.5, 0.7))
 	camera.cull_mask = 0xFFFFF
 	camera.make_current()

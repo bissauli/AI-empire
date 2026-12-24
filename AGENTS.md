@@ -17,6 +17,7 @@
 | `tools/blender/` | Generates the bench, server and workshop models, Blubi, the crew (`crew_kit.py` fits every face to the same measures), their hand tools, and the garage with the town outside. |
 | `game/figure.gd` | A crew model: poses, hands on tools (IK), faces and ears. `game/tail.gd` swings the tail. `game/worker.gd` moves her; `game/crew_view.gd` says where each job is done. |
 | `game/station_screen.gd` | What the monitor on the desk shows while nobody uses it. |
+| `game/sitting.gd` | Sitting down at the computer and going into its screen; getting up is the same clock backwards. The chair is a model of its own (`chair.glb`, made by `build_garage.py`). |
 | `assets/audio/` | The game's sounds. `game/sfx.gd` maps each event to its recordings. |
 | `tests/` | One suite per file: `sim` (rules, saves), `parts` (real sizes, cables, sounds), `game`, `rack`, `controls` and `crew` (play the scene). |
 
@@ -39,6 +40,8 @@
   `PORT_*` nodes are connectors (Y points out along the cable), `SLOT_*` nodes are seats.
 - Do not edit the generated `.glb` files by hand: change their script and rebuild. Parts, plugs and cases come from the pack.
 - Tails hang and swing by physics. They are stiff only in a fright, hide when she is sad and wag when she is happy (the `crew` suite checks it).
+- No list of controls anywhere on screen (title, HUD, menus).
+- The player looks at Blubi from above: her bangs end over her brows and she raises her head, or her face is lost.
 - Interface pieces come from `Paper` (`strip`, `sheet`, `card`, `cut`, `folder`); do not add flat dark boxes. Text on them is dark: `Paper.ink_on` picks it.
 - A new thing to do in the game gets a task in `sim/tasks.gd` and, if it is slow to reach, a shortcut in `sim/cheats.gd`.
 - Use only the recordings in `assets/audio/` for sound; do not replace them with generated ones.

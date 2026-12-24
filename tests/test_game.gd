@@ -24,7 +24,13 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	check(main.sim.powered, "rig is on")
 
 	await _use(main.garage.terminal_spot, DESK, "computer")
+	check(main.sitting.busy() and not main.terminal.visible and not main.player.enabled, "using the computer sits the player down first")
+	for i in 200:
+		if main.terminal.visible:
+			break
+		await _frames(1)
 	check(main.terminal.visible and not main.player.enabled, "terminal opens")
+	check(main.garage.chair.position.distance_to(Garage.CHAIR_AT) > 0.1 and main.player.camera.global_position.distance_to(main.garage.screen_at()) < 0.3, "the chair moved and the view is in the screen")
 	main.terminal._name.text = "Perro"
 	main.terminal._create()
 	check(main.sim.models.size() == 1, "an AI is created from the terminal")
@@ -39,7 +45,25 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	main.terminal._do_publish()
 	check(main.sim.income_per_minute() > 0.0, "publishing pays")
 	main.terminal.close()
-	check(not main.terminal.visible and main.player.enabled, "terminal closes")
+	check(not main.terminal.visible and not main.player.enabled, "terminal closes and the player is getting up")
+	for i in 200:
+		if main.player.enabled:
+			break
+		await _frames(1)
+	check(main.player.enabled and main.player.camera.position.is_equal_approx(Vector3(0, Player.EYE, 0)) and Vector2(main.player.position.x - DESK.x, main.player.position.z - DESK.z).length() < 0.05 and main.garage.chair.position.is_equal_approx(Garage.CHAIR_AT), "the player stands where they were and the chair is back")
+	# Escape on the way turns around, and a click skips the film.
+	main.garage.terminal_requested.emit()
+	await _frames(20)
+	await _press("ui_cancel")
+	check(main.sitting.way < 0.0 and not main.pause.visible, "Escape gets up again")
+	main.sitting.skip()
+	check(main.player.enabled and not main.sitting.busy(), "getting up can be skipped")
+	main.garage.terminal_requested.emit()
+	main.sitting.skip()
+	check(main.terminal.visible, "so can sitting down")
+	main.terminal.close()
+	main.sitting.skip()
+	check(main.player.enabled and not main.terminal.visible, "and it closes again")
 
 	await _use(main.garage.door_spot, Vector3(1.75, 0.0, 1.9), "garage door")
 	await _use(main.garage.bench.power_spot, BENCH, "power off")

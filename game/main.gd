@@ -20,6 +20,7 @@ var notebook := Notebook.new()
 var debug: DebugMenu ## Only in debug builds.
 var quality := Quality.new()
 var chatter := Chatter.new()
+var sitting := Sitting.new()
 var blubi: Blubi
 var _focus: Hotspot
 var _focus_node: Node3D
@@ -51,6 +52,9 @@ func _ready() -> void:
 	add_child(quality)
 	add_child(Sfx.new())
 	add_child(chatter)
+	add_child(sitting)
+	sitting.arrived.connect(func() -> void: terminal.open())
+	sitting.left.connect(_on_stood_up)
 	pause.language_changed.connect(_set_language)
 	pause.quiet_changed.connect(func(quiet: bool) -> void:
 		if quiet != sim.mascot.quiet:
@@ -76,6 +80,7 @@ func _ready() -> void:
 
 
 func _start(p_sim: GameSim) -> void:
+	sitting.reset()
 	for node: Node in [garage, terminal, blubi]:
 		if node != null:
 			remove_child(node)
@@ -90,7 +95,7 @@ func _start(p_sim: GameSim) -> void:
 	terminal = Terminal.new()
 	add_child(terminal)
 	terminal.setup(sim)
-	terminal.closed.connect(_on_terminal_closed)
+	terminal.closed.connect(sitting.stand)
 	terminal.failed.connect(func(reason: String) -> void:
 		hud.toast(reason)
 		Sfx.play("error"))
@@ -118,13 +123,13 @@ func _process(delta: float) -> void:
 		return
 	sim.tick(delta)
 	_check_lock(delta)
-	chatter.update(delta, _playing() or terminal.visible or _menu() != null, terminal.visible)
+	chatter.update(delta, _playing() or _at_computer() or _menu() != null, _at_computer())
 	if _dirty:
 		_refresh()
 	var spot := player.aimed() if player.enabled else null
 	var prompt: String = spot.describe.call() if spot != null else ""
 	_set_focus(spot if prompt != "" else null)
-	hud.update(sim, prompt, _playing() or terminal.visible or _menu() != null, player.aim_point())
+	hud.update(sim, prompt, _playing() or _at_computer() or _menu() != null, player.aim_point())
 	hud.point_at(player.camera, garage.marker.target, player.enabled)
 	_autosave -= delta
 	if _autosave <= 0.0:
@@ -135,6 +140,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		if terminal.visible:
 			terminal.close()
+		elif sitting.busy():
+			sitting.stand()
 		elif _menu() != null:
 			_menu().close()
 		elif pause.visible:
@@ -146,17 +153,21 @@ func _unhandled_input(event: InputEvent) -> void:
 			save()
 		get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("debug") and debug != null and not pause.visible and not terminal.visible:
+	if event.is_action_pressed("debug") and debug != null and not pause.visible and not _at_computer():
 		if debug.visible:
 			debug.close()
 		else:
 			_open_menu(debug)
 		return
-	if event.is_action_pressed("tasks") and not pause.visible and not terminal.visible:
+	if event.is_action_pressed("tasks") and not pause.visible and not _at_computer():
 		if notebook.visible:
 			notebook.close()
 		else:
 			_open_menu(notebook)
+		return
+	if sitting.busy() and not terminal.visible:
+		if event is InputEventMouseButton and event.pressed:
+			sitting.skip()
 		return
 	if notebook.visible or (debug != null and debug.visible):
 		return
@@ -166,12 +177,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.is_action_pressed("blubi"):
 			orders.close()
 		return
-	if event.is_action_pressed("blubi") and not pause.visible and not terminal.visible:
+	if event.is_action_pressed("blubi") and not pause.visible and not _at_computer():
 		_open_orders()
 		return
-	if event.is_action_pressed("quiet") and not pause.visible and not terminal.visible:
+	if event.is_action_pressed("quiet") and not pause.visible and not _at_computer():
 		_toggle_quiet()
-	if event.is_action_pressed("scold") and not pause.visible and not terminal.visible and _playing():
+	if event.is_action_pressed("scold") and not pause.visible and not _at_computer() and _playing():
 		use_other()
 	if pause.visible or terminal.visible or not event is InputEventMouseButton:
 		return
@@ -402,10 +413,15 @@ func _open_terminal() -> void:
 	player.enabled = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	hud.set_overlay_hidden(true)
-	terminal.open()
+	sitting.sit(player, garage)
 
 
-func _on_terminal_closed() -> void:
+## The player is on the way to the computer, at it or on the way back.
+func _at_computer() -> bool:
+	return terminal.visible or sitting.busy()
+
+
+func _on_stood_up() -> void:
 	hud.set_overlay_hidden(false)
 	_capture()
 	save()

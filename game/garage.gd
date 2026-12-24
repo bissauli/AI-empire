@@ -39,6 +39,10 @@ const DOOR_PARTS := 5
 const DOOR_PART := 0.48 ## Height of each section of the door.
 const DOOR_BEND := 0.30
 const FAN_AT := [[Vector3(1.45, 0.0, -1.75), 145.0], [Vector3(-1.38, 0.0, -2.70), 100.0]]
+const DESK_AT := Vector3(3.05, BENCH_TOP, -0.6)
+const CHAIR_AT := Vector3(2.52, 0.0, -0.6) ## Tucked under the desk; Sitting moves it.
+const CHAIR_TURN := -PI * 0.5
+const SCREEN_HIGH := 0.322
 const TOWER_AT := Vector3(0.520, 0.0, -0.165) ## The computer's case on the desk, as build_station.py puts it.
 const TOWER_TURN := 28.0
 const TOWER_FANS := [[Vector3(-0.004, 0.185, 0.168), 0.0], [Vector3(-0.004, 0.310, 0.168), 0.0], [Vector3(-0.012, 0.345, -0.178), 180.0]]
@@ -52,6 +56,7 @@ var marker := GuideMarker.new()
 var outlet_spot: Hotspot
 var breaker_spot: Hotspot
 var terminal_spot: Hotspot
+var chair: Node3D
 var door_spot: Hotspot
 var return_spot: Hotspot
 var shelf_spots: Dictionary = {} ## part id -> Hotspot
@@ -446,8 +451,10 @@ func _build_return_spot() -> void:
 
 func _build_desk() -> void:
 	_solid(Vector3(0.9, BENCH_TOP, 2.0), Vector3(3.0, BENCH_TOP * 0.5, -0.6))
-	var station := _garage_model("workstation", Vector3(3.05, BENCH_TOP, -0.6))
+	var station := _garage_model("workstation", DESK_AT)
 	station.rotation_degrees.y = -90.0
+	chair = _garage_model("chair", CHAIR_AT)
+	chair.rotation.y = CHAIR_TURN
 	_screen = StationScreen.new()
 	add_child(_screen)
 	_screen.setup(sim)
@@ -481,6 +488,11 @@ func _build_desk() -> void:
 			return "")
 	terminal_spot.position = Vector3(2.95, BENCH_TOP + 0.25, -0.6)
 	add_child(terminal_spot)
+
+
+## The middle of the computer's screen, which looks towards -X.
+func screen_at() -> Vector3:
+	return DESK_AT + Vector3(0.20, 0.306, -0.03)
 
 
 func _solid(size: Vector3, at: Vector3) -> void:
