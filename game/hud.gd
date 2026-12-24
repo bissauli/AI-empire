@@ -1,6 +1,7 @@
 class_name Hud
 extends CanvasLayer
-## Status, build checklist or next tasks, what to do next, aim prompt and short messages, on scraps of paper.
+## Only what is needed now, on scraps of paper: the money, one line of news, a passing hint or message, and the aim prompt.
+## The state of the garage and the checklist are in the folder (Notebook).
 
 const INK := Paper.INK
 const DIM := Paper.FADED
@@ -9,17 +10,15 @@ const WARN := Paper.ORANGE
 const BAD := Paper.RED
 const AIM := Color("7fe0a0") ## Over the garage, not on paper.
 const STATUS_MS := 100
+const OBJECTIVE_SECONDS := 8.0 ## The next step shows this long when it changes; the marker in the garage stays.
 
 var _root := Control.new()
 var _money := Label.new()
-var _stats := Label.new()
-var _alerts := Label.new()
+var _note := Label.new()
 var _objective := Label.new()
-var _steps := VBoxContainer.new()
-var _steps_title := Label.new()
-var _prizes := Label.new()
-var _steps_box: PanelContainer
-var _stats_box: PanelContainer
+var _objective_box: PanelContainer
+var _objective_left := 0.0
+var _urgent := false ## The next step is a fault: its text stays until it is fixed.
 var _cross := Panel.new()
 var _prompt_box: PanelContainer
 var _key := Label.new()
@@ -34,7 +33,6 @@ var _intro: Control
 var _left := VBoxContainer.new()
 var _hidden := false
 var _status_at := 0 ## When the slow-changing texts are due again, in milliseconds.
-var _steps_key := ""
 var _tint := Color.TRANSPARENT
 
 
@@ -46,42 +44,23 @@ func _ready() -> void:
 
 	var left := _left
 	left.position = Vector2(16, 14)
-	left.add_theme_constant_override("separation", 14)
 	_root.add_child(left)
 	var status := Paper.card(Paper.GREEN, 44.0, 2)
 	status.tape = 2
 	status.pad(16, 5, 10)
-	_stats_box = _panel(left, status)
-	_stats_box.custom_minimum_size.x = 292
+	var money := _panel(left, status)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 2)
-	_stats_box.add_child(column)
+	money.add_child(column)
 	_style(_money, 31, Paper.CREAM, column)
 	Paper.write(_money, Paper.title(), 31, Paper.CREAM)
 	_money.custom_minimum_size.y = 42
-	_style(_stats, 20, INK, column)
-	_style(_alerts, 20, BAD, column)
-	var page := Paper.sheet(26.0, 46.0, 7)
-	page.margin_at = 40.0
-	page.pin = Paper.RED
-	page.pad(14, 14, 10)
-	_steps_box = _panel(left, page)
-	_steps_box.custom_minimum_size.x = 292
-	_steps_box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation", 0)
-	_steps_box.add_child(list)
-	_style(_steps_title, 25, Paper.MAROON, list)
-	Paper.write(_steps_title, Paper.title(), 25, Paper.MAROON)
-	_steps_title.custom_minimum_size.y = 32
-	_steps.add_theme_constant_override("separation", 0)
-	list.add_child(_steps)
-	_style(_prizes, 20, Paper.GREEN, list)
+	_style(_note, 20, BAD, column)
 
-	var top := _panel(_root, Paper.strip(Paper.CREAM, 3))
-	_style(_objective, 25, Paper.MAROON, top)
+	_objective_box = _panel(_root, Paper.strip(Paper.CREAM, 3))
+	_style(_objective, 25, Paper.MAROON, _objective_box)
 	Paper.write(_objective, Paper.title(), 25, Paper.MAROON)
-	_pin(top, 0.5, 0.0, Vector2(0, 14))
+	_pin(_objective_box, 0.5, 0.0, Vector2(0, 14))
 
 	var ring := StyleBoxFlat.new()
 	ring.set_corner_radius_all(9)
@@ -113,7 +92,7 @@ func _ready() -> void:
 	note.pad(20, 14, 10)
 	_toast_box = _panel(_root, note)
 	_style(_toast, 24, INK, _toast_box)
-	_pin(_toast_box, 0.5, 0.0, Vector2(0, 78))
+	_pin(_toast_box, 0.5, 0.0, Vector2(0, 14))
 
 	var card := VBoxContainer.new()
 	card.add_theme_constant_override("separation", 16)
@@ -143,6 +122,12 @@ func _process(delta: float) -> void:
 	_toast_left -= delta
 	_toast_box.visible = _toast_left > 0.0 and not _hidden
 	_toast_box.modulate.a = clampf(_toast_left * 3.0, 0.0, 1.0)
+	# They share the top of the screen, one at a time.
+	var free := _left.visible and _toast_left <= 0.0
+	if free:
+		_objective_left -= delta
+	_objective_box.visible = free and _objective.text != "" and (_urgent or _objective_left > 0.0)
+	_objective_box.modulate.a = 1.0 if _urgent else clampf(_objective_left * 3.0, 0.0, 1.0)
 
 
 ## Runs every frame, so it touches a control only when what it shows has changed.
@@ -172,8 +157,31 @@ func update(sim: GameSim, prompt: String, captured: bool, aim: Vector2) -> void:
 
 
 func _update_status(sim: GameSim) -> void:
-	var lines: Array[String] = []
 	_money.text = "$%s   %s$%.1f/min" % [_thousands(sim.money), "+" if sim.net() >= 0.0 else "-", absf(sim.net())]
+	var guide := sim.guide()
+	_urgent = guide.target in ["breaker", "router"]
+	if guide.text != _objective.text:
+		_objective.text = guide.text
+		# The message that has just said the same is enough.
+		_objective_left = 0.0 if _toast_left > 0.0 and _toast.text == guide.text else OBJECTIVE_SECONDS
+	# One line at most: what goes wrong first, then prizes. The rest is in the folder.
+	var troubles := alerts(sim)
+	if _urgent and not troubles.is_empty():
+		troubles.remove_at(0) # The strip above already says it.
+	var waiting := sim.tasks.waiting().size()
+	var building := sim.checklist().any(func(step: Array) -> bool: return not step[1])
+	_note.text = troubles[0] if not troubles.is_empty() else Lang.t("Prizes to collect: %d (key T)", [waiting]) if waiting > 0 else Lang.t("Garage and tasks (key T)") if building else ""
+	_note.add_theme_color_override("font_color", BAD if not troubles.is_empty() else GOOD if waiting > 0 else DIM)
+	_note.visible = _note.text != ""
+
+	_held_box.visible = sim.held != ""
+	if sim.held != "":
+		_held.text = Lang.t("%s    %s    Right click: put back", [PartDB.display_name(sim.held), PartDB.specs(sim.held)])
+
+
+## How the garage is doing, for the folder.
+static func report(sim: GameSim) -> Array[String]:
+	var lines: Array[String] = []
 	lines.append(Lang.t("Room %.0f °C    Power %d / %d W", [sim.temperature, int(sim.circuit_load()), int(sim.circuit_limit())]))
 	if sim.compute("tf") > 0.0:
 		lines.append(Lang.t("Compute %.1f TF    Memory %d GB", [sim.speed(), int(sim.compute("ram"))]))
@@ -189,38 +197,25 @@ func _update_status(sim: GameSim) -> void:
 		lines.append(Lang.t("Blubi (E): +$%.1f/min", [sim.mascot.earning(sim.upkeep.online)]))
 	else:
 		lines.append(Lang.t({"clean": "Blubi (E): cleaning", "watch": "Blubi (E): on watch"}.get(sim.mascot.task, "Blubi (E): with you")))
-	_stats.text = "\n".join(lines)
-	_stats_box.visible = not lines.is_empty()
-	var alerts: Array[String] = []
-	if sim.tripped:
-		alerts.append(Lang.t("Breaker tripped"))
-	if sim.throttle() < 1.0:
-		alerts.append(Lang.t("Too hot: running at %d%% speed", [int(sim.throttle() * 100)]))
-	if not sim.upkeep.online:
-		alerts.append(Lang.t("No internet: users are not paying"))
-	if sim.broke:
-		alerts.append(Lang.t("No money: half speed, the crew stopped"))
-	if sim.upkeep.dust > 0.35:
-		alerts.append(Lang.t("Dust: %d%% less cooling", [int(sim.upkeep.dust * Upkeep.DUST_LOSS * 100.0)]))
-	if sim.upkeep.wear > 0.35:
-		alerts.append(Lang.t("Wear: %d%% less speed", [int(sim.upkeep.wear * Upkeep.WEAR_LOSS * 100.0)]))
-	_alerts.text = "\n".join(alerts)
-	_alerts.visible = _alerts.text != ""
-	_objective.text = sim.guide().text
-	var steps := sim.checklist()
-	var building := steps.any(func(step: Array) -> bool: return not step[1])
-	if not building:
-		steps.assign(sim.tasks.next(3).map(func(task: Dictionary) -> Array: return [Lang.t(task.text), false]))
-	var waiting := sim.tasks.waiting().size()
-	_steps_title.text = Lang.t("Build your PC") if building else Lang.t("Tasks (key T)")
-	_prizes.text = Lang.t("Prizes to collect: %d (key T)", [waiting])
-	_prizes.visible = waiting > 0
-	_update_steps(steps)
-	_steps_box.visible = not steps.is_empty() or waiting > 0
+	return lines
 
-	_held_box.visible = sim.held != ""
-	if sim.held != "":
-		_held.text = Lang.t("%s    %s    Right click: put back", [PartDB.display_name(sim.held), PartDB.specs(sim.held)])
+
+## What is wrong, the most pressing first.
+static func alerts(sim: GameSim) -> Array[String]:
+	var found: Array[String] = []
+	if sim.tripped:
+		found.append(Lang.t("Breaker tripped"))
+	if not sim.upkeep.online:
+		found.append(Lang.t("No internet: users are not paying"))
+	if sim.throttle() < 1.0:
+		found.append(Lang.t("Too hot: running at %d%% speed", [int(sim.throttle() * 100)]))
+	if sim.broke:
+		found.append(Lang.t("No money: half speed, the crew stopped"))
+	if sim.upkeep.dust > 0.35:
+		found.append(Lang.t("Dust: %d%% less cooling", [int(sim.upkeep.dust * Upkeep.DUST_LOSS * 100.0)]))
+	if sim.upkeep.wear > 0.35:
+		found.append(Lang.t("Wear: %d%% less speed", [int(sim.upkeep.wear * Upkeep.WEAR_LOSS * 100.0)]))
+	return found
 
 
 ## Points to the marker while it is out of view.
@@ -245,40 +240,6 @@ func toast(message: String, good: bool = false) -> void:
 	_toast.text = message
 	_toast.add_theme_color_override("font_color", GOOD if good else BAD)
 	_toast_left = 3.2
-
-
-func _update_steps(steps: Array[Array]) -> void:
-	var key := str(steps)
-	if key == _steps_key:
-		return
-	_steps_key = key
-	if _steps.get_child_count() != steps.size():
-		for child in _steps.get_children():
-			child.free()
-		for step in steps:
-			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", 8)
-			_steps.add_child(row)
-			row.custom_minimum_size.y = 26
-			var dot := Control.new()
-			dot.custom_minimum_size = Vector2(20, 18)
-			dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			dot.draw.connect(func() -> void: Notebook.draw_tick(dot, 16.0, bool(dot.get_meta("done", false))))
-			row.add_child(dot)
-			var label := Label.new()
-			_style(label, 21, DIM, row)
-			label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	var current := true
-	for i in steps.size():
-		var done: bool = steps[i][1]
-		var dot := _steps.get_child(i).get_child(0) as Control
-		dot.set_meta("done", done)
-		dot.queue_redraw()
-		var label := _steps.get_child(i).get_child(1) as Label
-		label.text = steps[i][0]
-		label.add_theme_color_override("font_color", Color(DIM, 0.8) if done else Paper.PEN if current else Color(Paper.PEN, 0.62))
-		if not done:
-			current = false
 
 
 static func _thousands(value: float) -> String:

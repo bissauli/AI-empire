@@ -8,7 +8,7 @@
 | `game/` | 3D view and UI. Reads the sim; changes it only through `GameSim` methods. |
 | `sim/crew.gd`, `sim/mascot.gd`, `sim/upkeep.gd` | The girls and their roles, Blubi (stages, jobs, advice, pranks), and dust, wear, mess and the router. |
 | `sim/delivery.gd`, `game/delivery_view.gd` | Parts on their way, and the courier (Hiyori) who brings them and takes the signature. |
-| `sim/tasks.gd`, `game/notebook.gd` | The notebook of tasks (key T): what each one asks for, its prize, and the folder that shows them. |
+| `sim/tasks.gd`, `game/notebook.gd` | The folder (key T): the state of the garage with the build checklist, and the tasks with what each one asks for and its prize. |
 | `sim/cheats.gd`, `game/debug_menu.gd` | The F2 shortcuts for testing. Only in debug builds. |
 | `game/paper.gd` | The look of the interface: torn paper, school sheets, folders and the theme. `cutout.gd` makes titles of cut-out letters, `polaroid.gd` the photos. |
 | `data/es.json` | Spanish text, keyed by the English text. |
@@ -40,6 +40,7 @@
   `PORT_*` nodes are connectors (Y points out along the cable), `SLOT_*` nodes are seats.
 - Do not edit the generated `.glb` files by hand: change their script and rebuild. Parts, plugs and cases come from the pack.
 - Tails hang and swing by physics. They are stiff only in a fright, hide when she is sad and wag when she is happy (the `crew` suite checks it).
+- The HUD keeps only the money and one line of news. Hints pass and leave; anything to consult goes in the folder (`game/notebook.gd`).
 - No list of controls anywhere on screen (title, HUD, menus).
 - The player looks at Blubi from above: her bangs end over her brows and she raises her head, or her face is lost.
 - Interface pieces come from `Paper` (`strip`, `sheet`, `card`, `cut`, `folder`); do not add flat dark boxes. Text on them is dark: `Paper.ink_on` picks it.

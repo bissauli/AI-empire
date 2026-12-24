@@ -177,6 +177,16 @@ func _menus() -> void:
 	main.player.enabled = true
 	await _press("tasks")
 	check(main.notebook.visible and not main.player.enabled, "T opens the notebook")
+	main.notebook._page = Notebook.GARAGE
+	main.notebook.refresh()
+	check(main.notebook._shown.contains(Hud.report(sim)[0]) and main.notebook._shown.contains(sim.guide().text), "the folder tells how the garage is doing")
+	var hud: Hud = main.hud
+	hud.toast("test")
+	hud._process(0.01)
+	check(hud._toast_box.visible and not hud._objective_box.visible, "a message and the hint do not pile up")
+	hud._process(60.0)
+	hud._process(60.0)
+	check(not hud._toast_box.visible and hud._objective_box.visible == hud._urgent, "hints leave by themselves")
 	var money := sim.money
 	main.notebook.claimed.emit("sign")
 	await _frames()
