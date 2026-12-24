@@ -157,7 +157,7 @@ func _watch_player(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
 		return
-	var way := _courier.to_local(camera.global_position) - Vector3(0, 1.47, 0)
+	var way := _courier.to_local(camera.global_position) - _figure.eyes()
 	var aside := atan2(-way.x, -way.z)
 	_figure.look = Vector2(aside, atan2(way.y, Vector2(way.x, way.z).length())) if absf(aside) < Worker.SEES else Vector2.ZERO
 

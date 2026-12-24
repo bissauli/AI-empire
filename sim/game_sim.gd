@@ -77,6 +77,8 @@ var delivery := Delivery.new()
 var crew := Crew.new()
 var mascot := Mascot.new()
 var tasks := Tasks.new()
+var hiring := Hiring.new()
+var bounties := Bounties.new()
 
 var _rating := {} ## Last rating of the current AI.
 var _rating_wait := 0.0
@@ -89,7 +91,7 @@ var _rng := RandomNumberGenerator.new()
 
 func circuit_limit() -> float:
 	var garage := 2400.0 if circuit_upgraded else 650.0
-	return garage * (Crew.CIRCUIT if crew.working("electrician", self) else 1.0) + (Rack.FEED_WATTS if rack.owned else 0.0)
+	return garage * crew.gain("electrician", Crew.CIRCUIT, self) + (Rack.FEED_WATTS if rack.owned else 0.0)
 
 
 ## What the PC draws in `p_mode`, or as it is set now.
@@ -113,7 +115,7 @@ func compute(key: String) -> float:
 
 ## Dollars per minute for electricity.
 func bill(p_mode: String = "") -> float:
-	return circuit_load(p_mode) * POWER_PRICE * (Crew.BILL if crew.working("electrician", self) else 1.0) if not tripped else 0.0
+	return circuit_load(p_mode) * POWER_PRICE * crew.gain("electrician", Crew.BILL, self) if not tripped else 0.0
 
 
 func wages() -> float:
@@ -125,16 +127,16 @@ func net() -> float:
 	return earning() - bill() - wages()
 
 
-## Training steps per second, everything counted.
+## Training steps per second, everything counted. Jobs for clients take their share first.
 func speed() -> float:
 	var tf := rig.total("tf") * float(MODES[mode].speed) * (1.0 - Upkeep.WEAR_LOSS * upkeep.wear) + rack.total("tf")
 	var style := float(TextModel.STYLES[model().style][0]) if model() != null else 1.0
-	return tf * style * throttle() * (Crew.SPEED if crew.working("engineer", self) else 1.0) * (BROKE_SPEED if broke else 1.0)
+	return tf * (1.0 - bounties.share()) * style * throttle() * crew.gain("engineer", Crew.SPEED, self) * (BROKE_SPEED if broke else 1.0)
 
 
 ## What renting out the PC pays each minute.
 func rent_offer() -> float:
-	return RENT * sqrt(rig.total("tf") * float(MODES[mode].speed) * (1.0 - Upkeep.WEAR_LOSS * upkeep.wear)) * throttle()
+	return RENT * sqrt(rig.total("tf") * float(MODES[mode].speed) * (1.0 - Upkeep.WEAR_LOSS * upkeep.wear) * (1.0 - bounties.share())) * throttle()
 
 
 func throttle() -> float:
@@ -150,7 +152,7 @@ func earning() -> float:
 
 
 func income_per_minute() -> float:
-	return users() * PAY_PER_USER * (Crew.PAY if crew.working("support", self) else 1.0)
+	return users() * PAY_PER_USER * crew.gain("support", Crew.PAY, self)
 
 
 func users() -> float:
@@ -366,13 +368,39 @@ func set_renting(enabled: bool) -> String:
 	return _done()
 
 
+## Asks a candidate to come to the garage.
+func invite(role: String) -> String:
+	return _finish(hiring.invite(role, self))
+
+
+## One of Hiring.questions() for whoever is sitting here.
+func ask_candidate(index: int) -> String:
+	var reason := hiring.ask(index, self)
+	if reason == "":
+		tasks.note("interview", self)
+	return _finish(reason)
+
+
+## Sends her home to improve those things. She comes back with another résumé.
+func postpone_candidate(kinds: Array) -> String:
+	return _finish(hiring.postpone(kinds, self))
+
+
+func turn_down_candidate() -> String:
+	return _finish(hiring.turn_down(self))
+
+
+## Signs the contract with whoever is sitting here. She starts to work, and to be paid, at that moment.
 func hire(role: String) -> String:
 	if role in crew.hired:
 		return Lang.t("She already works here.")
 	if not role in crew.known:
 		return Lang.t("She is not available yet.")
+	if hiring.visitor != role or not hiring.arrived():
+		return Lang.t("Interview her first: invite her from the computer.")
 	if not _pay(float(Crew.ROLES[role].fee)):
 		return Lang.t("Not enough money.")
+	hiring.hired()
 	crew.hired.append(role)
 	happened.emit("hired", {"role": role})
 	return _done()
@@ -382,6 +410,28 @@ func dismiss(role: String) -> String:
 	if not role in crew.hired:
 		return Lang.t("She does not work here.")
 	crew.hired.erase(role)
+	return _done()
+
+
+## Takes a job that came by mail.
+func accept_bounty(id: String) -> String:
+	return _finish(bounties.accept(id, self))
+
+
+func drop_bounty(id: String) -> String:
+	return _finish(bounties.drop(id))
+
+
+func collect_bounty(id: String) -> String:
+	return _finish(bounties.collect(id, self))
+
+
+func buy_job_slot() -> String:
+	if bounties.extra:
+		return Lang.t("Already installed.")
+	if not _pay(Bounties.EXTRA_SLOT):
+		return Lang.t("Not enough money.")
+	bounties.extra = true
 	return _done()
 
 
@@ -669,7 +719,7 @@ func _tick_user_data(delta: float) -> void:
 			item = candidate
 	if item == null or item.users < 1.0 or item.sentences.is_empty():
 		return
-	_user_data += item.users * delta / USER_DATA_SECONDS * (2.0 if crew.working("curator", self) else 1.0)
+	_user_data += item.users * delta / USER_DATA_SECONDS * crew.gain("curator", 2.0, self)
 	if _user_data < 1.0:
 		return
 	_user_data = 0.0
@@ -726,14 +776,13 @@ func tick(delta: float) -> void:
 	delivery.tick(self, delta)
 	upkeep.tick(self, delta, _rng)
 	crew.tick(self, delta, _rng)
+	hiring.tick(self, delta)
+	bounties.tick(self, delta, _rng)
 	mascot.tick(self, delta, _rng)
 	tasks.tick(self, delta)
 	_tick_money(delta)
 	var leaving := Mascot.LOYALTY[mascot.stage] if mascot.doing("follow") else 1.0
-	if crew.working("network", self):
-		leaving *= Crew.LOYALTY
-	if crew.working("support", self):
-		leaving *= Crew.PATIENCE
+	leaving *= crew.gain("network", Crew.LOYALTY, self) * crew.gain("support", Crew.PATIENCE, self)
 	for item in models:
 		item.users *= exp(-delta / USER_LIFE * leaving * (1.0 - TextModel.CARE_LOYALTY * item.care))
 	if not powered:
@@ -783,7 +832,7 @@ func checklist() -> Array[Array]:
 	return steps
 
 
-## The next useful thing to do: {"text", "target"}. Targets are "shelf", "part:<id>", "slot:<slot>",
+## The next useful thing to do: {"text", "target"}. Targets are "shelf", "part:<id>", "slot:<slot>", "visitor",
 ## "outlet", "power", "computer", "breaker", "bay:<n>" (a server's front), "panel:<n>" (its controls) or "".
 func guide() -> Dictionary:
 	if tripped:
@@ -792,6 +841,8 @@ func guide() -> Dictionary:
 		return _guide_held()
 	if delivery.arrived():
 		return _hint(Lang.t("The courier is at the door. Sign for your delivery."), "delivery")
+	if hiring.arrived():
+		return _hint(Lang.t("%s is here for her interview. Sit down with her.", [Crew.ROLES[hiring.visitor].name]), "visitor")
 	if not upkeep.online and users() >= 1.0:
 		return _hint(Lang.t("The internet is down. Restart the router."), "router")
 	for slot: String in BUILD_ORDER:
@@ -883,6 +934,7 @@ func to_dict() -> Dictionary:
 		"circuit_upgraded": circuit_upgraded, "box_fans": box_fans, "cooling_unit": cooling_unit, "temperature": temperature,
 		"rack": rack.to_dict(), "mode": mode, "breaker_resets": breaker_resets,
 		"upkeep": upkeep.to_dict(), "crew": crew.to_dict(), "mascot": mascot.to_dict(), "tasks": tasks.to_dict(),
+		"hiring": hiring.to_dict(), "bounties": bounties.to_dict(),
 		"active_model": active_model, "published": published.duplicate(), "garage_done": garage_done,
 		"ais": models.map(func(item: TextModel) -> Dictionary: return item.to_dict()),
 	}
@@ -921,9 +973,15 @@ static func from_dict(data: Variant) -> GameSim:
 	if data.has("rack") and not (data.rack is Dictionary and sim.rack.load_dict(data.rack)):
 		return null
 	# So do saves from before the crew, the dust, Blubi and the notebook.
-	for part: Array in [[sim.upkeep, "upkeep"], [sim.crew, "crew"], [sim.mascot, "mascot"], [sim.tasks, "tasks"]]:
+	for part: Array in [[sim.upkeep, "upkeep"], [sim.crew, "crew"], [sim.mascot, "mascot"], [sim.tasks, "tasks"], [sim.bounties, "bounties"]]:
 		if data.get(part[1]) is Dictionary:
 			part[0].load_dict(data[part[1]])
+	if data.get("hiring") is Dictionary:
+		sim.hiring.load_dict(data.hiring, sim.crew)
+	else: # Whoever was waiting in the garage in an older save has now sent her résumé.
+		for role in sim.crew.known:
+			if not role in sim.crew.hired:
+				sim.hiring.applied(role)
 	sim.mode = str(data.get("mode", "normal")) if MODES.has(data.get("mode", "normal")) else "normal"
 	sim.breaker_resets = maxi(0, int(data.get("breaker_resets", 0)))
 	sim.cooling_unit = bool(data.get("cooling_unit", false))
@@ -959,8 +1017,7 @@ func _tick_thermals(delta: float) -> void:
 		cooling += float(COOLING_UNIT.cooling)
 	if powered:
 		cooling += rig.total("cooling") * rig.airflow() * (1.0 - Upkeep.DUST_LOSS * upkeep.dust)
-	if crew.working("cooler", self):
-		cooling *= Crew.COOLING
+	cooling *= crew.gain("cooler", Crew.COOLING, self)
 	var excess := temperature - AMBIENT
 	var passive := excess * 0.08 * (2.6 if door_open else 1.0)
 	temperature = clampf(temperature + (heat * 0.012 - passive - excess * cooling * 0.0025) * delta, AMBIENT, 105.0)

@@ -26,10 +26,12 @@ const LIST: Array[Dictionary] = [
 	{"id": "publish", "page": 3, "prize": 30, "text": "Publish it", "how": "Plug the cable into the Internet. Its users pay every minute."},
 	{"id": "pack", "page": 3, "prize": 20, "text": "Buy a data pack", "how": "In Memory. The cheap one brings junk."},
 	{"id": "rent", "page": 3, "prize": 15, "text": "Rent your PC out", "how": "Training rig, power and money. It cannot train meanwhile."},
-	{"id": "hire", "page": 4, "prize": 30, "text": "Hire someone", "how": "They come to ask for work when you know their job. Computer, Team."},
+	{"id": "interview", "page": 4, "prize": 15, "text": "Interview someone", "how": "They write to you when you know their job. Computer, Team, Résumés: read one, invite her and sit down with her."},
+	{"id": "hire", "page": 4, "prize": 30, "text": "Sign a contract with someone", "how": "After the questions. If something is not right, ask her to come back another day."},
 	{"id": "talk", "page": 4, "prize": 10, "text": "Talk to one of the girls", "how": "Click her. She tells you about her job."},
 	{"id": "scold", "page": 4, "prize": 5, "text": "Scold one of the girls", "how": "Look at her and press R. Watch her tail."},
 	{"id": "order", "page": 4, "prize": 15, "text": "Give Blubi a job", "how": "Press E: the tablet, cleaning or keeping watch."},
+	{"id": "bounty", "page": 5, "prize": 30, "text": "Finish a job for a client", "how": "Computer, Mail. It uses part of the PC for a while; collect the money when it is done."},
 	{"id": "rack", "page": 5, "prize": 100, "text": "Buy a server rack", "how": "It is in the shop and has its own power line."},
 	{"id": "server", "page": 5, "prize": 200, "text": "Put a server online", "how": "Mount a switch and a server, connect it, slide it in and turn it on."},
 	{"id": "goal", "page": 5, "prize": 250, "text": "Publish an AI with a score of 8", "how": "More memory, more sentences that look alike, and patience."},
@@ -77,7 +79,7 @@ func _is_so(id: String, sim: GameSim) -> bool:
 		"create": return not sim.models.is_empty()
 		"teach": return sim.models.any(func(item: TextModel) -> bool: return item.sentences.size() >= 10)
 		"publish": return not sim.published.is_empty()
-		"hire": return not sim.crew.hired.is_empty()
+		"interview", "hire": return not sim.crew.hired.is_empty()
 		"rack": return sim.rack.owned
 		"server": return sim.rack.online() > 0
 		"goal": return sim.garage_done

@@ -8,9 +8,10 @@ const LIST: Array[Array] = [ ## [id, page, name]
 	["money_1", 0, "+ $1,000"], ["money_2", 0, "+ $20,000"], ["broke", 0, "Lose all the money"],
 	["minute", 0, "Skip 1 minute"], ["ten", 0, "Skip 10 minutes"], ["deliver", 0, "Deliver the order now"],
 	["surprise", 0, "Free order: 3 parts"], ["train", 0, "Teach and train an AI"], ["users", 0, "+ 50 users"],
+	["mail", 0, "Three new letters"], ["jobs", 0, "Finish the clients' jobs"],
 	["trip", 1, "Trip the breaker"], ["outage", 1, "Cut the internet"], ["mess", 1, "Throw things on the floor"],
 	["dust", 1, "Fill the PC with dust"], ["wear", 1, "Wear the PC out"], ["heat", 1, "Heat the PC"], ["fix", 1, "Fix everything"],
-	["build", 2, "Build the PC and turn it on"], ["parts", 2, "One of every part"], ["known", 2, "Everyone asks for work"], ["hire", 2, "Hire everyone"],
+	["build", 2, "Build the PC and turn it on"], ["parts", 2, "One of every part"], ["known", 2, "Everyone asks for work"], ["visit", 2, "A candidate arrives now"], ["hire", 2, "Hire everyone"],
 	["fire", 2, "Dismiss everyone"], ["blubi", 2, "Blubi: next stage"], ["blubi_0", 2, "Blubi: first stage"], ["rack", 2, "Rack with a server"], ["power", 2, "Better circuit and cooling"],
 	["task", 3, "Finish the next task"], ["tasks", 3, "Finish every task"], ["forget", 3, "Forget every task"],
 ]
@@ -71,10 +72,41 @@ static func run(id: String, sim: GameSim) -> String:
 			for role in Crew.ORDER:
 				if not role in sim.crew.known:
 					sim.crew.known.append(role)
+					sim.hiring.applied(role)
 					sim.happened.emit("unlocked", {"role": role})
 				if id == "hire" and not role in sim.crew.hired:
+					if sim.hiring.visitor == role:
+						sim.hiring.hired()
 					sim.crew.hired.append(role)
 					sim.happened.emit("hired", {"role": role})
+		"visit":
+			if sim.hiring.visitor == "":
+				for role: String in sim.hiring.away: # Whoever is away comes back first.
+					sim.hiring.away[role] = 0.01
+				sim.hiring.tick(sim, 0.1)
+				for role in Crew.ORDER:
+					if role in sim.crew.hired:
+						continue
+					if not role in sim.crew.known:
+						sim.crew.known.append(role)
+						sim.hiring.applied(role)
+					sim.hiring.invite(role, sim)
+					break
+			if sim.hiring.visitor == "":
+				return Lang.t("Everyone works here already.")
+			sim.hiring.wait = minf(sim.hiring.wait, 0.01)
+		"mail":
+			var came := 0
+			for i in 3:
+				came += 1 if sim.bounties.write(sim, sim._rng) != "" else 0
+			if came == 0:
+				return Lang.t("The mailbox is full.")
+		"jobs":
+			if sim.bounties.working().is_empty():
+				return Lang.t("There is no job to finish.")
+			for job in sim.bounties.working():
+				job.left = 0.0
+				sim.happened.emit("bounty_done", {"id": job.id, "pay": job.pay})
 		"fire": sim.crew.hired.clear()
 		"blubi":
 			if sim.mascot.stage >= Mascot.STAGES.size() - 1:

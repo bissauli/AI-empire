@@ -1,4 +1,4 @@
-"""Builds the router, the care kit of the PC and what ends up on the floor.
+"""Builds the router, the care kit of the PC, what ends up on the floor and the furniture of the interviews.
 
 blender -b --factory-startup --python tools/blender/build_items.py [-- router air_duster thermal_paste mess_can ...]
 
@@ -309,11 +309,38 @@ def _disc(points):
     return bm
 
 
+def stool(k):
+    """Without a back, so that a tail hangs free. Its seat is 0.46 m high."""
+    for i in range(4):
+        a = (i + 0.5) / 4 * math.tau
+        x, z = math.cos(a), math.sin(a)
+        k.tube([(x * 0.115, 0.415, z * 0.115), (x * 0.165, 0.008, z * 0.165)], 0.0145, "wood", OAK, 12)
+        k.rod(0.0185, 0.012, (x * 0.165, 0, z * 0.165), "plain", DARK, 14)
+    k.tube([(math.cos(i / 28 * math.tau) * 0.147, 0.17, math.sin(i / 28 * math.tau) * 0.147) for i in range(29)], 0.0075, "metal", STEEL, 8)
+    k.rod(0.150, 0.022, (0, 0.402, 0), "wood", OAK, 36, 0.005)
+    k.lathe([(0, 0.424), (0.150, 0.424), (0.163, 0.431), (0.166, 0.441), (0.160, 0.452), (0.140, 0.459), (0, 0.461)], (0, 0, 0), "fabric", TEAL, 40)
+    k.rod(0.011, 0.004, (0, 0.459, 0), "plain", ORANGE, 16, 0.001)
+
+
+def side_table(k):
+    """A round table for two, with two mugs and the pen for the contract."""
+    k.rod(0.255, 0.024, (0, 0.496, 0), "wood", OAK, 48, 0.006)
+    k.rod(0.024, 0.47, (0, 0.026, 0), "metal", DARK, 20)
+    k.lathe([(0, 0), (0.165, 0), (0.170, 0.006), (0.150, 0.016), (0.045, 0.030), (0.026, 0.050), (0, 0.050)], (0, 0, 0), "metal", DARK, 40)
+    for x, z, code, turn in ((-0.135, 0.085, CORAL, 40), (0.140, -0.095, TEAL, 215)):
+        k.lathe([(0, 0), (0.031, 0), (0.0345, 0.004), (0.0355, 0.076), (0.0345, 0.079), (0.0325, 0.078), (0.0315, 0.012), (0, 0.010)], (x, 0.520, z), "gloss", code, 32)
+        k.rod(0.0318, 0.002, (x, 0.586, z), "gloss", "5a3524", 28, 0.0005)
+        where = at(x, 0.560, z, turn)
+        k.tube([where @ Vector((0.034 + math.sin(i / 10 * math.pi) * 0.024, math.cos(i / 10 * math.pi) * 0.022, 0)) for i in range(11)], 0.0048, "gloss", code, 8)
+    k.box((0.150, 0.0012, 0.212), at(0.010, 0.5207, 0.010, 78), "plain", WHITE, 0)
+    k.tube([(0.070, 0.5255, 0.075), (-0.040, 0.5255, 0.112)], 0.0042, "plain", "2f4f9a", 10)
+
+
 if __name__ == "__main__":
-    makers = {f.__name__: f for f in (router, air_duster, thermal_paste, mess_can, mess_cup, mess_fish, mess_paper, mess_peel, mess_sock)}
+    makers = {f.__name__: f for f in (stool, side_table, router, air_duster, thermal_paste, mess_can, mess_cup, mess_fish, mess_paper, mess_peel, mess_sock)}
     names = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     for name in names or makers:
         random.seed(5)
         kit = Kit(name)
         makers[name](kit)
-        finish([kit], 0.07)
+        finish([kit], 0.30 if name in ("stool", "side_table") else 0.07)

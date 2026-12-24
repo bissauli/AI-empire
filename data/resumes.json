@@ -1,0 +1,508 @@
+{
+	"questions": [
+		"What did you learn in your studies?",
+		"Why did you leave your last job?",
+		"What would you fix first in this garage?",
+		"How do you get on with the others?",
+		"How did you work out your wage?",
+		"What do you do when something goes wrong?"
+	],
+	"roles": {
+		"engineer": {
+			"age": 22,
+			"studies": [
+				"Electronic Engineering, Alder Institute. I passed Thermodynamics on the third try and I hugged the examiner.",
+				"Course: reading a motherboard by ear. Yes, it exists. I was the only student.",
+				"My grandpa's radio, aged seven. I took it apart in one afternoon and put it back together in two years."
+			],
+			"about": "I am loud, quick and my hands are always black with paste. If a fan makes a strange noise I cannot sleep until I find out why.",
+			"want": "I want to look after one PC from the day it is born, not a hundred that I never see again.",
+			"hobby": "I collect screws. I have 1,204.",
+			"hello": "Hi! Wow, so this is the famous PC? Sorry. The interview. Yes.",
+			"closing": "That is all three! So... do I get a screwdriver?",
+			"sign": "Where do I sign? Here? And here? Done! Can I open the PC now?",
+			"later": "Fair enough. I will practise and come back with better hands!",
+			"no": "Oh... all right. If it makes a strange noise, call me anyway.",
+			"back": "I did my homework! Look at my résumé, the ink is still wet.",
+			"doubts": {
+				"skill": {
+					"asked": 5,
+					"line": "Six months in a repair shop. Fast, and learning to be tidy.",
+					"better": "Six months in a repair shop, and a course on order: every screw has its box now.",
+					"answer": "I take everything apart at once. Then I look for the screws. It can take a while.",
+					"after": "I stop, I take a photo and I put each screw in its box. Then I open it.",
+					"wish": "Be tidy: do not lose the screws."
+				},
+				"pay": {
+					"asked": 4,
+					"line": "Asks for $5 a minute, tools included.",
+					"better": "Asks for $4 a minute. She brings her own tools.",
+					"answer": "One of those dollars is for the tools I lose. I lose a lot of tools.",
+					"after": "I counted again without the lost tools. It is a dollar less!",
+					"wish": "Do not charge for the tools you lose."
+				}
+			},
+			"answers": {
+				"0": "That heat is the enemy, and that paste goes on the chip and not on the sandwich.",
+				"1": "The shop closed. It was not me! It really was not me. It was the plumbing.",
+				"2": "The PC, of course! The parts work loose while it runs. I can hear it from here.",
+				"3": "Great! I talk a lot, but I lend my gloves to everybody."
+			},
+			"look": "grease",
+			"heading": "RÉSUMÉ final FINAL (this one)",
+			"titles": [
+				"Where they taught me",
+				"Where they let me touch things",
+				"Me, in short",
+				"What I am brilliant at",
+				"What I am told off for",
+				"The money bit"
+			],
+			"jobs": [
+				"Arcade \"Coin Dragon\": I fixed the claw machine so well that it started to give prizes. They let me go.",
+				"Neighbour's toaster, 14 repairs. It now toasts only one side, but WHAT a side."
+			],
+			"good": "I can tell which fan is dying from the next room, asleep.",
+			"bad": "I put a screwdriver behind my ear and then I look for it for an hour.",
+			"quote": [
+				"She fixed my toaster. I did not say it was broken.",
+				"Mrs Ibarra, neighbour"
+			],
+			"ps": "P.S. The stain is thermal paste. The other one is jam."
+		},
+		"electrician": {
+			"age": 24,
+			"studies": [
+				"Licensed electrician, Harbour Trade School. Top of the class, and the only one with both eyebrows at the end.",
+				"Course: safety at heights and in the rain. The exam was on a Tuesday, up a mast, in the rain.",
+				"First aid. I have used it four times, always on men who said \"it is only 220\"."
+			],
+			"about": "Cheerful until I see a bad cable. Then I am very serious. Yellow is my colour because everybody sees me coming.",
+			"want": "Your breaker trips so often that the whole street knows it. I want to be the one who stops that.",
+			"hobby": "I repair old lamps and give them away.",
+			"hello": "Good to meet you. I already looked at your panel on the way in. We have to talk.",
+			"closing": "Three questions, three answers. The current is on your side.",
+			"sign": "Signed. Rule one: nobody touches the panel with wet hands.",
+			"later": "Noted. I will study that and come back.",
+			"no": "No hard feelings. Please, do not put a coin in the fuse box.",
+			"back": "I am back, with a new diploma and the same helmet.",
+			"doubts": {
+				"skill": {
+					"asked": 0,
+					"line": "Two years wiring houses.",
+					"better": "Two years wiring houses, and a new course on computer rooms.",
+					"answer": "Houses, all of it. I have never worked on a circuit that feeds computers.",
+					"after": "Houses first. Now computer rooms too: I passed with a 10.",
+					"wish": "Study how a computer room is wired."
+				},
+				"pay": {
+					"asked": 1,
+					"line": "Asks for $6 a minute, with a danger bonus.",
+					"better": "Asks for $5 a minute, without the danger bonus.",
+					"answer": "I worked on roofs in the storm. I still charge the bonus for it, out of habit.",
+					"after": "The roofs. In here there is a roof over me, so I took the bonus off.",
+					"wish": "There is no storm in here: take the bonus off."
+				}
+			},
+			"answers": {
+				"2": "The panel. With me the limit goes up and the bill goes down.",
+				"3": "Well! I bring coffee. I only shout one word, and it is \"careful\".",
+				"4": "It is what the trade school recommends. I save you a good part of it on the bill.",
+				"5": "Power off, breathe, look for the smell. In that order."
+			},
+			"look": "hazard",
+			"heading": "READ BEFORE CONNECTING",
+			"titles": [
+				"Certificates in force",
+				"Incidents worked",
+				"Warning label",
+				"Rated for",
+				"Do not expose to",
+				"Consumption"
+			],
+			"jobs": [
+				"The lighthouse at Punta Clara: I changed the bulb. Forty ships said thank you with the horn, at 4 a.m.",
+				"The town's Christmas lights: 9,000 bulbs, no blackout. The year before me there were three, and one goat."
+			],
+			"good": "Staying calm when it smells of burning. And finding what smells.",
+			"bad": "Extension leads plugged into extension leads. I have cried over less.",
+			"quote": [
+				"She told off my kettle. The kettle has behaved ever since.",
+				"The keeper of the lighthouse"
+			],
+			"ps": "P.S. If you are reading this next to a puddle, please move."
+		},
+		"cleaner": {
+			"age": 19,
+			"studies": [
+				"Secondary school, with a prize for the tidiest locker. There was only one locker prize. I still have it!",
+				"Hotel Management, in the evenings. I sit at the front so that nobody sees me blush.",
+				"My grandmother's stain notebook, all 212 pages. Coffee is on page 9. Dragon fruit is on page 180."
+			],
+			"about": "I am shy at first, but a clean floor makes me sing. I sing quietly, do not worry.",
+			"want": "I saw the dust through the door and I felt sorry for the fans.",
+			"hobby": "I press flowers between the pages of my notebooks.",
+			"hello": "H-hello. I wiped my shoes twice. Is this chair for me?",
+			"closing": "Those were the three... Did I do all right?",
+			"sign": "Really? Thank you! I will start with that corner. And that one.",
+			"later": "I understand. I will learn it properly, I promise!",
+			"no": "Oh. Thank you for your time. I... I left the chair clean.",
+			"back": "Hello again! I practised every evening.",
+			"doubts": {
+				"skill": {
+					"asked": 2,
+					"line": "Summers at her aunt's hotel. Has not cleaned a computer yet.",
+					"better": "Summers at her aunt's hotel. Knows how to clean a PC without water.",
+					"answer": "The PC! With a bucket and... no? No water? Oh.",
+					"after": "The PC, with dry air and a soft brush. No water. I know that now!",
+					"wish": "Learn to clean a PC without water."
+				},
+				"pay": {
+					"asked": 4,
+					"line": "Asks for $4 a minute, with her own soap.",
+					"better": "Asks for $3 a minute. The soap is the garage's.",
+					"answer": "The soap is imported from the mountains. It is very good soap, but it is expensive.",
+					"after": "Without the mountain soap it is a dollar less. Yours smells nice too.",
+					"wish": "The garage already has soap."
+				}
+			},
+			"answers": {
+				"0": "To fold a towel into a swan. And that dust always comes back, so you must be patient.",
+				"1": "The summer ended and the hotel closed until next year.",
+				"3": "I am quiet, but I leave notes with little drawings.",
+				"5": "I say sorry, I get the mop, and then I say sorry to the floor."
+			},
+			"look": "flowers",
+			"heading": "Um... my résumé (sorry for the glitter)",
+			"titles": [
+				"Things I have studied",
+				"Places I left shining",
+				"About me, if that is all right",
+				"I think I am good at this",
+				"I am working on it",
+				"If it is not too much"
+			],
+			"jobs": [
+				"Room 7 at the Hotel Magnolia. A guest wrote \"I did not want to step on the floor\". I framed it.",
+				"The school library, as a volunteer. I found eleven lost books, two sandwiches and a tortoise. The tortoise was fine."
+			],
+			"good": "I notice the dust that others stop seeing. And when somebody is sad.",
+			"bad": "I say sorry to furniture. Today I said it to your door.",
+			"quote": [
+				"If she sings, the floor is done. Do not interrupt the song.",
+				"Aunt Mirta, Hotel Magnolia"
+			],
+			"ps": "P.S. The flower is a cornflower. It is for you, even if you say no."
+		},
+		"curator": {
+			"age": 23,
+			"studies": [
+				"Degree in Library Science, North University. I corrected the diploma: it had a typing error.",
+				"Thesis: 400 ways of writing the same sentence. The jury asked for a summary. I gave them 12.",
+				"Latin, on my own. Nobody answers me, which is ideal."
+			],
+			"about": "I read everything twice. People say I am cold. I am only reading.",
+			"want": "Your AI repeats itself. It is not its fault: it is what it was given to read.",
+			"hobby": "Tea, silence and crosswords in pen.",
+			"hello": "Good afternoon. I brought my own pen. Shall we begin?",
+			"closing": "That makes three. You ask well.",
+			"sign": "I read all of it, the small print too. I agree.",
+			"later": "A reasonable correction. I will return with it done.",
+			"no": "Understood. There is a repeated comma in your advert, by the way.",
+			"back": "I corrected what you marked. In red, as it should be.",
+			"doubts": {
+				"skill": {
+					"asked": 3,
+					"line": "One year in an archive, alone in the basement.",
+					"better": "One year in an archive. Lately she also asks people what they meant.",
+					"answer": "I prefer paper. If somebody writes something odd I delete it without asking.",
+					"after": "I ask before I delete. It turns out that people like to explain themselves.",
+					"wish": "Ask people before you delete what they wrote."
+				},
+				"pay": {
+					"asked": 1,
+					"line": "Asks for $6 a minute, the same as at the archive.",
+					"better": "Asks for $5 a minute, which is what she needs.",
+					"answer": "They would not raise me to six. I told them that I would get it elsewhere. It is pride, I admit it.",
+					"after": "Over one dollar and some pride. I have let go of both.",
+					"wish": "Do not make me pay for your pride."
+				}
+			},
+			"answers": {
+				"0": "That a good example teaches more than a hundred bad ones.",
+				"2": "The data. Half of what is bought is junk. The hardware can wait.",
+				"4": "By the hour of reading. I read quickly, so you gain.",
+				"5": "I go back to the previous version. There is always a previous version."
+			},
+			"look": "redpen",
+			"heading": "Résumé. Third edition, revised",
+			"titles": [
+				"1. Education",
+				"2. Previous volumes",
+				"3. About the author",
+				"4. Virtues",
+				"5. Errata",
+				"7. Price of this edition"
+			],
+			"jobs": [
+				"Proofreader of instruction manuals. I removed the word \"simply\" 3,118 times. It was never simple.",
+				"Judge at a children's story contest. I gave notes. There were tears. The stories got better."
+			],
+			"good": "I find the wrong piece of data among a million. It looks at me first.",
+			"bad": "I corrected a birthday card. It was mine, and it was from my mother.",
+			"quote": [
+				"She returned my love letter with a mark: 6 out of 10. We are friends now.",
+				"Anonymous, at the request of Anonymous"
+			],
+			"ps": "P.S. There is one mistake left in on purpose. Let us see whether you read carefully."
+		},
+		"network": {
+			"age": 21,
+			"studies": [
+				"Diploma in Networks, by correspondence. The last lesson never arrived. I went to look for it. That was the lesson.",
+				"Course: antennas made from cans. Best range: peaches in syrup.",
+				"Morse. My upstairs neighbour and I talk through the pipes. He is winning at chess."
+			],
+			"about": "I sleep by day and I ping by night. I answer in few words. It saves bandwidth.",
+			"want": "Your line drops so much that I noticed it from my house.",
+			"hobby": "I climb onto the roof to look for signal. And for stars.",
+			"hello": "Hey. Signal is weak in here. I am Rin.",
+			"closing": "Three. End of transmission.",
+			"sign": "Signed. Connected. That router is mine now.",
+			"later": "OK. Updating. Back soon.",
+			"no": "Connection refused. It happens.",
+			"back": "New version of me. Read the changes.",
+			"doubts": {
+				"skill": {
+					"asked": 5,
+					"line": "Kept a game café online, most of the time.",
+					"better": "Kept a game café online. Writes down every fault and its fix.",
+					"answer": "I turn it off and on. If that does not work, I do it again. That is my method.",
+					"after": "I read the log first. Then I turn it off and on. It is much faster.",
+					"wish": "Read the log before you restart things."
+				},
+				"pay": {
+					"asked": 0,
+					"line": "Asks for $7 a minute, night rate.",
+					"better": "Asks for $6 a minute, day or night.",
+					"answer": "Networks. At night, because it was quiet. That is why I charge the night rate, also by day.",
+					"after": "Networks. And that the sun exists. No more night rate.",
+					"wish": "It is daytime: no night rate."
+				}
+			},
+			"answers": {
+				"1": "The café became a yoga studio. Too quiet, even for me.",
+				"2": "The router. When it is down, your users pay nothing.",
+				"3": "Fine. I am better by message.",
+				"4": "Seven is the maximum number of layers. It seemed elegant."
+			},
+			"look": "printout",
+			"heading": "rin.txt (last modified 04:12)",
+			"titles": [
+				"> handshake",
+				"> uptime",
+				"> whoami",
+				"> strong signal",
+				"> packet loss",
+				"> bandwidth cost"
+			],
+			"jobs": [
+				"Mountain shelter, one winter: internet for 6 hikers and 1 very online donkey.",
+				"The whole building uses my wifi. They do not know it is me. The network is called \"ask Rin\"."
+			],
+			"good": "Awake when the line drops. Awake in general.",
+			"bad": "Before noon: request timed out.",
+			"quote": [
+				"k",
+				"Her brother, asked for a reference"
+			],
+			"ps": "P.S. Your wifi password is the name of your street. I did not go in. Change it."
+		},
+		"cooler": {
+			"age": 24,
+			"studies": [
+				"Refrigeration Technician, Institute of the Cold. The heating broke in the second year. Nobody told me.",
+				"Course: big fans and how to respect them. I lost a hat. The fan was right.",
+				"Tea ceremony, two winters. That is where I learned that hot things can also be respected."
+			],
+			"about": "I come from a cold place and I speak slowly. I am never in a hurry, and nothing overheats next to me.",
+			"want": "I would like a job where being cold is a good thing.",
+			"hobby": "Ice sculptures. They do not last, and that is all right.",
+			"hello": "Hello. It is warm in here. I say it as a professional.",
+			"closing": "That was the third one. Take your time to think it over.",
+			"sign": "Good. I will open that door a little. There. Better.",
+			"later": "I see. I will go and cool that idea down.",
+			"no": "That is a cold answer. I like cold. Goodbye.",
+			"back": "I thought about it slowly and I learned it well.",
+			"doubts": {
+				"skill": {
+					"asked": 1,
+					"line": "Three years with the cold rooms of the fish market.",
+					"better": "Three years at the fish market, and a course on cooling processors.",
+					"answer": "I wanted something smaller than a room full of fish. I have never cooled a chip, to be honest.",
+					"after": "I wanted something smaller. I have cooled twelve chips this week, and none of them smelled of fish.",
+					"wish": "Practise with something smaller than a cold room."
+				},
+				"pay": {
+					"asked": 4,
+					"line": "Asks for $5 a minute, ice included.",
+					"better": "Asks for $4 a minute, without ice.",
+					"answer": "Four for me and one for the ice. I bring a lot of ice.",
+					"after": "Four. I learned that a computer does not want ice.",
+					"wish": "No ice near the PC, please."
+				}
+			},
+			"answers": {
+				"0": "That cold does not exist. We only take the heat somewhere else.",
+				"2": "The air. It goes round and round in here. It should come in and leave.",
+				"3": "Well. They sit next to me in summer.",
+				"5": "Nothing, for three seconds. Then the right thing."
+			},
+			"look": "frost",
+			"heading": "Slowly, my résumé",
+			"titles": [
+				"What I learned, without hurry",
+				"Cold places where I was happy",
+				"How I am",
+				"What I do well",
+				"What takes me a while",
+				"What I would need"
+			],
+			"jobs": [
+				"Ice hotel, one season. My room melted in April. It was beautiful until the end.",
+				"Penguin house at the zoo: I looked after the air. They followed me in a line. I have not felt so understood since."
+			],
+			"good": "I put my hand near a machine and I know how many degrees it has. I am wrong by one.",
+			"bad": "I answer messages. In a day or two. With care.",
+			"quote": [
+				"We argued once. She waited for me to cool down. I did.",
+				"Bruno, fish market"
+			],
+			"ps": "P.S. I wrote this in the cold room. That is why the ink is a little stiff."
+		},
+		"support": {
+			"age": 20,
+			"studies": [
+				"Communication, second year, evening classes. I know the caretaker, his wife and his three dogs.",
+				"Course: smiling on the phone. They can hear it! Try it! See?",
+				"Sign language, because everybody deserves gossip."
+			],
+			"about": "I love people! I remember names, birthdays and the name of everybody's cat.",
+			"want": "Your users write and nobody answers them. It breaks my heart!",
+			"hobby": "I send letters. Real ones, with stamps!",
+			"hello": "Hi hi! I am so happy to be here! I practised this in the mirror.",
+			"closing": "That was the last one? It went by so fast!",
+			"sign": "Yes! Yes! I am going to tell my mum! Then I start.",
+			"later": "Oh! That is really good advice. See you soon!",
+			"no": "Oh... It is fine! I will send you a postcard.",
+			"back": "Me again! I worked very hard on it!",
+			"doubts": {
+				"skill": {
+					"asked": 0,
+					"line": "A year on the phone at a toy shop.",
+					"better": "A year on the phone at a toy shop. Now she also knows how an AI works.",
+					"answer": "To listen! About AIs, I know nothing. If they ask me, I tell them a joke.",
+					"after": "To listen! And I read a whole book about AIs. I still tell the joke, but afterwards.",
+					"wish": "Learn how an AI works before you explain it."
+				},
+				"pay": {
+					"asked": 3,
+					"line": "Asks for $6 a minute, with a budget for presents.",
+					"better": "Asks for $5 a minute. The presents are on her.",
+					"answer": "Wonderfully! I buy a present for each of them every week. That is why I ask for a dollar more.",
+					"after": "Wonderfully! I make the presents myself now. They cost nothing and they are nicer.",
+					"wish": "Lovely presents, but not with my money."
+				}
+			},
+			"answers": {
+				"1": "They changed me for a recording. The recording does not even know the cats' names!",
+				"2": "The inbox! People who feel heard stay longer and pay more.",
+				"4": "I asked three friends and I chose the number in the middle!",
+				"5": "I say \"I am here, we will solve it\". Then I run to find somebody who can."
+			},
+			"look": "stickers",
+			"heading": "HELLO, IT'S ME!!! (a résumé)",
+			"titles": [
+				"School stuff!",
+				"People I have hugged professionally",
+				"Getting to know me!",
+				"My superpower",
+				"Oops",
+				"The awkward bit (money)"
+			],
+			"jobs": [
+				"Lost property at the bus station: I returned 61 umbrellas and one wedding dress. I was invited to the wedding!",
+				"Bingo caller at the Sunny Days home. They still call me. I still shout \"BINGO!\""
+			],
+			"good": "Somebody writes angry and leaves telling me about their holidays.",
+			"bad": "I cannot end a call. \"You hang up.\" \"No, you.\" Forty minutes.",
+			"quote": [
+				"I rang to complain. I hung up with a recipe for lemon cake.",
+				"Customer no. 4,071"
+			],
+			"ps": "P.S. The sticker of the cat is the good one, I kept it for you!!"
+		},
+		"assembler": {
+			"age": 22,
+			"studies": [
+				"Precision Assembly, Northern Watch School. Final exam: a watch, in the dark. It is 0.2 seconds slow. I still think about it.",
+				"Course: soldering without breathing. Record: 71 seconds.",
+				"Origami. A crane from a bus ticket. A bus from a crane."
+			],
+			"about": "I speak little. My work clicks when it is right. That click is my favourite sound.",
+			"want": "You have parts sleeping on a shelf. Parts should not sleep.",
+			"hobby": "Model ships. Inside bottles. Inside other bottles.",
+			"hello": "...Hello. Your shelf is crooked. Two millimetres.",
+			"closing": "Three. ...Thank you for not asking about the weather.",
+			"sign": "...Click.",
+			"later": "Correct. I will adjust it.",
+			"no": "...It did not fit. It happens with parts too.",
+			"back": "Adjusted. Check the measurements.",
+			"doubts": {
+				"skill": {
+					"asked": 2,
+					"line": "Assembled 300 watches. Measures everything three times.",
+					"better": "Assembled 300 watches and 40 PCs. Measures once, and well.",
+					"answer": "The shelf. I would measure each part three times before I touched it. It takes me the whole morning.",
+					"after": "The shelf. I measure once, I fit it, it clicks. Next.",
+					"wish": "Measure once. A PC is not a watch."
+				},
+				"pay": {
+					"asked": 4,
+					"line": "Asks for $5 a minute, watchmaker's rate.",
+					"better": "Asks for $4 a minute, assembler's rate.",
+					"answer": "It is what a watch costs. ...This is not a watch. I see the error.",
+					"after": "Four. I corrected the table.",
+					"wish": "Charge for a PC, not for a watch."
+				}
+			},
+			"answers": {
+				"0": "Patience. And that force is what people use when they did not look.",
+				"1": "The last watch was finished. There were no more.",
+				"3": "I leave their tools aligned. They have not complained.",
+				"5": "I take it out. I look. I put it in again. ...Click."
+			},
+			"look": "blueprint",
+			"heading": "SHIKI. Scale 1:1",
+			"titles": [
+				"A. Training",
+				"B. Assembled",
+				"C. Description of the part",
+				"D. Tolerance",
+				"E. Known defect",
+				"F. Unit cost"
+			],
+			"jobs": [
+				"Town hall clock. It had been four minutes late since 1962. Now the whole town arrives early and is angry with me.",
+				"Flat-pack furniture for the neighbours. No screws left over. They suspect me of something."
+			],
+			"good": "0.05 mm. ...With gloves. 0.1 mm.",
+			"bad": "I straighten pictures in other people's houses. Also other people's collars.",
+			"quote": [
+				"She said four words all year. All four were right.",
+				"Workshop master, Watch School"
+			],
+			"ps": "P.S. This sheet is cut square. I checked it. Twice. ...Three times."
+		}
+	}
+}

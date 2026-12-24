@@ -5,6 +5,7 @@ extends Node3D
 ## Turns are given in the model's axes: X her right, Y up, -Z ahead, from a pose with the arms out.
 ## A tool is placed first and the hands are brought to it, so what she holds is always inside them.
 
+const SKIRTS := ["cleaner", "curator"] ## Their skirts have no bones of their own.
 const PATH := "res://assets/characters/%s/"
 const HEIGHT := {"engineer": 1.0, "electrician": 1.03, "cleaner": 0.97, "curator": 1.02, "network": 0.95, "courier": 0.99, "support": 0.98, "cooler": 1.01, "assembler": 1.0}
 const ARM_DOWN := 1.28
@@ -15,6 +16,9 @@ const IDLE := {"engineer": "hips", "electrician": "hip", "cleaner": "broom", "cu
 const HALF_STEP := 0.30 ## Metres a foot lands ahead of her and leaves the floor behind.
 const ON_FLOOR := 0.6 ## Share of each step that a foot stays put.
 const KEPT := ["broom", "clipboard", "carry"]
+const SEAT := 0.46 ## Height of the stool.
+const SIT_BACK := 0.36 ## Metres her hips go back from where she stood: the feet stay where they are.
+const SIT_TIME := 0.95
 ## Tools seen in each task.
 const TOOLS := {
 	"broom": ["broom"], "sweep": ["broom"], "dust": ["duster"], "service": ["screwdriver"], "breaker": ["tester"], "plug": ["plug"],
@@ -58,6 +62,8 @@ var span := 0.42 ## Width of what she carries.
 var cargo_at := Vector3(0, 1.04, -0.34) ## Where the middle of what she carries is, for whoever draws it.
 var wave := 0.0 ## 0 to 1: right arm up.
 var talking := false
+var sitting := false ## She sits down on the stool behind her, or gets up.
+var sat := 0.0 ## 0 standing to 1 seated.
 var mood := "" ## One of MOODS, or "" to follow her habits.
 var held_error := 0.0 ## Metres between the hands and what they should hold. For tests.
 
@@ -65,6 +71,8 @@ var _skeleton: Skeleton3D
 var _face: MeshInstance3D
 var _springs: SpringBoneSimulator3D
 var _rest := {} ## bone -> [index, local rest rotation, model-space rest rotation, model-space rest position]
+var _split := false ## Her skirt is open in front and each half already hangs from its leg.
+var _laps := {} ## Side -> the bone of that half of the lap.
 var _skirts: Array[Array] = [] ## [bone, side, 1.0 in front or -1.0 behind]
 var _ears := {} ## side -> [bone, the one after it]
 var _springs_of := {} ## What bounces -> [value, speed]
@@ -79,6 +87,7 @@ var _in_hand := {} ## tool -> [place from the hand, that place when the task beg
 var _wanted := {} ## tool -> where the task puts it
 var _writing := 0.0
 var _loop := Vector3.ZERO ## Where the cable crosses her left hand, from that hand.
+var _sink := Vector3.ZERO ## How far sitting has taken her body from where it stood, in metres.
 var _shown := "" ## The task on show, and whether she talks with her hand.
 var _cable: MeshInstance3D
 var _time := randf() * 10.0
@@ -110,7 +119,11 @@ func setup(p_role: String) -> void:
 		_rest[_skeleton.get_bone_name(i)] = [i, _skeleton.get_bone_rest(i).basis.get_rotation_quaternion(), whole.basis.get_rotation_quaternion(), whole.origin]
 	for bone: String in _rest:
 		if bone.begins_with("SkirtFront") or (bone.begins_with("Skirt_") and ".001" in bone):
+			if _skeleton.get_bone_name(_skeleton.get_bone_parent(_rest[bone][0])).begins_with("SkirtRoot."):
+				_split = true
 			_skirts.append([bone, "L" if ".L" in bone else "R", 1.0 if (_rest[bone][3] as Vector3).z < 0.0 else -1.0])
+	if role in SKIRTS:
+		_add_lap(model.find_children("Gear*", "MeshInstance3D", true, false)[0])
 	for side: String in ["L", "R"]:
 		_ears[side] = ["dog_ear.%s.001" % side, "dog_ear.%s.002" % side] if _rest.has("dog_ear.%s.001" % side) else ["HairEar_%s.003" % side, "HairEar_%s.004" % side]
 		if _rest.has("Gaze." + side):
@@ -131,6 +144,62 @@ func _material(source: Material) -> Material:
 		var drawn := material_name in ["face", "iris"]
 		return Toon.make(load(picture), Color.WHITE, drawn, 0.0 if drawn else 0.0013, true)
 	return Toon.make(null, (source as BaseMaterial3D).albedo_color, material_name.begins_with("lash"), 0.0 if material_name.begins_with("lash") else 0.0012, true)
+
+
+## Two bones for the front of a skirt that is stitched to her hips and legs: they go with the hips while she stands and
+## with the thighs when she sits, so the cloth lies on her lap and does not sink into it.
+func _add_lap(cloth: MeshInstance3D) -> void:
+	var skin: Skin = cloth.skin.duplicate()
+	var names := {}
+	for i in skin.get_bind_count():
+		var bound := str(skin.get_bind_name(i))
+		names[bound if bound != "" else _skeleton.get_bone_name(skin.get_bind_bone(i))] = i
+	if not (names.has("Hips") and names.has("UpperLeg_L") and names.has("UpperLeg_R")):
+		return
+	var lap := {}
+	for side: String in ["L", "R"]:
+		var bone := _skeleton.add_bone("Lap_" + side)
+		_skeleton.set_bone_rest(bone, _skeleton.get_bone_global_rest(_rest["Hips"][0]))
+		_laps[side] = bone
+		lap[side] = skin.get_bind_count()
+		skin.add_named_bind("Lap_" + side, skin.get_bind_pose(names["Hips"]))
+	var made := ArrayMesh.new()
+	for s in cloth.mesh.get_surface_count():
+		var arrays := cloth.mesh.surface_get_arrays(s)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		for v in points.size():
+			var hips := -1
+			var free := -1
+			var legs := 0.0
+			var other := 0.0
+			for k in range(v * 4, v * 4 + 4):
+				if weights[k] <= 0.004:
+					free = k
+				elif bones[k] == names["Hips"]:
+					hips = k
+				elif bones[k] == names["UpperLeg_L"] or bones[k] == names["UpperLeg_R"]:
+					legs += weights[k]
+				else:
+					other += weights[k]
+			if hips < 0 or free < 0 or legs <= 0.0 or other > 0.02:
+				continue
+			var share := weights[hips] * clampf(legs / 0.4, 0.0, 1.0) * smoothstep(0.05, -0.04, points[v].z)
+			bones[free] = lap["R" if points[v].x > 0.0 else "L"]
+			weights[free] = share
+			weights[hips] -= share
+		arrays[Mesh.ARRAY_BONES] = bones
+		arrays[Mesh.ARRAY_WEIGHTS] = weights
+		made.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		made.surface_set_material(s, cloth.mesh.surface_get_material(s))
+	var looks: Array[Material] = []
+	for s in made.get_surface_count():
+		looks.append(cloth.get_surface_override_material(s))
+	cloth.mesh = made
+	cloth.skin = skin
+	for s in looks.size():
+		cloth.set_surface_override_material(s, looks[s])
 
 
 ## Hair and ribbons swing by themselves: every run of such bones becomes a chain.
@@ -160,6 +229,11 @@ func _add_springs() -> void:
 		_springs.set_gravity(i, 0.2)
 
 
+## Her eyes, in her own space.
+func eyes() -> Vector3:
+	return Vector3(0, 1.47, 0) + _sink
+
+
 ## A fright: ears up, eyes wide and the tail stiff.
 func startle(seconds: float = 1.3) -> void:
 	_fright = maxf(_fright, seconds)
@@ -178,6 +252,12 @@ func _process(delta: float) -> void:
 	_shapes(delta)
 
 
+## Where a bone would be if it were nailed to another one.
+func _with(holder: String, bone: int) -> Transform3D:
+	var held: int = _rest[holder][0]
+	return _skeleton.get_bone_global_pose(held) * _skeleton.get_bone_global_rest(held).affine_inverse() * _skeleton.get_bone_global_rest(bone)
+
+
 func _ease(key: String, target: float, speed: float, delta: float) -> float:
 	_eased[key] = lerpf(float(_eased.get(key, target)), target, 1.0 - exp(-speed * delta))
 	return _eased[key]
@@ -189,12 +269,16 @@ func _pose(delta: float) -> void:
 	var now := task if task != "" else str(IDLE[role])
 	if mood == "scolded" and not now in ["carry", "take", "install", "broom", "clipboard"]:
 		now = "front"
-	var gesture := talking and mood != "scolded" and now in ["hip", "rest"] and pace < 0.1
+	sat = move_toward(sat, 1.0 if sitting else 0.0, delta / SIT_TIME)
+	var down := smoothstep(0.0, 1.0, sat)
+	if sitting or sat > 0.45:
+		now = "lap"
+	var gesture := talking and mood != "scolded" and now in ["hip", "rest", "lap"] and pace < 0.1
 	if now + str(gesture) != _shown:
 		_shown = now + str(gesture)
 		_begin(now)
 	_since += delta
-	var working := not now in ["hips", "hip", "front", "rest", "broom", "clipboard", "carry"]
+	var working := not now in ["hips", "hip", "front", "rest", "broom", "clipboard", "carry", "lap"]
 	var step := _ease("step", clampf(pace / 1.1, 0.0, 1.0), 8.0, delta)
 	var hello := _ease("hello", wave, 7.0, delta)
 	var yaw := _ease("yaw", clampf(look.x * 0.88, -NECK, NECK), 5.0, delta)
@@ -207,6 +291,10 @@ func _pose(delta: float) -> void:
 	var still := 1.0 - step
 	var lean := sin(_time * 0.55) * still # Her weight goes from one leg to the other.
 	var hips := _skeleton.get_bone_rest(_rest["Hips"][0]).origin
+	var size := float(HEIGHT[role])
+	_sink = Vector3(0, SEAT + 0.10 - (_rest["Hips"][3] as Vector3).y * size, SIT_BACK) * down
+	hips += _sink / size
+	bend += 0.55 * sin(PI * sat) - 0.04 * down # The trunk leans forward on the way down and up.
 	_skeleton.set_bone_pose_position(_rest["Hips"][0], hips + Vector3(lean * 0.010, -0.004 - step * (0.004 + 0.030 * absf(swing)) - 0.002 * absf(breath), 0.02 * bend - 0.035 * step))
 	_turn("Hips", _about(Vector3.UP, swing * 0.09 * step) * _about(Vector3.BACK, 0.02 * lean))
 	_turn("Spine", _about(Vector3.RIGHT, breath * 0.010 - 0.05 * step - bend) * _about(Vector3.UP, -swing * 0.1 * step + twist) * _about(Vector3.BACK, -0.03 * lean))
@@ -216,13 +304,28 @@ func _pose(delta: float) -> void:
 	var ashamed := _ease("ashamed", 1.0 if _expression() == "scolded" else 0.0, 6.0, delta)
 	var nod := 0.05 * sin(_time * 5.0) * _ease("nod", 1.0 if talking else 0.0, 6.0, delta)
 	_turn("Head", _about(Vector3.UP, yaw * 0.55) * _about(Vector3.RIGHT, pitch * 0.5 * (1.0 - ashamed) + bend * 0.3 + nod - 0.20 * ashamed) * _about(Vector3.BACK, tilt))
+	if _rest.has("neutral_bone"): # Vertices that were left without a bone, as in the waist of a skirt, go with her hips.
+		var loose: int = _rest["neutral_bone"][0]
+		_skeleton.set_bone_global_pose(loose, _with("Hips", loose))
 	var legs := {}
 	for side: String in ["L", "R"]:
 		legs[side] = _leg(side, feet[side], step, 0.028 if now in ["sweep", "service", "hips"] else 0.006)
 	for skirt in _skirts:
-		_turn(skirt[0], _about(Vector3.RIGHT, skirt[2] * maxf(0.0, skirt[2] * float(legs[skirt[1]])) * 0.75 * step))
+		_turn(skirt[0], _about(Vector3.RIGHT, skirt[2] * maxf(0.0, skirt[2] * float(legs[skirt[1]])) * maxf(0.75 * step, 0.0 if _split else 0.92 * down)))
+	if down > 0.0:
+		for skirt in _skirts:
+			var front := 0.0 if _split else clampf(-(_rest[skirt[0]][3] as Vector3).z / 0.08, 0.0, 1.0) * down
+			if front > 0.0:
+				var bone: int = _rest[skirt[0]][0]
+				_skeleton.set_bone_global_pose(bone, _skeleton.get_bone_global_pose(bone).interpolate_with(_with("UpperLeg_" + str(skirt[1]), bone), front))
+			else:
+				_skeleton.set_bone_pose_position(_rest[skirt[0]][0], _skeleton.get_bone_rest(_rest[skirt[0]][0]).origin)
+	for side: String in _laps:
+		var bone: int = _laps[side]
+		_skeleton.set_bone_pose(bone, _with("Hips", bone).interpolate_with(_with("UpperLeg_" + side, bone), down))
 	_look_around(yaw, pitch, ashamed, delta)
 	_listen(delta)
+	tail.seat = down
 	tail.update(_expression(), pace, delta)
 	for side: String in ["L", "R"]:
 		var sign := 1.0 if side == "R" else -1.0
@@ -482,11 +585,18 @@ func _place_hands(now: String, step: float) -> void:
 			for side: String in (["L", "R"] if now == "hips" else ["L"]):
 				var sign := 1.0 if side == "R" else -1.0
 				_flat_hand(side, Vector3(0.150 * sign, 1.005, -0.03), Vector3(-0.42 * sign, -0.25, -0.86), Vector3(-0.92 * sign, 0, 0.35), 0.45)
+		"lap":
+			var tall := float(HEIGHT[role])
+			for side: String in ["L", "R"]:
+				var sign := 1.0 if side == "R" else -1.0
+				var hip := _skeleton.get_bone_global_pose(_rest["UpperLeg_" + side][0]).origin * tall
+				var knee := _skeleton.get_bone_global_pose(_rest["LowerLeg_" + side][0]).origin * tall
+				_flat_hand(side, hip.lerp(knee, 0.66) + Vector3(-0.012 * sign, 0.082, 0), Vector3(-0.42 * sign, -0.05, -0.9), Vector3(0, -1, 0), 0.28)
 		"front":
 			_flat_hand("R", Vector3(-0.015, 0.93, -0.185), Vector3(-0.92, -0.30, -0.10), Vector3(-0.1, 0.1, 1), 0.30)
 			_flat_hand("L", Vector3(0.015, 0.94, -0.205), Vector3(0.92, -0.30, -0.10), Vector3(0.1, 0.1, 1), 0.30)
 	if _shown.ends_with("true"):
-		_flat_hand("R", Vector3(0.21 + 0.03 * sin(_time * 2.2), 1.10 + 0.04 * sin(_time * 3.1), -0.29), Vector3(0.25, 0.35, -0.9), Vector3(-0.45, 0.8, 0.1), 0.30)
+		_flat_hand("R", _sink + Vector3(0.21 + 0.03 * sin(_time * 2.2), 1.10 + 0.04 * sin(_time * 3.1), -0.29), Vector3(0.25, 0.35, -0.9), Vector3(-0.45, 0.8, 0.1), 0.30)
 
 
 ## Bends each arm so that the wrist gets where the tool wants it.

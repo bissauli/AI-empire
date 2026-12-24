@@ -152,6 +152,8 @@ static func warm_up(room: Node3D, camera: Camera3D, ids: Array[String]) -> void:
 			box(specks, Vector3.ONE * 0.001, Vector3.ZERO, Color.BLACK).material_override = effect
 		for id in ids:
 			part(specks, id).scale = Vector3.ONE * 0.01
+		for seat: String in ["stool", "side_table"]: # They come out with the first candidate.
+			model(specks, "res://assets/models/garage/%s.glb" % seat, Vector3.ZERO).scale = Vector3.ONE * 0.01
 		for plug: String in ["atx24", "c13", "wall"]:
 			model(specks, "res://assets/models/plugs/plug_%s.glb" % plug, Vector3.ZERO).scale = Vector3.ONE * 0.01
 	for corner: Vector3 in [Vector3(3.3, 2.6, 2.8), Vector3(-3.3, 2.6, -2.8)]:

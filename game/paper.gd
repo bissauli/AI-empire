@@ -48,6 +48,7 @@ var seed := 1
 
 static var _hand: FontVariation
 static var _bold: FontVariation
+static var _round: FontVariation
 static var _stickers := {} ## Kept here: a picture that nobody holds is gone before it is drawn.
 
 
@@ -139,6 +140,15 @@ static func hand() -> FontVariation:
 		_hand.spacing_top = -3
 		_hand.spacing_bottom = -3
 	return _hand
+
+
+## The round one, thick enough to be read small.
+static func rounded() -> FontVariation:
+	if _round == null:
+		_round = FontVariation.new()
+		_round.base_font = ROUND
+		_round.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 480}
+	return _round
 
 
 static func title() -> FontVariation:

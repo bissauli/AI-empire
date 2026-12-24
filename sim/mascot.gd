@@ -34,7 +34,8 @@ const LINES := { ## key -> what she says at stage 1, at stage 2, and from stage 
 	"train": ["It has new things to learn. Shall we start the training?", "It has things to learn. Start the training.", "It knows %d%% of its data. Start the training."],
 	"training": ["It is studying. I like watching it learn.", "It is learning. Leave it running.", "%d%% learned. Bold is twice as quick, but Careful keeps the users for longer."],
 	"publish": ["I think it is ready for people to try. Shall we publish it?", "It is ready. Publish it.", "Publish it: a score of %.1f brings about %d users."],
-	"hire": ["Someone came to ask for work. Shall we say hello?", "%s wants to work here. Talk to her.", "%s: $%d now and $%d/min. %s"],
+	"mail": ["Somebody wrote to us! Shall we read it?", "%s is ready. Collect the money in Mail.", "%s is finished: $%d are waiting in Mail."],
+	"hire": ["Someone sent us her résumé. Shall we read it?", "%s wants to work here. Read her résumé in Team.", "%s: $%d now and $%d/min. %s"],
 	"memory": ["Nothing else fits in its memory. More RAM would help.", "The memory is full. Buy more RAM.", "Memory full: %d of %d sentences. More RAM means more data and a better score."],
 	"eco": ["The PC is on, but it is not training. Eco mode spends less.", "Nothing is training. Eco mode is cheaper.", "Nothing is training: Eco would save $%.1f/min and your users will not notice."],
 	"upgrade": ["We have enough for a better graphics card. Shall we look at the shop?", "You can afford a better graphics card.", "Best buy right now: %s, %.1f TF for $%d. It fits your power supply."],
@@ -202,10 +203,13 @@ func _diagnose(sim: GameSim) -> Array:
 		return ["few_data", [int(rating.counted)], "computer"]
 	if float(rating.potential) <= 0.0:
 		return ["no_pattern", [], "computer"]
+	for job in sim.bounties.jobs:
+		if float(job.left) <= 0.0:
+			return ["mail", [Lang.t(Bounties.clients()[job.id].contract), int(job.pay)], "computer"]
 	for role in Crew.ORDER:
-		if role in sim.crew.known and not role in sim.crew.hired and sim.money >= float(Crew.ROLES[role].fee) * 1.3:
+		if sim.hiring.visitor == "" and sim.hiring.status(role, sim) == "applied" and sim.money >= float(Crew.ROLES[role].fee) * 1.3:
 			var who: Dictionary = Crew.ROLES[role]
-			return ["hire", [who.name, int(who.fee), int(who.wage), Lang.t(who.effect)], "crew:" + role]
+			return ["hire", [who.name, int(who.fee), int(sim.crew.wage(role)), Lang.t(who.effect)], "computer"]
 	if float(rating.learned) < 0.85:
 		return ["training" if sim.training else "train", [int(float(rating.learned) * 100)], "computer"]
 	if float(rating.score) > item.published_score + 0.5:

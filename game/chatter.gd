@@ -27,27 +27,27 @@ const LINES := {
 	"watch": ["I will keep an eye on the router and the breaker."],
 	"hello": ["Hi, I am Blubi! I will help you with the garage. Press E whenever you need me."],
 }
-const CREW := { ## role -> what she says when she shows up, is hired, has fixed something, and when spoken to
-	"engineer": {"unlocked": "I heard fans! I am Akane, 26, hardware engineer. Need a hand with that PC?", "hired": "Deal! I will keep it tight and pasted.",
+const CREW := { ## role -> what she says when her résumé arrives, has fixed something, and when spoken to
+	"engineer": {"unlocked": "I heard fans! I am Akane, 22, hardware engineer. My résumé is on your computer, in Team. Mind the stain.",
 		"scolded": "I-it was only one screw. I will find it, I promise...",
 		"talk": "The PC is %d%% worn. I undo it while it runs.", "ears": "The ears are warm, that is all. Do not ask."},
-	"electrician": {"unlocked": "Hikari, 31, licensed electrician. That panel of yours is asking for help.", "hired": "Good. Nobody gets shocked on my watch.",
+	"electrician": {"unlocked": "Hikari, 24, licensed electrician. That panel of yours is asking for help. I sent my résumé to your computer: Team.",
 		"fixed": "Breaker reset. Watch the load.", "scolded": "Fair. That one is on me. Please do not tell the inspector.",
 		"talk": "We draw %d W of %d. I save you $%.1f a minute."},
-	"cleaner": {"unlocked": "I am Sora, 24. I saw the dust from the street. May I?", "hired": "Thank you! Shoes off, please. Joking.",
+	"cleaner": {"unlocked": "I am Sora, 19. I saw the dust from the street... I left you my résumé in Team, on the computer. If you want to read it!",
 		"fixed": "Picked up. Blubi, this is the third time.", "scolded": "I am sorry! I will mop it twice!",
 		"talk": "Dust is at %d%%. I keep it down while you work."},
-	"curator": {"unlocked": "Yuki, 29. I read your data. We should talk about your data.", "hired": "I will only remove what teaches nothing. Your own words are safe.",
+	"curator": {"unlocked": "Yuki, 23. I read your data. We should talk about your data. My résumé is in Team, without typing errors.",
 		"curated": "Removed a repeated one: \"%s\"", "scolded": "...You are right. I will write it down so it does not happen again.",
 		"talk": "%d sentences, %d of them count. Change the words, keep the pattern."},
-	"network": {"unlocked": "Rin, 27, networks. Your router is from another century.", "hired": "Connected. If it blinks red, I am already there.",
+	"network": {"unlocked": "Rin, 21, networks. Your router is from another century. Résumé sent. Team. Port 1.",
 		"fixed": "We are back online.", "scolded": "My ears are down, look. I will be faster next time.",
 		"talk": "%d users online. They leave slower with me here."},
-	"cooler": {"unlocked": "Ameko, 28, cooling technician. I felt the heat from the street, and I have a lot of fur.", "hired": "Good. Warm for you is boiling for me.",
+	"cooler": {"unlocked": "Ameko, 24, cooling technician. I felt the heat from the street, and I have a lot of fur. My résumé is in Team. No hurry.",
 		"fixed": "Ten degrees less. Breathe.", "scolded": "Awoo... sorry. I let it get warm, did I not?", "talk": "The room is at %d degrees. From %d the PC slows down."},
-	"support": {"unlocked": "Hi! Shapell, 25, user support. Your users keep asking things and nobody answers!", "hired": "Headset on! Next, please!",
+	"support": {"unlocked": "Hi! Shapell, 20, user support! Your users keep asking things and nobody answers! My résumé is in Team, it has STICKERS!",
 		"scolded": "S-sorry! I put them on hold too long...", "talk": "I am looking after %d users. Happy people pay more."},
-	"assembler": {"unlocked": "Shiki, 27. I build computers. You have parts sleeping on that shelf.", "hired": "Leave the PC off and I will fill what is empty.",
+	"assembler": {"unlocked": "Shiki, 22. I build computers. You have parts sleeping on that shelf. My résumé is in Team. It is to scale.",
 		"fixed": "%s is in.", "scolded": "...I did check that it clicked. I will check it twice.", "talk": "Parts on the shelf: %d. I touch nothing while the PC is on, nor the slots you emptied."},
 }
 
@@ -101,6 +101,8 @@ func update(delta: float, playing: bool, at_computer: bool) -> void:
 		var next: Array = _queue.pop_front()
 		_speaker = next[0]
 		speech.say(next[0], next[1], next[2], next[3])
+	if garage.crew.holding:
+		return # Nobody interrupts an interview.
 	_wait -= delta
 	if _wait > 0.0 or sim.mascot.quiet or speech.busy():
 		return
@@ -161,6 +163,17 @@ func _crew(role: String, key: String, args: Array = []) -> void:
 		"sad" if key == "scolded" else "happy" if key in ["hired", "fixed", "unlocked", "ears"] else "calm")
 
 
+## One of the lines of her résumé, or what she answers in the interview.
+func say(role: String, text: String, mood: String = "calm") -> void:
+	_queue.clear()
+	speech.hush()
+	_add(Crew.ROLES[role].name, Lang.t(Crew.ROLES[role].title), text, mood)
+
+
+func _resume(role: String, key: String, mood: String) -> void:
+	say(role, Lang.t(Hiring.resume(role)[key]), mood)
+
+
 func _add(who: String, title: String, text: String, mood: String = "calm") -> void:
 	if _queue.size() < 3:
 		_queue.append([who, title, text, mood])
@@ -171,8 +184,10 @@ func _on_happened(kind: String, data: Dictionary) -> void:
 		"courier": _add("Hiyori", Lang.t("Courier"), data.line, "happy")
 		"unlocked":
 			_crew(data.role, "unlocked")
-			garage.hint("crew:" + data.role, POINT)
-		"hired": _crew(data.role, "hired")
+			garage.hint("computer", POINT)
+		"back": _resume(data.role, "back", "happy")
+		"goodbye": _resume(data.role, data.how, "sad" if data.how == "no" else "happy")
+		"hired": _resume(data.role, "sign", "happy")
 		"fixed":
 			if CREW[data.role].has("fixed"):
 				_crew(data.role, "fixed", [PartDB.display_name(data.part)] if data.has("part") else [])
@@ -224,7 +239,7 @@ func _on_talked(role: String) -> void:
 func _numbers(role: String) -> Array:
 	match role:
 		"engineer": return [int(sim.upkeep.wear * 100.0)]
-		"electrician": return [int(sim.circuit_load()), int(sim.circuit_limit()), sim.bill() / Crew.BILL - sim.bill() if sim.crew.working(role, sim) else 0.0]
+		"electrician": return [int(sim.circuit_load()), int(sim.circuit_limit()), sim.bill() / sim.crew.gain("electrician", Crew.BILL, sim) - sim.bill() if sim.crew.working(role, sim) else 0.0]
 		"cleaner": return [int(sim.upkeep.dust * 100.0)]
 		"curator": return [sim.model().sentences.size(), int(sim.rated().counted)] if sim.model() != null else [0, 0]
 		"cooler": return [int(sim.temperature), int(GameSim.THROTTLE_AT)]

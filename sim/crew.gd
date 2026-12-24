@@ -1,6 +1,7 @@
 class_name Crew
 extends RefCounted
 ## The specialists the player can hire. Each one takes care of a single problem that can also be solved by hand.
+## How they get the job is in hiring.gd. Whoever was sent home to improve works better or asks for less.
 ## They are paid by the minute; without money they stop working and nothing is lost.
 
 const ORDER: Array[String] = ["engineer", "electrician", "cleaner", "curator", "network", "cooler", "support", "assembler"]
@@ -74,7 +75,11 @@ const PAY := 1.15
 const PATIENCE := 0.9 ## Users leave at this share of the usual pace with someone to answer them.
 const PACE := {"electrician": 8.0, "cleaner": 14.0, "curator": 20.0, "network": 8.0, "cooler": 12.0, "assembler": 12.0} ## Seconds each job takes.
 
+const BETTER := 1.25 ## What somebody who improved does, times what she did before.
+const DISCOUNT := 1.0 ## Dollars per minute less from whoever improved what she asks for.
+
 var hired: Array[String] = []
+var better := {} ## role -> what she improved: "skill", "pay" (see Hiring.KINDS)
 var known: Array[String] = [] ## Roles that were unlocked once stay available.
 var left_empty: Array[String] = [] ## Slots the player emptied: the assembler leaves them alone.
 var _wait := {} ## role -> seconds into the job at hand.
@@ -88,8 +93,26 @@ func working(role: String, sim: GameSim) -> bool:
 func wages() -> float:
 	var sum := 0.0
 	for role in hired:
-		sum += float(ROLES[role].wage)
+		sum += wage(role)
 	return sum
+
+
+func has_better(role: String, kind: String) -> bool:
+	return kind in better.get(role, [])
+
+
+func wage(role: String) -> float:
+	return float(ROLES[role].wage) - (DISCOUNT if has_better(role, "pay") else 0.0)
+
+
+## How much of her usual work she does.
+func skill(role: String) -> float:
+	return BETTER if has_better(role, "skill") else 1.0
+
+
+## `factor` is what she multiplies something by. 1 if she is not working, and further from 1 if she improved.
+func gain(role: String, factor: float, sim: GameSim) -> float:
+	return 1.0 + (factor - 1.0) * skill(role) if working(role, sim) else 1.0
 
 
 func _earned(role: String, sim: GameSim) -> bool:
@@ -109,17 +132,18 @@ func tick(sim: GameSim, delta: float, rng: RandomNumberGenerator) -> void:
 	for role in ORDER:
 		if not role in known and _earned(role, sim):
 			known.append(role)
+			sim.hiring.applied(role)
 			sim.happened.emit("unlocked", {"role": role})
 			sim.changed.emit()
 	if working("engineer", sim):
-		sim.upkeep.wear = maxf(0.0, sim.upkeep.wear - REPAIR / 60.0 * delta)
+		sim.upkeep.wear = maxf(0.0, sim.upkeep.wear - REPAIR * skill("engineer") / 60.0 * delta)
 	if working("cleaner", sim):
-		sim.upkeep.dust = maxf(0.0, sim.upkeep.dust - SWEEP / 60.0 * delta)
+		sim.upkeep.dust = maxf(0.0, sim.upkeep.dust - SWEEP * skill("cleaner") / 60.0 * delta)
 	for role: String in PACE:
 		if not working(role, sim) or not _has_job(role, sim):
 			_wait.erase(role)
 			continue
-		_wait[role] = float(_wait.get(role, 0.0)) + delta
+		_wait[role] = float(_wait.get(role, 0.0)) + delta * skill(role)
 		if _wait[role] >= float(PACE[role]):
 			_wait.erase(role)
 			_do_job(role, sim, rng)
@@ -201,7 +225,7 @@ func _do_job(role: String, sim: GameSim, _rng: RandomNumberGenerator) -> void:
 
 
 func to_dict() -> Dictionary:
-	return {"hired": hired.duplicate(), "known": known.duplicate(), "left_empty": left_empty.duplicate()}
+	return {"hired": hired.duplicate(), "known": known.duplicate(), "left_empty": left_empty.duplicate(), "better": better.duplicate(true)}
 
 
 func load_dict(data: Dictionary) -> void:
@@ -216,6 +240,11 @@ func load_dict(data: Dictionary) -> void:
 		for slot: Variant in data.left_empty:
 			if str(slot) in Rig.SLOTS:
 				left_empty.append(str(slot))
+	better.clear()
+	if data.get("better") is Dictionary:
+		for role: String in data.better:
+			if role in ORDER and data.better[role] is Array:
+				better[role] = (data.better[role] as Array).filter(func(kind: Variant) -> bool: return kind in Hiring.KINDS)
 	for role in hired:
 		if not role in known:
 			known.append(role)

@@ -53,12 +53,18 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	sim.upkeep.mess.clear()
 	sim.changed.emit()
 	await _frames(4)
+	check(main.garage.crew.workers.is_empty(), "whoever only sent her résumé is not in the garage")
+	await _interviews()
+	for role: String in Crew.ORDER:
+		if not role in sim.crew.hired: # The first ones went through the whole interview.
+			sim.hiring.visitor = role
+			sim.hiring.wait = 0.0
+			check(sim.hire(role) == "", role + " signs")
+	await _frames(4)
 	for role: String in Crew.ORDER:
 		var worker: Worker = main.garage.crew.workers[role]
 		worker.position = worker.home
 		var from := worker.home + (Vector3(0, 0, 0) - worker.home).normalized() * 1.2
-		await _use(worker.spot, Vector3(from.x, 0, from.z), "hire " + role)
-		check(role in sim.crew.hired, role + " is hired")
 		var words: String = main.chatter.speech.line
 		await _use(worker.spot, Vector3(from.x, 0, from.z), "talk to " + role)
 		main.chatter.update(0.1, true, false)
@@ -80,6 +86,8 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	_check_tails()
 	main.terminal.open()
 	main.terminal.go("team")
+	await _frames()
+	main.terminal._team.open_tab("team")
 	await _frames()
 	main.terminal._team._cards[0].button.pressed.emit()
 	check(not Crew.ORDER[0] in sim.crew.hired, "she can be let go from the computer")
@@ -150,6 +158,139 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	await _frames()
 	_clear_saves()
 	return failures
+
+
+## The computer, the door, the stool, the questions, the pen and the contract, as a player would go through them.
+func _interviews() -> void:
+	var sim: GameSim = main.sim
+	var view: Interview = main.interview
+	var money := sim.money
+	# Yuki is asked to come back, and does so with a better résumé.
+	await _invite("curator")
+	await _sit_down("curator")
+	check(view.buttons.hire.disabled and view.buttons.later.disabled, "no decision before the first question")
+	view.ask(int(Hiring.resume("curator").doubts.pay.asked))
+	view.buttons.later.pressed.emit()
+	check(view.ticks.keys() == ["pay"], "only what came out can be asked of her: %s" % [view.ticks.keys()])
+	view.buttons.send.pressed.emit()
+	check(sim.hiring.status("curator", sim) == "away" and not "curator" in sim.crew.hired, "she goes to work on it")
+	view.skip()
+	await _gone("curator")
+	check(not view.visible and main.player.enabled, "the player is standing again")
+	var before := sim.crew.wage("curator")
+	sim.hiring.away["curator"] = 0.01
+	await _frames(4)
+	check(sim.crew.has_better("curator", "pay") and sim.crew.wage("curator") < before, "she comes back asking for less")
+	# This time she signs, after the player does it with the mouse.
+	await _invite("curator")
+	await _sit_down("curator")
+	view.ask(0)
+	view.buttons.hire.pressed.emit()
+	await _frames(4)
+	check(view.buttons.sign.disabled, "an empty line signs nothing")
+	view.sign_contract()
+	check(view.signed < 0.0, "nor does the key")
+	_draw_line(view._names, [Vector2(30, 90), Vector2(34, 92)])
+	check(view.buttons.sign.disabled, "a dot is not a signature")
+	view.buttons.clear.pressed.emit()
+	check(view.strokes.is_empty(), "the line can be cleared")
+	_draw_line(view._names, [Vector2(30, 90), Vector2(80, 30), Vector2(130, 110), Vector2(600, 40)])
+	check(view.strokes.size() == 1 and view.ink() > Interview.ENOUGH and not view.buttons.sign.disabled, "the mouse signs: %d px" % view.ink())
+	check(Array(view.strokes[0]).all(func(p: Vector2) -> bool: return Interview.PEN_BOX.grow(0.1).has_point(p)), "the ink stays in its box")
+	money = sim.money
+	view.buttons.sign.pressed.emit()
+	await _frames(10)
+	check(not "curator" in sim.crew.hired, "she does not work until she has signed too")
+	for i in 600:
+		if not view.visible:
+			break
+		await _frames(1)
+	check("curator" in sim.crew.hired and sim.money < money and not view.visible, "both signed: she works here")
+	for role: String in Crew.ORDER:
+		var made := Signature.of(role)
+		var box := Rect2(made.strokes[0][0][0], Vector2.ZERO)
+		for entry: Array in made.strokes:
+			for p: Vector2 in entry[0]:
+				box = box.expand(p)
+		check(box.position.x > -8 and box.end.x < 232 and box.position.y > -92 and box.end.y < 34, "%s signs on her line: %s" % [role, box])
+	# And one is turned down.
+	await _invite("network")
+	await _sit_down("network")
+	view.turn_down()
+	view.skip()
+	check(not "network" in sim.crew.hired and sim.hiring.visitor == "", "no is no")
+	await _gone("network")
+	# The mail: a job is taken, done and paid from the computer.
+	main.terminal.open()
+	Cheats.run("mail", sim)
+	main.terminal.go("mail")
+	await _frames()
+	var mail: Mailbox = main.terminal._mail
+	check(mail.letters.size() >= 1, "there are letters")
+	mail.letters[mail.letters.keys()[0]].pressed.emit()
+	mail.refresh()
+	check(sim.powered or mail.main_button.disabled, "no job with the PC off")
+	if not sim.powered:
+		check(sim.toggle_power() == "", "the PC goes on")
+	mail.refresh()
+	money = sim.money
+	mail.main_button.pressed.emit()
+	check(sim.bounties.jobs.size() == 1, "a job is taken")
+	Cheats.run("jobs", sim)
+	mail.refresh()
+	mail.main_button.pressed.emit()
+	check(sim.money > money and sim.bounties.jobs.is_empty(), "and paid when it is done")
+	sim.toggle_power()
+	main.terminal.close()
+
+
+func _gone(role: String) -> void:
+	for i in 900:
+		if not main.garage.crew.workers.has(role):
+			break
+		await _frames(1)
+	check(not main.garage.crew.workers.has(role), role + " leaves through the door")
+
+
+func _invite(role: String) -> void:
+	main.terminal.open()
+	main.terminal.go("team")
+	main.terminal._team.open_tab("resumes")
+	await _frames()
+	main.terminal._team.names[role].pressed.emit()
+	main.terminal._team.invite.pressed.emit()
+	check(main.sim.hiring.visitor == role, role + " is invited from the computer")
+	main.terminal.close()
+	main.player.position = Vector3(1.6, 0, -0.4)
+	main.sim.hiring.wait = 0.01
+	for i in 900:
+		await _frames(1)
+		var worker: Worker = main.garage.crew.workers.get(role)
+		if worker != null and worker.seated():
+			return
+	check(false, role + " sits down for her interview")
+
+
+func _sit_down(role: String) -> void:
+	await _use(main.garage.crew.workers[role].spot, Vector3(0.0, 0, 0.4), "interview with " + role)
+	check(main.interview.visible and not main.player.enabled, "the player sits down")
+	main.interview.skip()
+	await _frames(4)
+	check(main.interview.page == "talk", "they talk")
+
+
+func _draw_line(on: Control, points: Array) -> void:
+	for i in points.size():
+		var event: InputEventMouse = InputEventMouseMotion.new() if i > 0 else InputEventMouseButton.new()
+		if i == 0:
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.pressed = true
+		event.position = on.global_position + points[i]
+		tree.root.push_input(event, true)
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.position = on.global_position + points[-1]
+	tree.root.push_input(up, true)
 
 
 func _key(code: Key) -> void:

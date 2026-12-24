@@ -153,7 +153,7 @@ func refresh() -> void:
 
 
 func _door_goal() -> float:
-	return 1.0 if sim.door_open or delivery.door_needed() else 0.0
+	return 1.0 if sim.door_open or delivery.door_needed() or crew.door_needed() else 0.0
 
 
 ## The door runs by itself; the first time it is simply where it belongs.
@@ -205,6 +205,7 @@ func guide_spot(target: String) -> Hotspot:
 		"router": return router_spot
 		"mess": return mess_spots[int(id)]
 		"crew": return crew.spot(id)
+		"visitor": return crew.spot(sim.hiring.visitor) if crew.workers.has(sim.hiring.visitor) and crew.workers[sim.hiring.visitor].seated() else null
 		"bay": return rack.bay_spots[int(id)]
 		"panel": return rack.panel_spots[int(id)]
 		"slot":

@@ -82,6 +82,12 @@ func _draw() -> void:
 		news = Lang.t("The courier is at the door.")
 	elif not sim.delivery.orders.is_empty():
 		news = Lang.t("Your order arrives in %d s", [ceili(sim.delivery.wait)])
+	elif sim.hiring.arrived():
+		news = Lang.t("%s is waiting for her interview", [Crew.ROLES[sim.hiring.visitor].name])
+	elif sim.bounties.unread() > 0:
+		news = Lang.t("Letters to read: %d", [sim.bounties.unread()])
+	elif not sim.hiring.fresh.is_empty():
+		news = Lang.t("New résumés: %d", [sim.hiring.fresh.size()])
 	_text(Vector2(560, 452), news, 22, ORANGE, 596, HORIZONTAL_ALIGNMENT_RIGHT)
 
 

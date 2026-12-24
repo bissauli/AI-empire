@@ -38,7 +38,11 @@ Press E, or click her, to ask for advice or give her a job. Busy, she plays no p
 | Shapell, user support | Unanswered users | Users pay 15% more and leave 10% slower | Publish better versions |
 | Shiki, assembler | Parts on the shelf | With the PC off, fits them in empty slots | Carry and fit each part |
 
-Each one shows up when you first meet her problem, costs a fee plus a wage per minute, and can be hired in person or from TEAM on the computer.
+Each one sends her résumé when you first meet her problem. Read it in TEAM on the computer and invite her: both sit down in the
+garage, you ask three questions, and then you turn her down, ask her to come back with something improved, or sign the contract with
+the mouse. She signs in her own hand and only then starts to work, for a fee and a wage per minute.
+
+MAIL on the computer brings letters from clients: a job takes part of the PC for a while and pays more than renting that part out.
 
 The text AI is a real word predictor: it looks at the previous two words. Its score is how well its
 data predicts sentences left out of the count, scaled by how much it has learned; only three

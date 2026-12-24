@@ -35,6 +35,9 @@ func run() -> int:
 	_upkeep()
 	_crew()
 	_specialists()
+	_resumes()
+	_interview()
+	_bounties()
 	_mascot()
 	_delivery()
 	_tasks()
@@ -103,6 +106,10 @@ func _cheats() -> void:
 			Cheats.run("train", sim)
 		elif cheat[0] == "deliver":
 			Cheats.run("surprise", sim)
+		elif cheat[0] == "jobs":
+			Cheats.run("build", sim)
+			sim.bounties.offers.append({"id": "grandma", "pay": 10, "read": false})
+			check(sim.accept_bounty("grandma") == "", "a job to finish")
 		var reason := Cheats.run(cheat[0], sim)
 		check(reason == "", "F2, %s: %s" % [cheat[2], reason])
 		check(GameSim.from_dict(JSON.parse_string(JSON.stringify(sim.to_dict()))) != null, "F2, %s: the game can be saved" % cheat[2])
@@ -564,23 +571,134 @@ func _upkeep() -> void:
 	check(sim.pick_up(spot) == "" and sim.pick_up(spot) != "", "things on the floor can be picked up")
 
 
+## Invites, waits for her to arrive and signs.
+func _hire(sim: GameSim, role: String) -> String:
+	var reason := sim.invite(role)
+	if reason != "":
+		return reason
+	sim.hiring.wait = 0.0
+	return sim.hire(role)
+
+
+## Every résumé is whole, its numbers are those of the game, and nobody is outside the ages asked for.
+func _resumes() -> void:
+	check(Hiring.data().roles.size() == Crew.ORDER.size(), "one résumé for each role")
+	var headings := {}
+	for role in Crew.ORDER:
+		var page := Hiring.resume(role)
+		check(int(page.age) >= Hiring.MIN_AGE and int(page.age) <= Hiring.MAX_AGE, "%s is between 18 and 24" % role)
+		check(ResumeSheet.LOOKS.has(page.look) and page.titles.size() == ResumeSheet.TITLES.size(), role + " has her own paper")
+		headings[page.look] = true
+		headings[page.heading] = true
+		var wage := int(Crew.ROLES[role].wage)
+		check("$%d" % wage in page.doubts.pay.line and "$%d" % (wage - int(Crew.DISCOUNT)) in page.doubts.pay.better, role + "'s résumé asks for her wage")
+		check(", %d" % int(page.age) in Chatter.CREW[role].unlocked, role + " says the same age")
+		check(int(page.doubts.skill.asked) != int(page.doubts.pay.asked), role + " answers one thing at a time")
+		for i in Hiring.questions().size():
+			check(Hiring.doubt_at(role, i) != "" or str(page.answers.get(str(i), "")) != "", "%s answers question %d" % [role, i])
+	check(headings.size() == Crew.ORDER.size() * 2, "no two résumés look alike")
+
+
+func _interview() -> void:
+	var sim := running(2000.0)
+	var heard: Array[String] = []
+	sim.happened.connect(func(kind: String, _data: Dictionary) -> void: heard.append(kind))
+	sim.crew.known.assign(Crew.ORDER)
+	check(sim.ask_candidate(0) != "" and sim.hire("engineer") != "" and sim.postpone_candidate([]) != "" and sim.turn_down_candidate() != "", "nothing to decide with nobody here")
+	check(sim.invite("engineer") == "" and sim.invite("cleaner") != "", "one at a time")
+	check(sim.hire("engineer") != "", "no contract before she arrives")
+	for i in int(Hiring.TRAVEL) + 1:
+		sim.tick(1.0)
+	check(sim.hiring.arrived() and "visit" in heard and sim.wages() == 0.0, "she arrives, and is not paid for it")
+	check(sim.postpone_candidate(["pay"]) != "", "nothing to improve before asking")
+	var page := Hiring.resume("engineer")
+	check(sim.ask_candidate(int(page.doubts.skill.asked)) == "" and sim.ask_candidate(int(page.doubts.skill.asked)) != "", "a question is asked once")
+	check(sim.ask_candidate(int(page.doubts.pay.asked)) == "" and sim.hiring.doubts("engineer", sim) == (["skill", "pay"] as Array[String]), "the answers bring out what is wrong")
+	check(sim.ask_candidate(0) == "" and sim.ask_candidate(1) != "", "three questions and no more")
+	var copy := GameSim.from_dict(JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(copy.hiring.visitor == "engineer" and copy.hiring.asked == sim.hiring.asked and copy.hiring.doubts("engineer", copy).size() == 2, "an interview half done is saved")
+	check(sim.postpone_candidate(["skill", "pay"]) == "" and sim.hiring.status("engineer", sim) == "away" and sim.invite("engineer") != "", "she goes home to work on it")
+	copy = GameSim.from_dict(JSON.parse_string(JSON.stringify(sim.to_dict())))
+	for one: GameSim in [sim, copy]:
+		for i in int(Hiring.STUDY) * 2 + 2:
+			one.tick(1.0)
+		check(one.crew.has_better("engineer", "skill") and one.crew.has_better("engineer", "pay") and "engineer" in one.hiring.fresh, "she comes back better, also after loading")
+	check("back" in heard and sim.crew.wage("engineer") == float(Crew.ROLES.engineer.wage) - Crew.DISCOUNT, "and asks for less")
+	var plain := sim.speed()
+	var money := sim.money
+	check(_hire(sim, "engineer") == "" and is_equal_approx(sim.speed(), plain * (1.0 + (Crew.SPEED - 1.0) * Crew.BETTER)), "she does 25% more")
+	check(is_equal_approx(money - sim.money, float(Crew.ROLES.engineer.fee)) and sim.wages() == sim.crew.wage("engineer") and sim.hiring.visitor == "", "she is paid from the moment she signs")
+	check(sim.invite("cleaner") == "", "the next one")
+	sim.hiring.wait = 0.0
+	check(sim.turn_down_candidate() == "" and sim.hiring.status("cleaner", sim) == "declined" and sim.invite("cleaner") == "", "whoever was turned down can be asked again")
+	var old := sim.to_dict()
+	old.erase("hiring")
+	old.erase("bounties")
+	old.crew.erase("better")
+	copy = GameSim.from_dict(JSON.parse_string(JSON.stringify(old)))
+	check(copy != null and copy.crew.hired == sim.crew.hired and "cleaner" in copy.hiring.fresh, "a save from before keeps loading, and whoever waited has sent her résumé")
+
+
+func _bounties() -> void:
+	var sim := running(1000.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in 40:
+		sim.bounties.write(sim, rng)
+	check(sim.bounties.offers.size() == Bounties.INBOX and sim.bounties.unread() == Bounties.INBOX, "the mailbox fills up and stops")
+	for id: String in Bounties.clients():
+		check(Bounties.price(id, sim) > Bounties.rented(id, sim.compute("tf")), "%s pays more than renting" % id)
+	var ready: Array[String] = []
+	for item in sim.bounties.offers:
+		if Bounties.missing(item.id, sim) == "":
+			ready.append(item.id)
+	check(ready.size() >= Bounties.INBOX - 1, "at most one letter is out of reach")
+	var speed := sim.speed()
+	var id := ready[0]
+	var pay := int(sim.bounties.offer(id).pay)
+	check(sim.accept_bounty(id) == "" and sim.accept_bounty(id) != "" and is_equal_approx(sim.speed(), speed * (1.0 - float(Bounties.clients()[id].share))), "a job takes its share of the PC")
+	check(sim.collect_bounty(id) != "", "it is not paid before it is done")
+	var before := float(sim.bounties.job(id).left)
+	sim.toggle_power()
+	sim.tick(5.0)
+	check(float(sim.bounties.job(id).left) == before, "with the PC off it waits")
+	sim.toggle_power()
+	var copy := GameSim.from_dict(JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(copy.bounties.jobs.size() == 1 and copy.bounties.offers.size() == sim.bounties.offers.size(), "jobs and letters are saved")
+	for i in 2000:
+		if float(sim.bounties.job(id).left) <= 0.0:
+			break
+		sim.upkeep.online = true
+		sim.tick(1.0)
+	var money := sim.money
+	check(sim.collect_bounty(id) == "" and is_equal_approx(sim.money - money, pay) and sim.bounties.finished == 1, "it is paid when it is collected")
+	sim.bounties.offers.clear()
+	sim.bounties.jobs.clear()
+	for client: String in ["grandma", "bakery", "noodles"]:
+		sim.bounties.offers.append({"id": client, "pay": 10, "read": false})
+	check(sim.accept_bounty("grandma") == "" and sim.accept_bounty("bakery") == "" and sim.accept_bounty("noodles") != "", "two at a time")
+	sim.money = Bounties.EXTRA_SLOT
+	check(sim.buy_job_slot() == "" and sim.buy_job_slot() != "" and sim.accept_bounty("noodles") == "", "the third slot is bought once")
+	check(sim.drop_bounty("noodles") == "" and sim.bounties.share() < 0.6, "a job can be left")
+
+
 func _crew() -> void:
 	var sim := running(2000.0)
-	check(sim.hire("engineer") != "", "nobody comes before she is needed")
+	check(sim.invite("engineer") != "" and sim.hire("engineer") != "", "nobody comes before she is needed")
 	sim.tick(0.1)
 	check("engineer" in sim.crew.known and not "electrician" in sim.crew.known, "running the PC brings the engineer")
 	var plain := sim.speed()
-	check(sim.hire("engineer") == "" and sim.hire("engineer") != "" and sim.speed() > plain, "the engineer makes it faster")
+	check(_hire(sim, "engineer") == "" and sim.hire("engineer") != "" and sim.speed() > plain, "the engineer makes it faster")
 	sim.upkeep.wear = 0.5
 	sim.crew.known.assign(Crew.ORDER)
 	var bill := sim.bill()
 	var limit := sim.circuit_limit()
-	sim.hire("electrician")
+	_hire(sim, "electrician")
 	check(sim.bill() < bill and sim.circuit_limit() > limit, "the electrician cuts the bill")
-	sim.hire("cleaner")
+	_hire(sim, "cleaner")
 	sim.upkeep.dust = 0.5
 	sim.upkeep.litter(RandomNumberGenerator.new())
-	sim.hire("network")
+	_hire(sim, "network")
 	sim.upkeep.online = false
 	check(sim.crew.job("network", sim) == "router" and sim.crew.job("cleaner", sim).begins_with("mess:"), "each one goes to her own problem")
 	for i in 60:
@@ -590,7 +708,7 @@ func _crew() -> void:
 	for i in 12:
 		sim.tick(1.0)
 	check(not sim.tripped, "the electrician resets the breaker")
-	sim.hire("curator")
+	_hire(sim, "curator")
 	sim.create_model("Data")
 	sim.set_data("\n".join(PETS))
 	sim.buy_pack("pets", false)
@@ -615,12 +733,12 @@ func _specialists() -> void:
 	sim.create_model("Pal")
 	sim.model().users = 60.0
 	var income := sim.income_per_minute()
-	check(sim.hire("support") == "" and is_equal_approx(sim.income_per_minute(), income * Crew.PAY), "support makes the users pay more")
+	check(_hire(sim, "support") == "" and is_equal_approx(sim.income_per_minute(), income * Crew.PAY), "support makes the users pay more")
 	check(sim.crew.job("support", sim) == "desk", "she answers at her counter")
 	sim.upkeep.online = false
 	check(sim.crew.job("support", sim) == "", "without internet nobody asks her anything")
 	sim.upkeep.online = true
-	check(sim.hire("cooler") == "", "the cooling technician is hired")
+	check(_hire(sim, "cooler") == "", "the cooling technician is hired")
 	var seen: Array[float] = []
 	sim.happened.connect(func(kind: String, data: Dictionary) -> void:
 		if kind == "fixed" and data.role == "cooler":
@@ -633,7 +751,7 @@ func _specialists() -> void:
 	var build := GameSim.new()
 	build.money = 1000.0
 	build.crew.known.assign(Crew.ORDER)
-	check(build.hire("assembler") == "", "the assembler is hired")
+	check(_hire(build, "assembler") == "", "the assembler is hired")
 	var parts := build.inventory.size()
 	check(build.crew.job("assembler", build).begins_with("install:mobo:"), "she starts with the board: " + build.crew.job("assembler", build))
 	for i in 100:
@@ -815,6 +933,18 @@ func _language() -> void:
 	texts.append_array(Cheats.PAGES)
 	for cheat in Cheats.LIST:
 		texts.append(cheat[2])
+	texts.append_array(["THE TEAM", "RÉSUMÉS", "WORKING ON IT", "LETTERS"])
+	texts.append_array(Hiring.questions())
+	for page: Dictionary in Hiring.data().roles.values():
+		for key: String in ["heading", "about", "want", "hobby", "hello", "closing", "sign", "later", "no", "back", "good", "bad", "ps"]:
+			texts.append(page[key])
+		texts.append_array(page.titles + page.studies + page.jobs + page.quote + page.answers.values())
+		for doubt: Dictionary in page.doubts.values():
+			for key: String in ["line", "better", "answer", "after", "wish"]:
+				texts.append(doubt[key])
+	for client: Dictionary in Bounties.clients().values():
+		for key: String in ["from", "subject", "letter", "contract", "thanks"]:
+			texts.append(client[key])
 	texts.append_array(Mascot.TITLES)
 	texts.append_array(Mascot.THOUGHTS)
 	texts.append_array(Mascot.TASK_NAMES.values())

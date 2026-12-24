@@ -7,6 +7,9 @@
 | `sim/` | All game state and rules (`GameSim`, `Rig`, `PartDB`, `ai/`). No nodes. |
 | `game/` | 3D view and UI. Reads the sim; changes it only through `GameSim` methods. |
 | `sim/crew.gd`, `sim/mascot.gd`, `sim/upkeep.gd` | The girls and their roles, Blubi (stages, jobs, advice, pranks), and dust, wear, mess and the router. |
+| `sim/hiring.gd`, `data/resumes.json` | Applications: résumés, visits, questions, doubts, coming back improved. The contract itself is `GameSim.hire`. |
+| `game/interview.gd`, `game/resume_sheet.gd`, `game/signature.gd` | The interview on the stools and the contract, the paper of each résumé, and how each girl signs. |
+| `sim/bounties.gd`, `game/mailbox.gd`, `data/clients.json` | Letters from clients: jobs that use part of the PC. |
 | `sim/delivery.gd`, `game/delivery_view.gd` | Parts on their way, and the courier (Hiyori) who brings them and takes the signature. |
 | `sim/tasks.gd`, `game/notebook.gd` | The notebook of tasks (key T): what each one asks for, its prize, and the folder that shows them. |
 | `sim/cheats.gd`, `game/debug_menu.gd` | The F2 shortcuts for testing. Only in debug builds. |
@@ -29,6 +32,8 @@
 - Saves: raise `SAVE_VERSION` or give new keys a default. Old saves must keep loading.
 - What a role or Blubi does is a rule and lives in `sim/`; `game/` only shows it. Everything they do can also be done by hand.
 - The crew are adults in work clothes. Blubi's look follows the author's reference images; no names or logos of real products on her.
+- Nobody works before both have signed. Each girl is between 18 and 24, and her résumé and signature are hers alone: no generic text.
+- Seated, the front of a skirt follows the thighs (`Figure._add_lap`, `_skirts`), or it sinks into them.
 - Whoever works holds what she works with: `Figure.held_error` stays under 2 cm (the `crew` suite checks it).
 - Walks go forwards: the planted foot goes back at her speed and the knee folds only while the foot comes forward (the `crew` suite checks it).
 - The garage's soft shadows are baked into its vertex colours: after moving furniture, rebuild it. Its collisions are in `garage.gd`.

@@ -193,7 +193,9 @@ func _fly(delta: float, asleep: bool) -> void:
 		_next_peek = randf_range(28.0, 50.0)
 		_peek = 1.8
 		feel(["smug", "star", "wow"].pick_random(), 2.2)
-	if _errand_left > 0.0 and not asleep:
+	if garage.crew.holding and not asleep:
+		want = Vector3(1.6, 1.1, 2.5) # Behind the player: an interview is between two.
+	elif _errand_left > 0.0 and not asleep:
 		want = _errand
 	elif _seat != Vector3.INF:
 		want = _seat

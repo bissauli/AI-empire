@@ -12,12 +12,15 @@ const SEES := 1.95 ## Radians to each side where she can still look at somebody 
 
 signal talked(role: String)
 signal scolded(role: String)
+signal interviewed(role: String)
 
 var role := ""
 var home := Vector3.ZERO
 var facing := Vector3.ZERO ## What she looks towards at home.
 var spot: Hotspot
 var speaking := 0.0 ## Seconds left of moving her mouth.
+var feeling := "" ## The face she keeps during an interview, or "".
+var visiting := false ## She comes or goes, or waits on the stool: she has no place here yet.
 var _garage: Garage
 var _figure := Figure.new()
 var _goal := Vector3.ZERO
@@ -67,6 +70,15 @@ func send(at: Vector3, toward: Vector3, task: String = "", point: Vector3 = Vect
 	_point = point
 
 
+## On the stool behind her, or up again. She does not walk until she is up.
+func sit(down: bool) -> void:
+	_figure.sitting = down
+
+
+func seated() -> bool:
+	return _figure.sitting and _figure.sat >= 1.0
+
+
 ## The part in her hands, or "" for none.
 func carry(id: String) -> void:
 	if id == _cargo_id:
@@ -95,6 +107,8 @@ func grip_error() -> float:
 
 ## Whether she can be spoken to: at home, or at work that leaves her free to talk.
 func spare() -> bool:
+	if visiting:
+		return seated()
 	return not _busy or (_task in CHATTY and at_work())
 
 
@@ -126,7 +140,9 @@ func _process(delta: float) -> void:
 	var eye := camera.global_position if camera != null else position + Vector3.FORWARD
 	var near := _flat(eye - position)
 	_figure.visible = near.length() > 0.34 # Never the inside of her head.
-	if way.length() > 0.08:
+	if _figure.sat > 0.0:
+		_figure.pace = move_toward(_figure.pace, 0.0, delta * 5.0)
+	elif way.length() > 0.08:
 		var step := way.normalized()
 		# Walks around the player instead of through them.
 		if near.length() < 0.75 and near.dot(step) > 0.0:
@@ -159,7 +175,9 @@ func _process(delta: float) -> void:
 		_wave = 1.6
 	_figure.wave = 1.0 if _wave > 0.0 and not _busy else 0.0
 	_figure.mood = "scolded" if _shame > 0.0 else "sad" if _garage.sim.broke and hired() else "happy" if _wave > 0.0 or _joy > 0.0 else "smile" if speaking > 0.0 else ""
-	var target := to_local(eye if _sees and not at_work() else _aim + Vector3(0, 0.9, 0)) - Vector3(0, 1.47, 0)
+	if feeling != "":
+		_figure.mood = feeling
+	var target := to_local(eye if _sees and not at_work() else _aim + Vector3(0, 0.9, 0)) - _figure.eyes()
 	if _cargo != null:
 		_cargo.position = _figure.cargo_at
 	_figure.look = Vector2(atan2(-target.x, -target.z), atan2(target.y, Vector2(target.x, target.z).length())) if _flat(target).length() > 0.05 else Vector2.ZERO
@@ -178,6 +196,14 @@ func _around_others(step: Vector3) -> Vector3:
 			if aside.dot(-position) < 0.0: # The furniture is along the walls: the free side is the middle of the room.
 				aside = -aside
 			turned += (aside * 1.3 - gap.normalized() * 0.9) * push
+	var crew := get_parent() as CrewView
+	if crew != null and crew.table_out() and not visiting:
+		var gap := _flat(CrewView.TABLE_AT - position)
+		if gap.length() < CrewView.TABLE_ROOM and gap.dot(step) > 0.0 and _flat(_goal - CrewView.TABLE_AT).length() > CrewView.TABLE_ROOM * 0.8:
+			var aside := gap.normalized().cross(Vector3.UP)
+			if aside.dot(step) < 0.0:
+				aside = -aside
+			turned += (aside * 1.4 - gap.normalized() * 1.1) * smoothstep(CrewView.TABLE_ROOM, CrewView.TABLE_ROOM * 0.75, gap.length())
 	return turned.normalized() if turned.length() > 0.05 else step
 
 
@@ -206,7 +232,7 @@ func _describe() -> String:
 	var who: Dictionary = Crew.ROLES[role]
 	if hired():
 		return Lang.t("Talk to %s  ·  right click or R: scold her", [who.name])
-	return Lang.t("Hire %s, %s: $%d now, $%d/min", [who.name, Lang.t(who.title).to_lower(), int(who.fee), int(who.wage)])
+	return Lang.t("Sit down with %s for the interview", [who.name]) if visiting and sim.hiring.visitor == role else ""
 
 
 func _use() -> String:
@@ -214,7 +240,8 @@ func _use() -> String:
 		cheer(2.5)
 		talked.emit(role)
 		return ""
-	return _garage.sim.hire(role)
+	interviewed.emit(role)
+	return ""
 
 
 ## Nothing changes in the game: it startles her, then her ears go down, she hides her tail and says she is sorry.

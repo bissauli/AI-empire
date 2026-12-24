@@ -8,6 +8,7 @@ const STEP := 1.0 / 120.0
 const GRAVITY := 7.0
 const LINK := 0.92 ## Share of each correction that goes back up the tail.
 const SPLIT := 4 ## The segment of the middle chain that carries the locks of each side.
+const SEAT_EDGE := 0.175 ## Radius of the stool.
 const RESET := 0.6 ## Metres in one frame from which she was moved and did not walk.
 ## Mood -> how it is held:
 ## rise: how high it points at the root and at the tip, in degrees. hold: how firmly, at the root and at the tip.
@@ -39,6 +40,7 @@ const OUTLINES := {
 }
 
 var pose := "calm"
+var seat := 0.0 ## 0 standing to 1 on a stool, which the tail hangs behind.
 var stiffness := 0.0 ## 0 loose to 1 rigid, for tests.
 var _figure: Node3D
 var _bones: Skeleton3D
@@ -204,6 +206,9 @@ func _outside(point: Vector3, hips: Vector3, body: Quaternion, size: float, pace
 	var i := mini(int(row), _outline.size() - 2)
 	var back := lerpf(_outline[i][0], _outline[i + 1][0], row - i) + room + minf(pace, 1.2) * 0.05 * row / 7.0
 	var wide := lerpf(_outline[i][1], _outline[i + 1][1], row - i) + room
+	if seat > 0.0 and own.y < (_rest["Hips"][3] as Vector3).y + 0.02:
+		back = lerpf(back, SEAT_EDGE + room, seat)
+		wide = lerpf(wide, SEAT_EDGE + room, seat)
 	var deep := minf(wide, 0.17 + room)
 	var from := Vector2(own.x / wide, (own.z - (back - deep)) / deep)
 	var far := from.length()

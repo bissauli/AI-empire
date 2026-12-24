@@ -1,0 +1,179 @@
+{
+	"grandma": {
+		"from": "Grandma Rosa",
+		"subject": "4,000 photos of my grandson",
+		"letter": "Dear neighbour, I have 4,000 photos of my grandson and he is asleep in half of them. Could your machine separate the ones where he is awake? I pay, and I also bake.",
+		"contract": "Photo sorter",
+		"minutes": 2,
+		"share": 0.2,
+		"bonus": 2.2,
+		"needs": {},
+		"thanks": "He was awake in 212 of them! I left a cake at your door. Do not let the cat see it."
+	},
+	"bakery": {
+		"from": "Harbour Bakery",
+		"subject": "How much bread do I bake tomorrow?",
+		"letter": "Every day I bake too much or too little. I have ten years of notebooks with the sales. Tell me how many loaves I need tomorrow and I will sleep until five.",
+		"contract": "Bread forecast",
+		"minutes": 3,
+		"share": 0.3,
+		"bonus": 2.0,
+		"needs": {},
+		"thanks": "146 loaves. I sold 146 loaves. Who ARE you?"
+	},
+	"noodles": {
+		"from": "Noodle Cart 24",
+		"subject": "I cannot read my own orders",
+		"letter": "We write the orders with one hand and stir with the other. Yesterday I read \"no egg\" as \"nine eggs\". Please teach something to read my handwriting.",
+		"contract": "Handwriting reader",
+		"minutes": 2,
+		"share": 0.35,
+		"bonus": 2.1,
+		"needs": {},
+		"thanks": "Zero wrong orders tonight. And we have a lot of eggs left, if you want some."
+	},
+	"kid": {
+		"from": "Tom, 9 years old",
+		"subject": "my robot does not walk",
+		"letter": "hello. i made a robot with a box and two motors but it falls. can your computer practise walking for him? i have been saving up.",
+		"contract": "Walking lessons for a robot",
+		"minutes": 2,
+		"share": 0.15,
+		"bonus": 1.9,
+		"needs": {},
+		"thanks": "HE WALKS!!! he walked into the pool. he is drying now. thank you"
+	},
+	"radio": {
+		"from": "Moon Radio 88.1",
+		"subject": "Take the noise out of our tapes",
+		"letter": "We found the tapes of our first programme, from forty years ago. Under the noise there is a voice, and we would like to hear it again on Sunday.",
+		"contract": "Tape cleaner",
+		"minutes": 4,
+		"share": 0.25,
+		"bonus": 1.9,
+		"needs": {
+			"tf": 2
+		},
+		"thanks": "We could hear everything. She said good night at the end. The whole team cried a little."
+	},
+	"studio": {
+		"from": "Pixel Burrow",
+		"subject": "Our trailer has to be ready tonight",
+		"letter": "Our only PC has caught fire. A small fire. The trailer of our game comes out tomorrow and there are 3,000 frames left to render. Help!",
+		"contract": "Trailer render",
+		"minutes": 3,
+		"share": 0.5,
+		"bonus": 2.3,
+		"needs": {
+			"tf": 4
+		},
+		"thanks": "It is out! 12,000 views, and only one of them is my mum. Probably."
+	},
+	"vet": {
+		"from": "Dr. Paws, vet",
+		"subject": "900 X-rays of cats",
+		"letter": "I have 900 X-rays and in some of them there is a swallowed toy. I need something that finds the toy faster than I do.",
+		"contract": "Toy finder",
+		"minutes": 5,
+		"share": 0.4,
+		"bonus": 2.0,
+		"needs": {
+			"tf": 4,
+			"ram": 8
+		},
+		"thanks": "It found 31 toys, 4 coins and a small key. The key was mine."
+	},
+	"school": {
+		"from": "Maple School, room 12",
+		"subject": "28 essays about the holidays",
+		"letter": "I have 28 essays called \"My holidays\" and only one weekend. Your AI could mark the spelling and leave the nice part to me.",
+		"contract": "Spelling helper",
+		"minutes": 4,
+		"share": 0.3,
+		"bonus": 2.2,
+		"needs": {
+			"score": 3
+		},
+		"thanks": "Marked! It wrote \"well done\" on all of them. I did not ask it to. I left it there."
+	},
+	"chess": {
+		"from": "Monday Chess Club",
+		"subject": "Somebody to play against",
+		"letter": "There are five of us, so one always sits out. We would like an opponent for the fifth one. It should not always win. Mr. Oak gets sad.",
+		"contract": "Kind chess player",
+		"minutes": 5,
+		"share": 0.3,
+		"bonus": 2.1,
+		"needs": {
+			"score": 5
+		},
+		"thanks": "Mr. Oak won! He has told us about it eleven times."
+	},
+	"ferry": {
+		"from": "Blue Coast Ferries",
+		"subject": "What will the waves do on Friday?",
+		"letter": "Two hundred people are travelling on Friday for a wedding. We need to know if the sea will let us through, before the bride asks again.",
+		"contract": "Wave forecast",
+		"minutes": 5,
+		"share": 0.45,
+		"bonus": 2.1,
+		"needs": {
+			"tf": 8
+		},
+		"thanks": "Flat sea, as you said. They have thrown rice on the whole ship."
+	},
+	"museum": {
+		"from": "Museum of Buttons",
+		"subject": "A guide who never gets tired",
+		"letter": "We have 9,400 buttons and one guide, and she has lost her voice. Could your AI tell the visitors the story of each button?",
+		"contract": "Museum guide",
+		"minutes": 6,
+		"share": 0.35,
+		"bonus": 2.3,
+		"needs": {
+			"score": 8
+		},
+		"thanks": "A visitor stayed for six hours. We had to turn off the lights."
+	},
+	"comet": {
+		"from": "Observatory on the Hill",
+		"subject": "We have lost a comet",
+		"letter": "It was there in March. We have 60,000 pictures of the sky and it is in some of them. Please do not tell the newspapers.",
+		"contract": "Comet search",
+		"minutes": 6,
+		"share": 0.5,
+		"bonus": 2.3,
+		"needs": {
+			"tf": 16,
+			"ram": 16
+		},
+		"thanks": "Found! It was behind the logo of our own calendar. We are going to name a crater after you."
+	},
+	"lights": {
+		"from": "Town Hall",
+		"subject": "Traffic lights that think",
+		"letter": "There are 40 traffic lights in this town and they all turn red at the same time. We would like them to talk to each other.",
+		"contract": "Traffic plan",
+		"minutes": 8,
+		"share": 0.5,
+		"bonus": 2.2,
+		"needs": {
+			"tf": 25
+		},
+		"thanks": "I crossed the whole town without stopping. I went back and did it again."
+	},
+	"weather": {
+		"from": "Channel 6 Weather",
+		"subject": "A whole summer in one night",
+		"letter": "We want to calculate the whole summer before it begins. It is a lot of numbers. We have been wrong for three summers in a row.",
+		"contract": "Summer simulation",
+		"minutes": 10,
+		"share": 0.6,
+		"bonus": 2.4,
+		"needs": {
+			"tf": 40,
+			"ram": 24
+		},
+		"thanks": "It rained when you said it would. Nobody at the channel knows what to do with their hands."
+	}
+}

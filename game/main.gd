@@ -21,6 +21,7 @@ var debug: DebugMenu ## Only in debug builds.
 var quality := Quality.new()
 var chatter := Chatter.new()
 var sitting := Sitting.new()
+var interview := Interview.new()
 var blubi: Blubi
 var _focus: Hotspot
 var _focus_node: Node3D
@@ -53,6 +54,15 @@ func _ready() -> void:
 	add_child(Sfx.new())
 	add_child(chatter)
 	add_child(sitting)
+	add_child(interview)
+	interview.closed.connect(func() -> void:
+		hud.set_overlay_hidden(false)
+		_capture()
+		save())
+	interview.failed.connect(func(reason: String) -> void:
+		hud.toast(reason)
+		Sfx.play("error"))
+	interview.said.connect(chatter.say)
 	sitting.arrived.connect(func() -> void: terminal.open())
 	sitting.left.connect(_on_stood_up)
 	pause.language_changed.connect(_set_language)
@@ -81,6 +91,7 @@ func _ready() -> void:
 
 func _start(p_sim: GameSim) -> void:
 	sitting.reset()
+	interview.reset()
 	for node: Node in [garage, terminal, blubi]:
 		if node != null:
 			remove_child(node)
@@ -100,6 +111,7 @@ func _start(p_sim: GameSim) -> void:
 		hud.toast(reason)
 		Sfx.play("error"))
 	garage.terminal_requested.connect(_open_terminal)
+	garage.crew.interviewed.connect(_open_interview)
 	blubi = Blubi.new()
 	add_child(blubi)
 	blubi.setup(garage, player)
@@ -152,6 +164,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			pause.open()
 			save()
 		get_viewport().set_input_as_handled()
+		return
+	if interview.visible:
+		if interview.moving() and event is InputEventMouseButton and event.pressed:
+			interview.skip()
 		return
 	if event.is_action_pressed("debug") and debug != null and not pause.visible and not _at_computer():
 		if debug.visible:
@@ -359,7 +375,7 @@ func _open_orders() -> void:
 
 ## The menu over the garage, if there is one: Blubi's, the tasks or the shortcuts.
 func _menu() -> CanvasLayer:
-	for menu: CanvasLayer in [orders, notebook, debug]:
+	for menu: CanvasLayer in [orders, notebook, debug, interview]:
 		if menu != null and menu.visible:
 			return menu
 	return null
@@ -372,6 +388,14 @@ func _open_menu(menu: CanvasLayer) -> void:
 	player.enabled = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	menu.call("open", sim)
+
+
+func _open_interview(_role: String) -> void:
+	player.enabled = false
+	player.velocity = Vector3.ZERO
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud.set_overlay_hidden(true)
+	interview.open(sim, garage, player)
 
 
 func _order(choice: String) -> void:
@@ -403,7 +427,14 @@ func _on_happened(kind: String, data: Dictionary) -> void:
 		"task":
 			Sfx.play("success", -2.0)
 			hud.toast(Lang.t("Task done: %s. Press T to collect $%d.", [Lang.t(Tasks.find(data.id).text), int(Tasks.find(data.id).prize)]), true)
-		"unlocked": Sfx.play("success", -4.0)
+		"unlocked", "back": Sfx.play("success", -4.0)
+		"visit":
+			Sfx.play("door", -10.0)
+			hud.toast(Lang.t("%s is here for her interview. Sit down with her.", [Crew.ROLES[data.role].name]), true)
+		"mail": Sfx.play("click", -4.0)
+		"bounty_done":
+			Sfx.play("done", -3.0)
+			hud.toast(Lang.t("Job done: %s. Collect $%d in Mail.", [Lang.t(Bounties.clients()[data.id].contract), int(data.pay)]), true)
 		"prank":
 			if data.idea == "door":
 				Sfx.play("door", -10.0)
