@@ -828,6 +828,8 @@ def shade(objects, distance=0.07):
                     if hit[0]:
                         hits += 1 - hit[3] / distance
                 light = 1.0 - 0.75 * hits / len(rays)
+                if o.name == "Pants":
+                    light = max(light, 0.86)  # One leg near the other would leave a stain between them.
             layer.data[v.index].color = (light, light, light, 1)
 
 

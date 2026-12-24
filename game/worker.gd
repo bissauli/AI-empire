@@ -4,6 +4,8 @@ extends Node3D
 ## What has to be done comes from GameSim.crew.job(); she only shows it.
 
 const SPEED := 1.25
+const TURN := 6.0 ## Radians per second at most.
+const ROOM := 0.95 ## Metres from which she starts going round somebody.
 const CHATTY := ["tablet", "write", "measure"] ## Work she can talk over; anywhere else she would block the player's aim.
 const GREET := 2.6 ## Metres at which she notices the player.
 
@@ -24,6 +26,7 @@ var _greeted := false
 var _wave := 0.0
 var _shame := 0.0 ## Seconds left of being sorry.
 var _task := ""
+var _spin := 0.0
 var _point := Vector3.INF ## What her hands work on.
 var _cargo: Node3D
 var _cargo_id := ""
@@ -116,7 +119,11 @@ func _process(delta: float) -> void:
 		# Walks around the player instead of through them.
 		if near.length() < 0.75 and near.dot(step) > 0.0:
 			step = (step - near.normalized() * 0.9 + near.normalized().cross(Vector3.UP) * 0.8).normalized()
-		_figure.pace = move_toward(_figure.pace, SPEED, delta * 4.0)
+		elif way.length() > 0.45:
+			step = _around_others(step)
+		# Turns first and walks after, so that she never goes sideways.
+		var ahead := maxf(0.0, (-global_basis.z).dot(step))
+		_figure.pace = move_toward(_figure.pace, SPEED * smoothstep(0.3, 0.9, ahead), delta * 4.0)
 		position += step * minf(_figure.pace * delta, way.length())
 		_face(step, delta)
 	else:
@@ -139,9 +146,34 @@ func _process(delta: float) -> void:
 	_figure.look = Vector2(atan2(-target.x, -target.z), atan2(target.y, Vector2(target.x, target.z).length())) if _flat(target).length() > 0.05 else Vector2.ZERO
 
 
-func _face(way: Vector3, delta: float = 10.0) -> void:
-	if way.length() > 0.02:
-		rotation.y = lerp_angle(rotation.y, atan2(-way.x, -way.z), 1.0 - exp(-7.0 * delta))
+## Passes the others on one side instead of walking through them.
+func _around_others(step: Vector3) -> Vector3:
+	var turned := step
+	for other: Node in get_parent().get_children():
+		if other == self or not other is Worker:
+			continue
+		var gap := _flat((other as Worker).position - position)
+		if gap.length() > 0.01 and gap.length() < ROOM and gap.dot(step) > 0.0:
+			var push := smoothstep(ROOM, ROOM * 0.55, gap.length())
+			var aside := gap.normalized().cross(Vector3.UP)
+			if aside.dot(-position) < 0.0: # The furniture is along the walls: the free side is the middle of the room.
+				aside = -aside
+			turned += (aside * 1.3 - gap.normalized() * 0.9) * push
+	return turned.normalized() if turned.length() > 0.05 else step
+
+
+## Turns towards `way`, gathering speed and slowing down as a body does. Without `delta`, at once.
+func _face(way: Vector3, delta: float = 0.0) -> void:
+	if way.length() <= 0.02:
+		_spin = 0.0
+		return
+	var goal := atan2(-way.x, -way.z)
+	if delta <= 0.0:
+		rotation.y = goal
+		return
+	var left := angle_difference(rotation.y, goal)
+	_spin = move_toward(_spin, clampf(left * 7.0, -TURN, TURN), TURN * 8.0 * delta)
+	rotation.y += clampf(_spin * delta, -absf(left), absf(left))
 
 
 static func _flat(way: Vector3) -> Vector3:

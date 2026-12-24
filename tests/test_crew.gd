@@ -75,6 +75,7 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	check(sora.position.distance_to(sora.home) > 0.05 or not 0 in sim.upkeep.mess, "the cleaner goes for the mess")
 	await _check_hands()
 	_check_walk()
+	await _check_passing()
 	main.terminal.open()
 	main.terminal.go("team")
 	await _frames()
@@ -243,3 +244,31 @@ func _check_walk() -> void:
 			before = foot
 		check(slip < 0.02 and steps > 20 and fold_ahead > fold_back + 0.15, "%s walks forwards: slips %.3f m/s, folds %.2f coming and %.2f standing" % [role, slip, fold_ahead, fold_back])
 		figure.free()
+
+
+## Two of them on the same line go round each other, and nobody spins on the spot.
+func _check_passing() -> void:
+	var walker: Worker = main.garage.crew.workers["network"]
+	var other: Worker = main.garage.crew.workers["curator"]
+	main.garage.crew.set_process(false)
+	for girl: Worker in main.garage.crew.workers.values():
+		girl.set_process(false)
+	var places := [walker.position, other.position]
+	walker.position = Vector3(-1.5, 0, 0.5)
+	other.position = Vector3(0, 0, 0.5)
+	walker.send(Vector3(1.5, 0, 0.5), Vector3(3, 0, 0.5))
+	var nearest := 9.0
+	var turned := 0.0
+	for i in 420:
+		var before := walker.rotation.y
+		walker._process(1.0 / 60.0)
+		turned = maxf(turned, absf(angle_difference(before, walker.rotation.y)) * 60.0)
+		nearest = minf(nearest, walker.position.distance_to(other.position))
+	check(nearest > 0.4 and walker.at_work(), "she goes round the other: %.2f m, %.2f m from her place" % [nearest, walker.position.distance_to(walker._goal)])
+	check(turned < Worker.TURN + 0.1, "she turns smoothly: %.1f rad/s" % turned)
+	walker.position = places[0]
+	other.position = places[1]
+	for girl: Worker in main.garage.crew.workers.values():
+		girl.set_process(true)
+	main.garage.crew.set_process(true)
+	await _frames(1)
