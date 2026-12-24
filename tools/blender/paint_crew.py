@@ -101,6 +101,15 @@ def blush(color, box, strength, code="ff9a8c"):
     return color * (1 - m) + rgb(code) * m
 
 
+def bare_nails(color, tone):
+    """The source paints the nails red: they become plain nails, a little pinker than the skin."""
+    m = place(color.shape, (0.30, 0.66, 0.70, 0.725))
+    level = grey(color)
+    # Outline, lower edge, nail and shine, by how light each one is in the source.
+    nail = np.stack([np.interp(level, (0.12, 0.27, 0.46, 0.64), steps) for steps in ((0.84, 0.97, 0.99, 1.0), (0.72, 0.88, 0.91, 0.97), (0.70, 0.87, 0.90, 0.97))], -1)
+    return np.where(m[..., None], SKIN * tone * nail, color).astype(np.float32)
+
+
 def akane(role):
     look = LOOKS[role]
     tone = np.array(look["skin"], np.float32)
@@ -130,7 +139,7 @@ def akane(role):
     for box in ((0.335, 0.235, 0.445, 0.325), (0.570, 0.235, 0.680, 0.325)):
         out = blush(out, box, 0.34)
     save(role, "face", out)
-    save(role, "skin", load("akane/EX3_Body2(SiroinoSotai).png", 1024) * tone)
+    save(role, "skin", bare_nails(load("akane/EX3_Body2(SiroinoSotai).png", 1024) * tone, tone))
     hair = load("akane/EX3_hair.png", 2048)
     level = grey(hair)
     save(role, "hair", ramp(np.clip((level - 0.05) / 0.5, 0, 1) + 0.10 * (streaks(hair.shape, 9, 420) - 0.5), look["hair"]))
