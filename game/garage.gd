@@ -23,6 +23,7 @@ const DISPLAY := {
 const OUTLET := Vector3(-0.6, 1.05, -3.0)
 const TOOLS_AT := Vector3(0.66, BENCH_TOP, -2.08) ## Duster and thermal paste, to the right of the PC.
 const ROUTER_AT := Vector3(3.08, BENCH_TOP, 0.18)
+const BLUBI_BED := Vector3(2.81, BENCH_TOP, -1.38) ## At the end of the desk.
 const MESS_AT: Array[Vector3] = [Vector3(-1.5, 0, 0.3), Vector3(-0.6, 0, 1.1), Vector3(0.9, 0, 0.7), Vector3(1.4, 0, 1.6), Vector3(-0.7, 0, 2.3), Vector3(0.6, 0, -0.7)]
 const MESS := ["sock", "can", "paper", "peel", "cup", "fish"] ## What lies on each spot.
 const FLUFF := 260 ## Specks of dust when everything is covered.
@@ -194,6 +195,7 @@ func _build_room() -> void:
 	spot.light_energy = 1.5
 	spot.light_color = Color("fff4e2")
 	spot.shadow_enabled = true
+	spot.light_cull_mask &= ~Blubi.LAYER # A lamp with shadows is added on top of the rest and burns her colours.
 	spot.shadow_bias = 0.04
 	spot.shadow_normal_bias = 2.0
 	spot.shadow_blur = 1.5
@@ -352,6 +354,7 @@ func _build_desk() -> void:
 		station.add_child(screen)
 		Build3D.box(screen, Vector3(0.45, 0.2, 0.002), Vector3.ZERO, Color.BLACK).material_override = Build3D.material(Color("12527a") if side < 0.0 else Color("0f3d5c"), true)
 		Build3D.label(screen, "AI LAB" if side < 0.0 else "Click to train", Vector3(0, 0, 0.003), 0.055 if side < 0.0 else 0.042).modulate = Color("eaf7ff")
+	Build3D.model(self, "res://assets/models/blubi_bed.glb", BLUBI_BED, 90.0)
 	Build3D.model(self, "res://assets/props/lab/prop_lab_chair.glb", Vector3(2.35, 0, 0.25), 70.0)
 	Build3D.label(self, "COMPUTER", Vector3(3.0, 1.45, -0.6), 0.08).rotation_degrees.y = -90.0
 	terminal_spot = Hotspot.make(Vector3(0.6, 0.5, 1.0),

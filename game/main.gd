@@ -5,7 +5,7 @@ const AUTOSAVE_SECONDS := 20.0
 const LOCK_SECONDS := 0.7 ## How long a browser gets to grant the mouse capture.
 const CLICK_PIXELS := 8.0 ## In free look, moving further than this is a drag, not a click.
 const KEYS := {
-	"quiet": KEY_B, "move_forward": KEY_W, "move_back": KEY_S, "move_left": KEY_A, "move_right": KEY_D, "sprint": KEY_SHIFT,
+	"blubi": KEY_E, "quiet": KEY_B, "move_forward": KEY_W, "move_back": KEY_S, "move_left": KEY_A, "move_right": KEY_D, "sprint": KEY_SHIFT,
 }
 
 var save_path := "user://save.json"
@@ -15,6 +15,7 @@ var player := Player.new()
 var hud := Hud.new()
 var terminal: Terminal
 var pause := PauseMenu.new()
+var orders := Orders.new()
 var quality := Quality.new()
 var chatter := Chatter.new()
 var blubi: Blubi
@@ -24,6 +25,7 @@ var _autosave := AUTOSAVE_SECONDS
 var _held_shown := ""
 var _dirty := false
 var _quiet := false
+var _task := ""
 var _lock_wait := 0.0
 var _was_locked := false
 
@@ -32,6 +34,7 @@ func _ready() -> void:
 	_register_keys()
 	add_child(player)
 	add_child(hud)
+	add_child(orders)
 	add_child(pause)
 	add_child(quality)
 	add_child(Sfx.new())
@@ -40,6 +43,8 @@ func _ready() -> void:
 	pause.quiet_changed.connect(func(quiet: bool) -> void:
 		if quiet != sim.mascot.quiet:
 			_toggle_quiet())
+	orders.picked.connect(_order)
+	orders.closed.connect(_capture)
 	pause.resumed.connect(_capture)
 	pause.new_game_requested.connect(_new_game)
 	pause.sensitivity_changed.connect(func(value: float) -> void: player.sensitivity = value)
@@ -80,6 +85,7 @@ func _start(p_sim: GameSim) -> void:
 	add_child(blubi)
 	blubi.setup(garage, player)
 	chatter.setup(sim, garage, blubi)
+	blubi.called.connect(_open_orders)
 	sim.happened.connect(_on_happened)
 	sim.changed.connect(func() -> void: _dirty = true)
 	player.position = Vector3(0, 0.02, -0.4)
@@ -87,6 +93,7 @@ func _start(p_sim: GameSim) -> void:
 	player.camera.rotation = Vector3(-0.45, 0, 0)
 	_held_shown = ""
 	_quiet = sim.mascot.quiet
+	_task = sim.mascot.task
 	for child in player.hand.get_children():
 		child.queue_free()
 	_refresh()
@@ -97,13 +104,13 @@ func _process(delta: float) -> void:
 		return
 	sim.tick(delta)
 	_check_lock(delta)
-	chatter.update(delta, _playing() or terminal.visible, terminal.visible)
+	chatter.update(delta, _playing() or terminal.visible or orders.visible, terminal.visible)
 	if _dirty:
 		_refresh()
 	var spot := player.aimed() if player.enabled else null
 	var prompt: String = spot.describe.call() if spot != null else ""
 	_set_focus(spot if prompt != "" else null)
-	hud.update(sim, prompt, _playing() or terminal.visible, player.aim_point())
+	hud.update(sim, prompt, _playing() or terminal.visible or orders.visible, player.aim_point())
 	hud.point_at(player.camera, garage.marker.target, player.enabled)
 	_autosave -= delta
 	if _autosave <= 0.0:
@@ -114,6 +121,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		if terminal.visible:
 			terminal.close()
+		elif orders.visible:
+			orders.close()
 		elif pause.visible:
 			pause.close()
 		else:
@@ -122,6 +131,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			pause.open()
 			save()
 		get_viewport().set_input_as_handled()
+		return
+	if orders.visible:
+		if orders.press(event):
+			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("blubi"):
+			orders.close()
+		return
+	if event.is_action_pressed("blubi") and not pause.visible and not terminal.visible:
+		_open_orders()
 		return
 	if event.is_action_pressed("quiet") and not pause.visible and not terminal.visible:
 		_toggle_quiet()
@@ -229,9 +247,12 @@ func _refresh() -> void:
 	terminal.refresh()
 	blubi.refresh()
 	pause.quiet.set_pressed_no_signal(sim.mascot.quiet)
-	if _quiet != sim.mascot.quiet:
+	orders.refresh()
+	if _quiet != sim.mascot.quiet or _task != sim.mascot.task:
+		var woke := _quiet
 		_quiet = sim.mascot.quiet
-		chatter.quiet_changed()
+		_task = sim.mascot.task
+		chatter.orders_changed(woke)
 	if _held_shown != sim.held:
 		_held_shown = sim.held
 		for child in player.hand.get_children():
@@ -279,6 +300,19 @@ func _check_lock(delta: float) -> void:
 
 func _toggle_quiet() -> void:
 	sim.set_quiet(not sim.mascot.quiet)
+
+
+func _open_orders() -> void:
+	player.enabled = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	orders.open(sim)
+
+
+func _order(choice: String) -> void:
+	match choice:
+		"ask": blubi.asked.emit()
+		"rest": act(sim.set_quiet.bind(true))
+		_: act(sim.set_task.bind(choice))
 
 
 func _set_language(code: String) -> void:

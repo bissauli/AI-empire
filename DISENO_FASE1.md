@@ -200,12 +200,21 @@ Lo que está hecho en el juego. Las reglas están en `sim/mascot.gd`, `sim/crew.
 
 | Etapa | Puntaje | Qué hace |
 | --- | --- | --- |
-| Plaga | 0 | Dice tonterías, tira cosas al piso, aprieta botones |
-| Aprendiz | 3 | Señala el problema correcto, con algún disparate; todavía deja cosas en el piso |
+| Novata | 0 | Dice cosas simples, a veces piensa en voz alta, tira cosas al piso, aprieta botones |
+| Aprendiz | 3 | Señala el problema correcto; todavía deja cosas en el piso |
 | Ayudante | 8 | Da números, no molesta más, recoge el piso y los usuarios se van 10% más lento |
 | Genia | 13 | Además reinicia el router y el disyuntor, y los usuarios se van 20% más lento |
 
-Con la tecla B se calla y deja de molestar. Nada de lo que hace borra progreso.
+Con E (o un clic en ella) se le pide consejo o se le da un trabajo. Ocupada no hace líos ni atiende usuarios:
+
+| Trabajo | Efecto por etapa |
+| --- | --- |
+| Acompañar | Lo de la tabla de arriba |
+| Tablet, en su camita | $2 / 3 / 5 / 8 por minuto; necesita internet, no la PC |
+| Limpiar | 4 / 5 / 7 / 9% de polvo menos por minuto; una cosa del piso cada 40 / 30 / 22 / 15 s |
+| Vigilar (desde Aprendiz) | Recupera internet o el disyuntor en 22 / 15 / 9 s |
+
+Con B se va a dormir. Nada de lo que hace borra progreso.
 
 **Sin dinero** no se pierde la partida: el equipo para y la PC va a la mitad hasta juntar plata. Alquilarla es la salida, y reemplaza al "trabajo temporal".
 

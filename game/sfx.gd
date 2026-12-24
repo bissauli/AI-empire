@@ -15,6 +15,7 @@ const SOUNDS := { ## name -> recordings; one is picked at random
 	"step": ["footsteps/footstep_concrete_01", "footsteps/footstep_concrete_02", "footsteps/footstep_concrete_03"],
 }
 const VOICES := 8
+const VOICE_DB := -17.0
 
 static var _host: Sfx
 
@@ -36,8 +37,8 @@ func _exit_tree() -> void:
 
 
 ## One syllable of someone's voice.
-static func voice(pitch: float) -> void:
-	play("voice", -17.0, pitch * randf_range(0.92, 1.12))
+static func voice(pitch: float, volume_db: float = VOICE_DB) -> void:
+	play("voice", volume_db, pitch * randf_range(0.92, 1.12))
 
 
 static func play(sound: String, volume_db: float = -6.0, pitch: float = 1.0) -> void:

@@ -139,12 +139,12 @@ func throttle() -> float:
 	return clampf(1.0 - (temperature - THROTTLE_AT) / 25.0 * 0.75, 0.25, 1.0)
 
 
-## What is being earned right now: the AIs need the rig on, rented servers earn by themselves.
+## What is being earned right now: the AIs need the rig on, rented servers and Blubi earn by themselves.
 func earning() -> float:
 	var pc := 0.0
 	if powered and upkeep.online:
 		pc = income_per_minute() + (rent_offer() if renting else 0.0)
-	return pc + rack.total("rent")
+	return pc + rack.total("rent") + mascot.earning(upkeep.online)
 
 
 func income_per_minute() -> float:
@@ -413,6 +413,11 @@ func restart_router() -> String:
 func set_quiet(enabled: bool) -> String:
 	mascot.quiet = enabled
 	return _done()
+
+
+## Gives Blubi a job, and wakes her up if she was napping.
+func set_task(task: String) -> String:
+	return _finish(mascot.assign(task))
 
 
 func toggle_power() -> String:
@@ -694,7 +699,7 @@ func tick(delta: float) -> void:
 	crew.tick(self, delta, _rng)
 	mascot.tick(self, delta, _rng)
 	_tick_money(delta)
-	var leaving := Mascot.LOYALTY[mascot.stage] if not mascot.quiet else 1.0
+	var leaving := Mascot.LOYALTY[mascot.stage] if mascot.doing("follow") else 1.0
 	if crew.working("network", self):
 		leaving *= Crew.LOYALTY
 	for item in models:

@@ -12,6 +12,7 @@ var sim: GameSim
 var _cards: Array[Dictionary] = [] ## {role, button, status}
 var _blubi := Label.new()
 var _quiet := Button.new()
+var _job := OptionButton.new()
 
 
 func setup(p_sim: GameSim) -> void:
@@ -43,6 +44,15 @@ func build() -> void:
 		_add_card(role, column)
 	var row := _card(Color(Speech.VOICES["Blubi"][0]), column)
 	_blubi = _line("", 20, CHALK, row)
+	_job = OptionButton.new()
+	_job.custom_minimum_size.x = 260
+	_job.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_job.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	Terminal._paint(_job, CHALK, INK)
+	for task in Mascot.TASKS:
+		_job.add_item(Lang.t(Mascot.TASK_NAMES[task]))
+	_job.item_selected.connect(func(index: int) -> void: chosen.emit(sim.set_task(Mascot.TASKS[index])))
+	row.add_child(_job)
 	_quiet = _button("", func() -> void: chosen.emit(sim.set_quiet(not sim.mascot.quiet)), row)
 	refresh()
 
@@ -61,7 +71,10 @@ func refresh() -> void:
 	var next := Mascot.STAGES[sim.mascot.stage + 1] if sim.mascot.stage + 1 < Mascot.STAGES.size() else 0.0
 	_blubi.text = "Blubi, %s.  %s" % [Lang.t(Mascot.TITLES[sim.mascot.stage]).to_lower(),
 		Lang.t("She is as clever as your best AI. Next stage: score %d.", [int(next)]) if next > 0.0 else Lang.t("She is as clever as your best AI, and that is a lot.")]
-	_quiet.text = Lang.t("WAKE UP") if sim.mascot.quiet else Lang.t("SILENCE")
+	_job.select(Mascot.TASKS.find(sim.mascot.task))
+	for i in Mascot.TASKS.size():
+		_job.set_item_disabled(i, sim.mascot.stage < int(Mascot.TASK_STAGE.get(Mascot.TASKS[i], 0)))
+	_quiet.text = Lang.t("WAKE UP") if sim.mascot.quiet else Lang.t("SLEEP")
 
 
 func _add_card(role: String, parent: Node) -> void:

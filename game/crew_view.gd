@@ -13,7 +13,7 @@ const HOMES := {
 ## job -> [where to stand, what to work on]
 const PLACES := {
 	"bench": [Vector3(0.62, 0, -1.62), Vector3(0.4, 0, -2.2)], "breaker": [Vector3(1.85, 0, -2.4), Vector3(1.75, 0, -2.9)],
-	"router": [Vector3(2.3, 0, 0.3), Vector3(3.1, 0, 0.18)], "computer": [Vector3(2.3, 0, -1.25), Vector3(3.1, 0, -0.8)],
+	"router": [Vector3(2.3, 0, 0.3), Vector3(3.1, 0, 0.18)], "computer": [Vector3(2.35, 0, -1.8), Vector3(3.1, 0, -0.8)],
 }
 const SWEEP_AT := [Vector3(-0.7, 0, -1.62), Vector3(-0.5, 0, -2.2)] ## The cleaner's side of the bench.
 

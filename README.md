@@ -15,9 +15,17 @@ power it, train small real AI models on it, pass their exams, earn money and upg
 
 ## Who lives in the garage
 
-**Blubi** is a tiny whale girl who says what to do next. She learns from your best AI: she starts as a pest who drops socks
+**Blubi** is a tiny whale girl who says what to do next. She learns from your best AI: she starts as a beginner who drops socks
 and presses buttons (score 0), then an apprentice (3), a helper (8) and a genius (13) who fixes things by herself.
-Her advice comes from the state of the game. Key B silences her, and nothing she does loses progress.
+Her advice comes from the state of the game, and nothing she does loses progress.
+
+Press E, or click her, to ask for advice or give her a job. Busy, she plays no pranks:
+
+- **Come with me**: she follows you, gives advice and, from helper on, lends a hand.
+- **Work on the tablet**: she sits in her bed and earns $2 to $8 a minute, as long as there is internet.
+- **Clean the garage**: she dusts and picks up what is on the floor.
+- **Watch the internet and the power** (from apprentice on): she restarts the router and resets the breaker.
+- **Go to sleep** (also key B): she stops until you call her.
 
 | Role | Takes care of | Effect | Without her |
 | --- | --- | --- | --- |
@@ -43,7 +51,7 @@ sentences of one pattern count (`sim/ai/rating.gd`). Data can be typed, bought i
 The vision and maze models (`sim/ai/`) are not in the game yet: they come in later stages
 (see `DISENO_FASE1.md`).
 
-Controls: WASD, Shift, mouse, wheel to zoom, left click to use, right click to put a part back, B to silence Blubi, Esc.
+Controls: WASD, Shift, mouse, wheel to zoom, left click to use, right click to put a part back, E to talk to Blubi, B to send her to sleep, Esc.
 Languages: English and Spanish, in the Esc menu.
 
 ## Branches
@@ -60,7 +68,7 @@ Their source and licence are not recorded here yet; confirm them before publishi
 
 ## Characters
 
-The crew share a body based on "Akane" by minto_akayama (CC0), with new hair, clothes and tools. Blubi is original.
+The crew share a body based on "Akane" by minto_akayama (CC0), with new hair, clothes and tools. Blubi was modelled for this game from the author's reference images.
 
 ## Roadmap
 
