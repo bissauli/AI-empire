@@ -152,7 +152,7 @@ static func paint(root: Node3D, override: Material) -> void:
 ## Glow on the part being aimed at. `on` false clears it.
 static func highlight(root: Node3D, on: bool) -> void:
 	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
-		mesh.material_overlay = _glow_material() if on else null
+		mesh.material_overlay = _glow_material() if on else (mesh.get_meta("overlay") if mesh.has_meta("overlay") else null)
 
 
 static func _glow_material() -> ShaderMaterial:
@@ -169,7 +169,7 @@ static func _glow_material() -> ShaderMaterial:
 ## drawn from two corners.
 static func warm_up(room: Node3D, camera: Camera3D, ids: Array[String]) -> void:
 	var made: Array[Node] = []
-	var effects: Array[Material] = [_glow_material(), material(BenchView.GHOST), material(BenchView.GHOST_AIMED), material(Color("ff3b24"), true), Cable.resting_material(), Cable.growing_material()]
+	var effects: Array[Material] = [_glow_material(), material(BenchView.GHOST), material(BenchView.GHOST_AIMED), material(Color("ff3b24"), true), Cable.resting_material(), Cable.growing_material(), DustView.material(), DustView.film()]
 	for place: Array in [[camera, Vector3(0.1, -0.1, -0.5)], [room, Vector3(0.05, 0.9, -2.14)]]:
 		var specks := Node3D.new()
 		specks.position = place[1]

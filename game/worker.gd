@@ -50,6 +50,7 @@ func setup(p_role: String, p_garage: Garage, p_home: Vector3, p_facing: Vector3)
 	spot = Hotspot.make(Vector3(0.42, 1.65, 0.42), _describe, _use)
 	spot.position.y = 0.83
 	spot.other = _scold
+	spot.title = func() -> String: return str(Crew.ROLES[role].name)
 	add_child(spot)
 	position = home
 	_goal = home

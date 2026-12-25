@@ -54,9 +54,11 @@ func setup(p_sim: GameSim) -> void:
 	for slot: String in Rig.SLOTS:
 		var spot := Hotspot.make(Vector3.ONE * MIN_TARGET, _describe.bind(slot), _use.bind(slot))
 		spot.visual = part_node.bind(slot)
+		spot.title = func() -> String: return Lang.t(PartDB.display_name(sim.rig.part_in(slot))) if sim.rig.part_in(slot) != "" else ""
 		add_child(spot)
 		spots[slot] = spot
 	power_spot = Hotspot.make(Vector3(0.045, 0.03, 0.045), _describe_power, func() -> String: return sim.toggle_power())
+	power_spot.title = func() -> String: return Lang.t("POWER BUTTON")
 	power_spot.position = BUTTON_AT
 	add_child(power_spot)
 	add_child(cables)

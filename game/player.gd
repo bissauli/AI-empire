@@ -13,6 +13,7 @@ const MIN_ASPECT := 1.6 ## In narrower windows the view widens, so the sides of 
 const FOV_CLOSE := 24.0 ## Fully zoomed: a CPU fills the crosshair area.
 
 var sensitivity := 1.0
+var haste := 1.0 ## Coffee makes one walk faster.
 var zoom_speed := 1.0 ## How far each notch of the wheel zooms.
 var enabled := true
 var free_look := false ## Mouse capture is unavailable: aim with the cursor, drag to look.
@@ -134,7 +135,7 @@ func _physics_process(delta: float) -> void:
 	if enabled:
 		input = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var direction := transform.basis * Vector3(input.x, 0, input.y)
-	var target := direction * (SPRINT if Input.is_action_pressed("sprint") else SPEED)
+	var target := direction * (SPRINT if Input.is_action_pressed("sprint") else SPEED) * haste
 	velocity.x = move_toward(velocity.x, target.x, 25.0 * delta)
 	velocity.z = move_toward(velocity.z, target.z, 25.0 * delta)
 	velocity.y = 0.0 if is_on_floor() else velocity.y - 9.8 * delta

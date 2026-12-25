@@ -11,6 +11,8 @@ const SHELF_LENGTH := 2.4
 const SHELF_LEVELS: Array[float] = [0.5, 0.84, 1.17, 1.5]
 const FILL_ORDER: Array[int] = [2, 1, 3, 0] ## Levels nearest to eye height fill first.
 const SHELF_GAP := 0.07
+const SHELF_DEPTH := 0.42 ## From the line the fronts share back to the rear of a board.
+const SHELF_STACK_GAP := 0.015 ## Between two copies of the same part.
 const SHELF_CLEAR := 0.29 ## Room for a part between two levels.
 const RACK_AT := Vector3(-3.02, 0.0, 1.9)
 const COOLING_AT := Vector3(3.2, 0.0, 1.9)
@@ -50,7 +52,6 @@ const SCREEN_HIGH := 0.322
 const TOWER_AT := Vector3(0.520, 0.0, -0.165) ## The computer's case on the desk, as build_station.py puts it.
 const TOWER_TURN := 28.0
 const TOWER_FANS := [[Vector3(-0.004, 0.185, 0.168), 0.0], [Vector3(-0.004, 0.310, 0.168), 0.0], [Vector3(-0.012, 0.345, -0.178), 180.0]]
-const FLUFF := 260 ## Specks of dust when everything is covered.
 
 static var _surfaces := {} ## name -> StandardMaterial3D
 var sim: GameSim
@@ -77,12 +78,13 @@ var loose := LooseView.new()
 var _props := {} ## name -> [node, spot] of what can be carried.
 var _hint := ""
 var _hint_left := 0.0
-var _fluff: MultiMeshInstance3D
+var dust: DustView
+var toys: Toys
+var _room: MeshInstance3D
 var _router_light: MeshInstance3D
 var _screen: StationScreen
 var _tower_rotors: Array[Node3D] = []
 var _shelf := Node3D.new()
-var _roomy := true ## The shelf shows its parts at full size, so their names can be bigger.
 var _shelf_key := ""
 var _outlet: Node3D
 var _fans := Node3D.new()
@@ -132,7 +134,6 @@ func _process(delta: float) -> void:
 		if _hint_left <= 0.0:
 			_aim_marker()
 	# These change by themselves, without a player's action to refresh them.
-	_fluff.multimesh.visible_instance_count = int(sim.upkeep.dust * FLUFF)
 	_move_door(move_toward(_door_open, _door_goal(), delta * 0.9))
 	_door_block.disabled = doorway_open() or _in_doorway() # It never closes on the player.
 	_lever_turn = move_toward(_lever_turn, 1.0 if sim.tripped else 0.0, delta * 5.0)
@@ -165,7 +166,11 @@ func refresh() -> void:
 		if spot != null:
 			spot.refresh()
 	for i in mess_spots.size():
-		(mess_spots[i].get_parent() as Node3D).visible = i in sim.upkeep.mess
+		var item := mess_spots[i].get_parent() as Node3D
+		item.visible = i in sim.upkeep.mess and sim.tool != "mess%d" % i
+		if not item.has_meta("tossed"):
+			var at: Vector2 = sim.upkeep.mess_at.get(i, Vector2(MESS_AT[i].x, MESS_AT[i].z))
+			item.position = Vector3(at.x, 0.0, at.y)
 	if _router_light != null:
 		_router_light.material_override = Build3D.material(Color("2ecc71") if sim.upkeep.online else Color("ff3b24"), true)
 	crew.refresh()
@@ -293,6 +298,7 @@ static func _surface(name: String) -> StandardMaterial3D:
 
 func _build_room() -> void:
 	var room := _garage_model("room").find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	_room = room
 	room.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	if sim.home == "workshop": # The same room, with brick-coloured walls.
 		for i in room.mesh.get_surface_count():
@@ -343,7 +349,7 @@ func _build_room() -> void:
 	# The one shadow-casting light: it grounds the parts on the bench.
 	var spot := SpotLight3D.new()
 	spot.position = Vector3(-0.5, 2.75, -1.55)
-	spot.spot_range = 4.0
+	spot.spot_range = 2.7 # Short of the floor, 2.75 below: on it the added pass leaves a straight edge.
 	spot.spot_angle = 62.0
 	spot.spot_angle_attenuation = 1.6
 	spot.light_energy = 1.5
@@ -391,10 +397,10 @@ func _build_bench() -> void:
 
 	_outlet = Build3D.model(self, "res://assets/models/prop_wall_outlet.glb", OUTLET)
 	_outlet.scale = Vector3.ONE * Build3D.GROWN # Its plug comes from the bench.
-	Build3D.label(self, "WALL OUTLET", OUTLET + Vector3(0, 0.14, 0.02), 0.03)
 	outlet_spot = Hotspot.make(Vector3(0.16, 0.22, 0.12),
 		func() -> String: return Lang.t("Unplug the rig") if sim.plugged else Lang.t("Plug the rig into the wall"),
 		func() -> String: return sim.toggle_cable())
+	outlet_spot.title = func() -> String: return Lang.t("WALL OUTLET")
 	outlet_spot.position = OUTLET + Vector3(0, 0, 0.04)
 	add_child(outlet_spot)
 
@@ -439,10 +445,10 @@ func _build_street() -> void:
 	var at := Vector3(1.75, 1.3, 3.27)
 	Build3D.box(self, Vector3(0.17, 0.27, 0.05), at - Vector3(0, 0, 0.02), Color("f0a24a"))
 	Build3D.box(self, Vector3(0.05, 0.05, 0.02), at + Vector3(0, 0, 0.01), Color("2ecc71"))
-	Build3D.label(self, "GARAGE DOOR", at + Vector3(0, 0.25, 0.01), 0.07)
 	outside_door_spot = Hotspot.make(Vector3(0.3, 0.35, 0.12),
 		func() -> String: return Lang.t("Close the garage door") if sim.door_open else Lang.t("Open the garage door (cools the room, lets dust in)"),
 		func() -> String: return sim.toggle_door())
+	outside_door_spot.title = func() -> String: return Lang.t("GARAGE DOOR")
 	outside_door_spot.position = at
 	add_child(outside_door_spot)
 
@@ -470,17 +476,17 @@ static func _thick(length: float) -> float:
 
 ## Heat and power management.
 func _build_extras() -> void:
-	Build3D.label(self, "GARAGE DOOR", Vector3(1.75, 1.55, 2.98), 0.07).rotation_degrees.y = 180.0
 	door_spot = Hotspot.make(Vector3(0.3, 0.35, 0.15),
 		func() -> String: return Lang.t("Close the garage door") if sim.door_open else Lang.t("Open the garage door (cools the room, lets dust in)"),
 		func() -> String: return sim.toggle_door())
+	door_spot.title = func() -> String: return Lang.t("GARAGE DOOR")
 	door_spot.position = Vector3(1.75, 1.3, 2.92)
 	add_child(door_spot)
-	Build3D.label(self, "BREAKER", Vector3(1.75, 1.70, -2.9), 0.06)
 	_breaker_light = Build3D.box(self, Vector3(0.04, 0.04, 0.02), Vector3(1.90, 1.50, -2.87), Color("2ecc71"))
 	breaker_spot = Hotspot.make(Vector3(0.45, 0.7, 0.2),
 		func() -> String: return Lang.t("Reset the breaker") if sim.tripped else Lang.t("Check the breaker"),
 		func() -> String: return sim.reset_breaker())
+	breaker_spot.title = func() -> String: return Lang.t("BREAKER")
 	breaker_spot.position = Vector3(1.75, 1.3, -2.85)
 	add_child(breaker_spot)
 
@@ -490,59 +496,45 @@ func _build_upkeep() -> void:
 	var duster := _garage_model("air_duster", TOOLS_AT)
 	duster.rotation_degrees.y = 20.0
 	dust_spot = _tool_spot(duster, Vector3(0.09, 0.24, 0.09),
-		func() -> String: return Lang.t("Clean the dust (%d%%)", [ceili(sim.upkeep.dust * 100.0)]) if sim.upkeep.dust >= 0.03 else "!" + Lang.t("No dust to clean."),
-		func() -> String: return sim.wipe())
+		func() -> String: return "" if sim.hands_full() else Lang.t("Pick up the air duster"),
+		func() -> String: return sim.take_tool("duster"))
 	var paste := _garage_model("thermal_paste", TOOLS_AT + Vector3(0.15, 0.0, 0.02))
 	paste.rotation_degrees.y = 35.0
 	service_spot = _tool_spot(paste, Vector3(0.14, 0.05, 0.14),
-		func() -> String:
-			if sim.upkeep.wear < 0.03:
-				return "!" + Lang.t("The PC is in perfect shape.")
-			return "!" + Lang.t("Turn the rig off to service it (%d%% worn).", [ceili(sim.upkeep.wear * 100.0)]) if sim.powered else Lang.t("Service the PC (%d%% worn)", [ceili(sim.upkeep.wear * 100.0)]),
-		func() -> String: return sim.service())
+		func() -> String: return "" if sim.hands_full() else Lang.t("Pick up the thermal paste"),
+		func() -> String: return sim.take_tool("paste"))
+	dust_spot.title = func() -> String: return Lang.t("DUSTER")
+	service_spot.title = func() -> String: return Lang.t("THERMAL PASTE")
 	_props["duster"] = [duster, dust_spot]
 	_props["paste"] = [paste, service_spot]
-	Build3D.label(self, "CARE", TOOLS_AT + Vector3(0.08, 0.002, 0.1), 0.028).rotation_degrees.x = -90.0
 
 	var router := _garage_model("router", ROUTER_AT)
 	router.rotation_degrees.y = -90.0
 	_router_light = Build3D.box(self, Vector3(0.002, 0.005, 0.009), ROUTER_AT + Vector3(-0.0692, 0.0235, 0), Color("2ecc71"))
-	var tag := Build3D.label(self, "INTERNET", ROUTER_AT + Vector3(-0.12, 0.002, 0), 0.028)
-	tag.basis = Basis(Vector3.UP, -PI * 0.5) * Basis(Vector3.RIGHT, -PI * 0.5)
 	router_spot = _tool_spot(router, Vector3(0.24, 0.2, 0.2),
 		func() -> String: return "!" + Lang.t("The internet works.") if sim.upkeep.online else Lang.t("Restart the router"),
 		func() -> String: return sim.restart_router())
 	_router_light.reparent(router)
-	tag.reparent(router)
+	router_spot.title = func() -> String: return Lang.t("INTERNET")
 	_props["router"] = [router, router_spot]
 	for i in MESS_AT.size():
 		var item := _garage_model("mess_" + MESS[i], MESS_AT[i])
 		item.rotation_degrees.y = i * 77.0
 		mess_spots.append(_tool_spot(item, Vector3(0.24, 0.16, 0.24),
-			func() -> String: return Lang.t("Pick it up") if i in sim.upkeep.mess else "",
-			func() -> String: return sim.pick_up(i)))
+			func() -> String: return Lang.t("Pick it up") if i in sim.upkeep.mess and not sim.hands_full() else "",
+			func() -> String: return sim.take_mess(i)))
 
-	# Dust gathers as specks on the bench and on whatever stands on it.
-	var speck := SphereMesh.new()
-	speck.radius = 0.0045
-	speck.height = 0.004
-	speck.radial_segments = 6
-	speck.rings = 3
-	speck.material = Build3D.material(Color("9b958a"))
-	var cloud := MultiMesh.new()
-	cloud.transform_format = MultiMesh.TRANSFORM_3D
-	cloud.mesh = speck
-	cloud.instance_count = FLUFF
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 11
-	for i in FLUFF:
-		var size := rng.randf_range(0.5, 1.8)
-		cloud.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(size, 1.0, size * rng.randf_range(0.5, 1.0))).rotated(Vector3.UP, rng.randf() * TAU), Vector3(rng.randf_range(-0.9, 0.9), 0.0, rng.randf_range(-0.4, 0.38))))
-	_fluff = MultiMeshInstance3D.new()
-	_fluff.multimesh = cloud
-	_fluff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_fluff.position = Vector3(0, BENCH_TOP + 0.002, -2.38)
-	add_child(_fluff)
+	# Dust lies in clumps on the bench and on whatever stands on it.
+	dust = DustView.new()
+	add_child(dust)
+	dust.setup(sim, bench)
+	toys = Toys.new()
+	add_child(toys)
+	toys.setup(self)
+	var lit: Array = find_children("*", "OmniLight3D", false, false).filter(func(light: Node) -> bool: return (light as Node3D).position.z < 3.0)
+	lit += find_children("*", "SpotLight3D", false, false)
+	var room := find_children("*", "WorldEnvironment", false, false)[0] as WorldEnvironment
+	toys.watch(lit, _room, room.environment)
 
 
 func _tool_spot(model: Node3D, size: Vector3, describe: Callable, use: Callable) -> Hotspot:
@@ -558,14 +550,14 @@ func _build_shelf() -> void:
 		_solid(Vector3(0.45, 0.03, SHELF_LENGTH), Vector3(SHELF_X, level - 0.015, SHELF_Z))
 	for side: float in [-1.0, 1.0]:
 		_solid(Vector3(0.45, 1.95, 0.04), Vector3(SHELF_X, 0.975, SHELF_Z + side * (SHELF_LENGTH * 0.5 + 0.02)))
-	Build3D.label(self, "PARTS SHELF", Vector3(-3.47, 2.45, SHELF_Z), 0.1).rotation_degrees.y = 90.0
 
 
 ## With a part in hand the whole shelf front is one big target.
 func _build_return_spot() -> void:
 	return_spot = Hotspot.make(Vector3(0.08, 1.9, SHELF_LENGTH),
-		func() -> String: return "" if sim.held == "" else Lang.t("Put %s back", [PartDB.display_name(sim.held)]),
+		func() -> String: return "" if sim.held == "" or sim.can_take_second() else Lang.t("Put %s back", [PartDB.display_name(sim.held)]),
 		func() -> String: return sim.shelve())
+	return_spot.title = func() -> String: return Lang.t("PARTS SHELF")
 	return_spot.position = Vector3(SHELF_X + 0.28, 0.95, SHELF_Z)
 	add_child(return_spot)
 
@@ -601,12 +593,12 @@ func _build_desk() -> void:
 		fan.rotation_degrees.y = place[1]
 	_tower_rotors = Build3D.rotors(tower)
 	Build3D.model(self, "res://assets/models/blubi_bed.glb", BLUBI_BED, 90.0)
-	Build3D.label(self, "COMPUTER", Vector3(3.47, 1.42, -0.6), 0.08).rotation_degrees.y = -90.0
 	terminal_spot = Hotspot.make(Vector3(0.6, 0.5, 1.12),
 		func() -> String: return "" if sim.held != "" else Lang.t("Use the computer"),
 		func() -> String:
 			terminal_requested.emit()
 			return "")
+	terminal_spot.title = func() -> String: return Lang.t("COMPUTER")
 	terminal_spot.position = Vector3(2.95, BENCH_TOP + 0.25, -0.6)
 	add_child(terminal_spot)
 
@@ -681,7 +673,6 @@ func _refresh_shelf() -> void:
 		if widths.max() <= SHELF_LENGTH:
 			break
 		share -= 0.08
-	_roomy = share > 0.9
 	for entry: Array in pallet + rows.reduce(func(all: Array, row: Array) -> Array: return all + row, []):
 		var node := (entry[1] as Node3D).get_child(0) as Node3D
 		node.scale = Vector3.ONE * float(entry[3])
@@ -697,6 +688,7 @@ func _refresh_shelf() -> void:
 			# Fronts line up near the edge, so tall parts do not hide their neighbours.
 			var middle := Vector3(SHELF_X + 0.2 - size.z * 0.5, SHELF_LEVELS[FILL_ORDER[level]], SHELF_Z - along)
 			(entry[1] as Node3D).position = middle
+			_stack_behind(entry[1], int(counts[entry[0]]), size.z)
 			_add_shelf_spot(entry[0], int(counts[entry[0]]), entry[1], size)
 			along += (size.x + SHELF_GAP) * 0.5
 	# Servers and cases are bigger than the shelf, so they stand on the floor under it.
@@ -707,20 +699,27 @@ func _refresh_shelf() -> void:
 		_add_shelf_spot(pallet[i][0], int(counts[pallet[i][0]]), pallet[i][1], size)
 
 
-## Name tag and hotspot of a stored part. `size` is in the holder's space: X along the shelf, Z toward the player.
+## The other copies of a part stand in a line behind the first, as many as the board is deep. The tag keeps the count.
+func _stack_behind(holder: Node3D, amount: int, depth: float) -> void:
+	var front := holder.get_child(0) as Node3D
+	var step := depth + SHELF_STACK_GAP
+	var copies := mini(amount - 1, floori((SHELF_DEPTH - depth) / step))
+	for i in copies:
+		var copy := front.duplicate() as Node3D
+		holder.add_child(copy)
+		copy.position.z -= (i + 1) * step
+
+
+## Hotspot of a stored part, named under the crosshair. `size` is in the holder's space: X along the shelf, Z toward the player.
 func _add_shelf_spot(id: String, amount: int, holder: Node3D, size: Vector3) -> void:
 	var short := PartDB.display_name(id)
 	for suffix: String in [" GPU", " CPU", " RAM", " SSD", " PSU", " Board", " Cooler", " Fan", " Card", " Case"]:
 		short = short.trim_suffix(suffix)
-	var tag := Build3D.label(holder, short + ("  x%d" % amount if amount > 1 else ""), Vector3.ZERO, 0.027 if _roomy else 0.021)
-	if holder.position.y < 0.1:
-		tag.position = Vector3(0, size.y + 0.03, size.z * 0.5 + 0.03)
-	else:
-		tag.position = Vector3(0, -0.015, SHELF_X + 0.228 - holder.position.x)
 	var target := size.max(Vector3(0.04, 0.05, 0.05)) + Vector3(0.02, 0, 0)
 	var spot := Hotspot.make(target,
-		func() -> String: return "" if sim.held != "" else Lang.t("Pick up %s  (%s)", [PartDB.display_name(id), PartDB.specs(id)]).replace("  ()", ""),
+		func() -> String: return "" if sim.held != "" and not sim.can_take_second(id) else Lang.t("Pick up %s  (%s)", [PartDB.display_name(id), PartDB.specs(id)]).replace("  ()", ""),
 		func() -> String: return sim.take(id))
+	spot.title = func() -> String: return Lang.t(short) + ("  x%d" % amount if amount > 1 else "")
 	spot.position.y = target.y * 0.5
 	var model := holder.get_child(0) as Node3D
 	spot.visual = func() -> Node3D: return model if is_instance_valid(model) else null

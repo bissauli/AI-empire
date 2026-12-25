@@ -186,6 +186,7 @@ func _unit_at(unit: int) -> Vector3:
 
 func _spot(size: Vector3, describe: Callable, use: Callable, at: Vector3) -> Hotspot:
 	var spot := Hotspot.make(size, describe, use)
+	spot.title = func() -> String: return Lang.t("SERVER RACK")
 	spot.position = at
 	add_child(spot)
 	return spot

@@ -35,6 +35,65 @@ func setup(garage: Garage) -> void:
 	add_child(_ghost)
 
 
+## Where a thing thrown from the player's eyes comes to rest.
+func landing(player: Player) -> Vector3:
+	var at := player.camera.global_position
+	var speed := player.camera.project_ray_normal(player.aim_point()) * 3.0 + Vector3(0, 1.0, 0)
+	var space := get_world_3d().direct_space_state
+	for i in 40:
+		var next := at + speed * 0.05
+		speed.y -= 9.8 * 0.05
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(at, next, 1 | SOLID, [player.get_rid()]))
+		if hit.is_empty():
+			at = next
+			continue
+		if (hit.normal as Vector3).y >= 0.7:
+			at = hit.position
+			break
+		# Off a wall: it falls from there.
+		at = (hit.position as Vector3) + (hit.normal as Vector3) * 0.08
+		speed = Vector3(0, minf(speed.y, 0.0), 0)
+	var room := Loose.ROOM
+	return at.clamp(room.position, room.end)
+
+
+## The thrown thing flies from `from` to where the sim already has it.
+func toss(name: String, from: Vector3) -> void:
+	var node: Node3D = _props[name].node
+	var to: Vector3 = sim.loose.moved[name].pos
+	node.position = from
+	var tween := node.create_tween()
+	tween.tween_method(func(t: float) -> void:
+		node.position = from.lerp(to, t) + Vector3(0, sin(t * PI) * 0.35, 0)
+		node.rotation.x = t * TAU, 0.0, 1.0, 0.45)
+	tween.tween_callback(func() -> void:
+		node.rotation.x = 0.0
+		Sfx.play("shelve", -6.0))
+
+
+## Something from the floor flies from the hand: into the bin if it lands there.
+func toss_mess(spot: int, node: Node3D, from: Vector3, to: Vector3) -> void:
+	var binned := Vector2(to.x - BIN_AT.x, to.z - BIN_AT.z).length() < 0.34
+	if binned:
+		to = BIN_AT + Vector3(0, 0.5, 0)
+		swallow()
+	node.set_meta("tossed", true)
+	node.visible = true
+	var tween := node.create_tween()
+	tween.tween_method(func(t: float) -> void:
+		node.position = from.lerp(to, t) + Vector3(0, sin(t * PI) * 0.45, 0)
+		node.rotation.x = t * TAU, 0.0, 1.0, 0.45)
+	tween.tween_callback(func() -> void:
+		node.rotation.x = 0.0
+		node.remove_meta("tossed")
+		Sfx.play("shelve", -6.0)
+		if binned:
+			sim.pick_up(spot)
+		else:
+			sim.miss_mess(spot, Vector2(to.x, to.z))
+		_garage.refresh())
+
+
 ## A thing of the room that can be carried. `spot` may already do something; moving it is then the second action.
 func add_prop(name: String, node: Node3D, spot: Hotspot, title: String = "") -> void:
 	if spot == null:
@@ -44,6 +103,7 @@ func add_prop(name: String, node: Node3D, spot: Hotspot, title: String = "") -> 
 			func() -> String: return sim.move_prop(name))
 		spot.position = box.get_center()
 		spot.visual = func() -> Node3D: return node
+		spot.title = func() -> String: return Lang.t(title).to_upper()
 		node.add_child(spot)
 	else:
 		var was := spot.describe
@@ -53,14 +113,16 @@ func add_prop(name: String, node: Node3D, spot: Hotspot, title: String = "") -> 
 				return "" if sim.loose.carried.get("id", "") == name else text
 			return Lang.t("%s  ·  R: move", [text.trim_prefix("!")]) if not text.begins_with("!") else "!" + Lang.t("%s  ·  R: move", [text.trim_prefix("!")])
 	spot.other = func() -> String: return sim.move_prop(name)
-	_props[name] = {"node": node, "spot": spot}
+	_props[name] = {"node": node, "spot": spot, "home": node.transform}
 
 
 func refresh() -> void:
 	for name: String in _props:
 		var node: Node3D = _props[name].node
-		var away: bool = sim.loose.carried.get("id", "") == name
+		var away: bool = sim.loose.carried.get("id", "") == name or sim.tool == name
 		node.visible = not away
+		if name in ["duster", "paste"] and not sim.loose.moved.has(name):
+			node.transform = _props[name].home
 		if sim.loose.moved.has(name):
 			node.position = sim.loose.moved[name].pos
 			node.rotation.y = sim.loose.moved[name].yaw
@@ -120,6 +182,9 @@ func _add_touch(node: Node3D, item: Dictionary, size: Vector3, model: Node3D) ->
 	var spot := Hotspot.make(reach,
 		func() -> String: return _prompt(uid),
 		func() -> String: return _act(uid))
+	spot.title = func() -> String:
+		var index := sim.loose.index_of(uid)
+		return "" if index < 0 or sim.loose.items[index].id == "" else Lang.t(PartDB.display_name(sim.loose.items[index].id))
 	spot.position.y = reach.y * 0.5
 	spot.visual = func() -> Node3D: return model if is_instance_valid(model) else null
 	if item.kind == "box":
@@ -140,9 +205,11 @@ func _add_touch(node: Node3D, item: Dictionary, size: Vector3, model: Node3D) ->
 
 func _prompt(uid: int) -> String:
 	var index := sim.loose.index_of(uid)
-	if index < 0 or sim.hands_full():
+	if index < 0:
 		return ""
 	var item := sim.loose.items[index]
+	if sim.hands_full() and not (item.kind == "part" and sim.can_take_second(item.id)):
+		return ""
 	var name := "" if item.id == "" else PartDB.display_name(item.id)
 	match item.kind:
 		"part": return Lang.t("Pick up %s", [name])
@@ -240,9 +307,6 @@ func build(parent: Node3D, item: Dictionary, animate: bool = false) -> Node3D:
 		var part := _part(root, item.id)
 		part.position.y = 0.008
 		part.visible = item.open
-		var tag := Build3D.label(root, PartDB.display_name(item.id), Vector3(0, h * 0.5, d * 0.5 + 0.001), minf(h * 0.3, 0.03))
-		tag.width = w / tag.pixel_size
-		tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# [hinge, size of the flap, where the flap sits from its hinge, axis, open angle, delay]
 	var across := minf(w * 0.5, d * 0.5)
 	var flaps := [
@@ -355,17 +419,17 @@ func _build_bin() -> void:
 	lid.position.z = -0.22
 	lid.material_override = Build3D.material(Color("3d6349"))
 	_lid.add_child(lid)
-	var sign := Build3D.label(bin, Lang.t("TRASH"), Vector3(0, 0.36, -0.205), 0.06)
-	sign.rotation_degrees.y = 180.0
-	sign.modulate = Color("f4f1e6")
 	_garage._solid(Vector3(0.36, 0.55, 0.36), BIN_AT + Vector3(0, 0.275, 0))
 	bin_spot = Hotspot.make(Vector3(0.46, 0.66, 0.46), _bin_prompt, _throw)
+	bin_spot.title = func() -> String: return Lang.t("TRASH")
 	bin_spot.position.y = 0.33
 	bin_spot.visual = func() -> Node3D: return bin
 	bin.add_child(bin_spot)
 
 
 func _bin_prompt() -> String:
+	if sim.tool.begins_with("mess"):
+		return Lang.t("Throw it away")
 	if sim.held != "" or sim.loose.carried.get("kind", "") == "prop":
 		return ""
 	if sim.loose.carried.get("kind", "") == "flat":
@@ -374,10 +438,14 @@ func _bin_prompt() -> String:
 
 
 func _throw() -> String:
-	var reason := sim.throw_away()
+	var reason := sim.pick_up(int(sim.tool.trim_prefix("mess"))) if sim.tool.begins_with("mess") else sim.throw_away()
 	if reason == "":
-		var swing := _lid.create_tween()
-		swing.tween_property(_lid, "rotation:x", 1.9, 0.2)
-		swing.tween_interval(0.35)
-		swing.tween_property(_lid, "rotation:x", 0.0, 0.25).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+		swallow()
 	return reason
+
+
+func swallow() -> void:
+	var swing := _lid.create_tween()
+	swing.tween_property(_lid, "rotation:x", 1.9, 0.2)
+	swing.tween_interval(0.35)
+	swing.tween_property(_lid, "rotation:x", 0.0, 0.25).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)

@@ -107,7 +107,7 @@ func _lay_out() -> void:
 	# The sheet is as tall as what is said.
 	var tall := Paper.hand().get_multiline_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, WIDE, SIZE).y
 	_text.custom_minimum_size = Vector2(WIDE, LINE * maxf(2.0, roundf(tall / Paper.hand().get_height(SIZE))))
-	_box.reset_size()
+	_text.size.x = WIDE # A wrapping label measures its height at the width it has now.
 	_place()
 
 
@@ -116,6 +116,7 @@ func _place() -> void:
 	var ease_in := 1.0 - pow(1.0 - _in, 3.0)
 	_root.position = Vector2(lerpf(-560.0, 0.0, ease_in), get_viewport().get_visible_rect().size.y)
 	_root.rotation = lerpf(-0.12, -0.012, ease_in)
+	_box.reset_size() # The label may only know its height a frame after the line changes.
 	_box.position = Vector2(62, -_box.size.y - 24)
 	_photo.position = Vector2(20, _box.position.y + (_box.size.y - _photo.size.y) * 0.5 - 6.0)
 

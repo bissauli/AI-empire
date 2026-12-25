@@ -21,6 +21,7 @@ var dust := 0.0
 var wear := 0.0
 var online := true
 var mess: Array[int] = [] ## Occupied spots of the floor.
+var mess_at := {} ## spot -> Vector2 (x, z) of what was thrown and missed the bin.
 var cleaned := 0 ## Things done by hand: the crew comes to those who know the job.
 var serviced := 0
 var reconnected := 0
@@ -61,7 +62,14 @@ func litter(rng: RandomNumberGenerator) -> int:
 
 
 func to_dict() -> Dictionary:
-	return {"dust": dust, "wear": wear, "online": online, "mess": mess.duplicate(), "cleaned": cleaned, "serviced": serviced, "reconnected": reconnected}
+	return {"dust": dust, "wear": wear, "online": online, "mess": mess.duplicate(), "mess_at": _places(), "cleaned": cleaned, "serviced": serviced, "reconnected": reconnected}
+
+
+func _places() -> Dictionary:
+	var result := {}
+	for spot: int in mess_at:
+		result[str(spot)] = [mess_at[spot].x, mess_at[spot].y]
+	return result
 
 
 ## Older saves have none of this and start clean.
@@ -75,6 +83,13 @@ func load_dict(data: Dictionary) -> void:
 		for spot: Variant in saved:
 			if int(spot) >= 0 and int(spot) < MESS_SPOTS and not int(spot) in mess:
 				mess.append(int(spot))
+	mess_at.clear()
+	var places: Variant = data.get("mess_at", {})
+	if places is Dictionary:
+		for spot: Variant in places:
+			var at: Variant = places[spot]
+			if at is Array and at.size() == 2 and int(spot) in mess:
+				mess_at[int(spot)] = Vector2(clampf(float(at[0]), -3.4, 3.4), clampf(float(at[1]), -2.9, 2.9))
 	cleaned = maxi(0, int(data.get("cleaned", 0)))
 	serviced = maxi(0, int(data.get("serviced", 0)))
 	reconnected = maxi(0, int(data.get("reconnected", 0)))

@@ -131,6 +131,7 @@ func setup(p_garage: Garage, p_player: Player) -> void:
 		func() -> String:
 			called.emit()
 			return "")
+	spot.title = func() -> String: return "Blubi"
 	spot.position.y = 0.2 * SIZE
 	add_child(spot)
 	position = Vector3(0.7, 1.2, -1.2)

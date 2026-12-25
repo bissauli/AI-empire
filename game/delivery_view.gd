@@ -39,6 +39,7 @@ func setup(garage: Garage) -> void:
 	solid.add_child(_body)
 	_truck.add_child(solid)
 	spot = Hotspot.make(Vector3(0.6, 0.7, 0.6), _describe, _use)
+	spot.title = func() -> String: return "Hiyori"
 	spot.position = PATH[-1] + Vector3(0, 1.1, -0.2)
 	add_child(spot)
 	spot.refresh()

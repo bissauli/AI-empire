@@ -26,6 +26,11 @@ var blubi: Blubi
 var _focus: Hotspot
 var _focus_node: Node3D
 var _autosave := AUTOSAVE_SECONDS
+const CAN_REST := Vector3(0.1, -0.17, -0.02)
+const CAN_TILT := Vector3(-0.35, -PI * 0.5, 0.35)
+const CAN_AIM := Vector3(-0.04, -0.15, -0.09)
+var _spraying := false
+var _can: Node3D ## The duster in the hand.
 var _held_shown := ""
 var _dirty := false
 var _landing := {} ## Where what is in the hands would be put down.
@@ -117,6 +122,8 @@ func _start(p_sim: GameSim) -> void:
 	garage = Garage.new()
 	add_child(garage)
 	garage.setup(sim)
+	garage.toys.load_drawing(save_path.get_basename() + "_board.png")
+	garage.toys.said.connect(func(text: String) -> void: hud.toast(text))
 	terminal = Terminal.new()
 	add_child(terminal)
 	terminal.setup(sim)
@@ -163,6 +170,8 @@ func _move_house() -> void:
 	garage = Garage.new()
 	add_child(garage)
 	garage.setup(sim)
+	garage.toys.load_drawing(save_path.get_basename() + "_board.png")
+	garage.toys.said.connect(func(text: String) -> void: hud.toast(text))
 	garage.terminal_requested.connect(_open_terminal)
 	garage.crew.interviewed.connect(_open_interview)
 	blubi = Blubi.new()
@@ -189,13 +198,25 @@ func _process(delta: float) -> void:
 		_refresh()
 	var spot := player.aimed() if player.enabled else null
 	var prompt: String = spot.describe.call() if spot != null else ""
+	_spray(delta)
+	player.haste = Toys.BOOST if garage.toys.awake > 0.0 else 1.0
 	_set_focus(spot if prompt != "" else null)
+	var title: String = spot.title.call() if prompt != "" and spot.title.is_valid() else ""
 	_landing = garage.loose.aim(player)
 	if prompt != "":
 		garage.loose.hide_ghost()
 	elif not _landing.is_empty():
 		prompt = Lang.t("Put it down  ·  R: turn")
-	hud.update(sim, prompt, _playing() or _at_computer() or _menu() != null, player.aim_point())
+	if prompt == "" and sim.tool == "duster" and garage.dust.aimed(player.camera.global_position, player.camera.project_ray_normal(player.aim_point())):
+		prompt = Lang.t("Hold to blow the dust")
+	if _spraying:
+		prompt = ""
+	var held := _playing() and not pause.visible and not terminal.visible
+	var toy := garage.toys.hold(player, held and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT), held and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT), delta)
+	if garage.toys.claims(player):
+		prompt = toy
+		title = ""
+	hud.update(sim, prompt, _playing() or _at_computer() or _menu() != null, player.aim_point(), title)
 	hud.point_at(player.camera, garage.marker.target, player.enabled)
 	_autosave -= delta
 	if _autosave <= 0.0:
@@ -253,7 +274,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("quiet") and not pause.visible and not _at_computer():
 		_toggle_quiet()
 	if event.is_action_pressed("scold") and not pause.visible and not _at_computer() and _playing():
-		if sim.hands_full():
+		if sim.tool != "":
+			act(sim.stow_tool)
+		elif sim.hands_full():
 			garage.loose.turn = wrapf(garage.loose.turn + PI * 0.25, 0.0, TAU)
 		else:
 			use_other()
@@ -271,8 +294,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	# Browsers only grant pointer lock from a click.
 	if not _playing():
 		_capture()
+	elif garage.toys.claims(player):
+		return # Held down, not clicked: `Toys.hold` has it.
 	elif event.button_index == MOUSE_BUTTON_LEFT:
 		use_aimed()
+	elif event.button_index == MOUSE_BUTTON_RIGHT and sim.tool != "":
+		throw_tool()
 	elif event.button_index == MOUSE_BUTTON_RIGHT and sim.held != "":
 		act(sim.shelve)
 	elif event.button_index == MOUSE_BUTTON_RIGHT:
@@ -284,6 +311,53 @@ func use_other() -> void:
 	var spot := player.aimed_now()
 	if spot != null and spot.other.is_valid() and spot.describe.call() != "":
 		act(spot.other)
+
+
+func throw_tool() -> void:
+	var name := sim.tool
+	var from := player.hand.global_position
+	var at := garage.loose.landing(player)
+	if name.begins_with("mess"):
+		var spot := int(name.trim_prefix("mess"))
+		if player.aimed_now() == garage.loose.bin_spot: # Aimed at the bin, it goes in.
+			at = LooseView.BIN_AT
+		for child in player.hand.get_children():
+			child.visible = false
+		garage.loose.toss_mess(spot, garage.mess_spots[spot].get_parent() as Node3D, from, Vector3(at.x, 0.0, at.z))
+		return
+	act(sim.drop_tool.bind(at, player.rotation.y))
+	_refresh()
+	garage.loose.toss(name, from)
+
+
+## Holding the button with the duster in hand blows where the player looks.
+func _spray(delta: float) -> void:
+	var on := sim.tool == "duster" and _playing() and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	if on and player.free_look:
+		on = player.dragged < CLICK_PIXELS
+	var from := player.camera.global_position
+	var way := player.camera.project_ray_normal(player.aim_point())
+	if on and not _spraying:
+		Sfx.play("slide_out", -12.0)
+	_spraying = on
+	_hold_can(on, from + way * 1.1, delta)
+	if on:
+		garage.dust.blow(from, way, delta)
+
+
+## The air cannot be seen: the can leans in, points its straw at the spot and shakes.
+func _hold_can(spraying: bool, at: Vector3, delta: float) -> void:
+	if _can == null:
+		return
+	var place := CAN_REST
+	var turn := Quaternion.from_euler(CAN_TILT)
+	if spraying:
+		place = CAN_AIM + Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * 0.0016
+		var way := player.hand.to_local(at) - (CAN_AIM + Vector3(0, 0.12, 0))
+		turn = Basis.looking_at(way, Vector3.UP, true).get_rotation_quaternion()
+	var ease := 1.0 - exp(-16.0 * delta)
+	_can.position = _can.position.lerp(place, ease)
+	_can.quaternion = _can.quaternion.slerp(turn, ease)
 
 
 func use_aimed() -> void:
@@ -395,12 +469,25 @@ func _refresh() -> void:
 		_quiet = sim.mascot.quiet
 		_task = sim.mascot.task
 		chatter.orders_changed(woke)
-	var shown := sim.held if sim.loose.carried.is_empty() else "carried %s" % [sim.loose.carried]
+	var shown := "tool " + sim.tool if sim.tool != "" else sim.held + "+" + sim.extra if sim.loose.carried.is_empty() else "carried %s" % [sim.loose.carried]
 	if _held_shown != shown:
 		_held_shown = shown
 		for child in player.hand.get_children():
 			child.queue_free()
-		if sim.held != "":
+		_can = null
+		if sim.tool == "duster":
+			var can := Garage.dressed(player.hand, "air_duster")
+			can.position = CAN_REST
+			can.quaternion = Quaternion.from_euler(CAN_TILT)
+			_can = can
+		elif sim.tool == "paste":
+			var tube := Garage.dressed(player.hand, "thermal_paste")
+			tube.position = Vector3(0.0, -0.1, -0.05)
+			tube.rotation = Vector3(0.5, PI * 0.6, 0.0)
+		elif sim.tool.begins_with("mess"):
+			var thing := Garage.dressed(player.hand, "mess_" + Garage.MESS[int(sim.tool.trim_prefix("mess"))])
+			thing.position = Vector3(0.0, -0.12, -0.05)
+		elif sim.held != "":
 			var node := Build3D.sharpen(Build3D.part(player.hand, sim.held))
 			# As big as on the bench unless it would fill the view, turned to show the fans or label, centred on the hand.
 			var box := Build3D.bounds(node)
@@ -414,6 +501,11 @@ func _refresh() -> void:
 			elif PartDB.category(sim.held) == "case":
 				node.basis = Basis(Vector3.UP, 0.9)
 				node.position = Vector3(-0.1, -0.52, -0.25)
+			if sim.extra != "":
+				# The second stick shows just behind the first.
+				var second := Build3D.sharpen(Build3D.part(player.hand, sim.extra))
+				second.basis = node.basis.scaled(Vector3.ONE * by)
+				second.position = node.position + Vector3(-0.05, 0.03, -0.04)
 			node.scale = Vector3.ONE * by * 0.6
 			node.create_tween().tween_property(node, "scale", Vector3.ONE * by, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		elif not sim.loose.carried.is_empty():

@@ -52,6 +52,10 @@ const BUILD_ORDER := {
 var money := START_MONEY
 var inventory: Array[String] = STARTER.duplicate()
 var held := ""
+var extra := "" ## A second RAM stick in the other hand; it goes to `held` when that one is used.
+var tool := "" ## The thing in the hands: "duster", "paste" or "mess<spot>". It is not saved: it loads back where it was.
+var lights := true ## The lamps of the garage.
+var _blown := 0.0 ## Dust taken off by hand since it last counted as a cleaning.
 var rig := Rig.new()
 var rack := Rack.new()
 var plugged := false
@@ -239,7 +243,7 @@ func training_blocker() -> String:
 # --- Actions ---
 
 func hands_full() -> bool:
-	return held != "" or not loose.carried.is_empty()
+	return held != "" or tool != "" or not loose.carried.is_empty()
 
 
 ## Leaves what is in the hands at `pos`; `height` is how tall it is, for what gets stacked on it.
@@ -248,6 +252,7 @@ func put_down(pos: Vector3, yaw: float, height: float = 0.0) -> String:
 		loose.add("part", held, pos, yaw, false, height)
 		used.move(held, "held", "loose")
 		held = ""
+		_next_in_hand()
 		return _done()
 	if loose.carried.is_empty():
 		return Lang.t("You are not holding anything.")
@@ -263,14 +268,18 @@ func put_down(pos: Vector3, yaw: float, height: float = 0.0) -> String:
 
 ## A loose part goes to the hands, and so does a box to be carried somewhere else.
 func pick_loose(uid: int) -> String:
-	if hands_full():
-		return Lang.t("Your hands are full.")
 	var index := loose.index_of(uid)
+	var second: bool = index >= 0 and loose.items[index].kind == "part" and can_take_second(loose.items[index].id)
+	if hands_full() and not second:
+		return Lang.t("Your hands are full.")
 	if index < 0:
 		return Lang.t("It is not there any more.")
 	var item := loose.remove(index)
 	if item.kind == "part":
-		held = item.id
+		if held == "":
+			held = item.id
+		else:
+			extra = item.id
 		used.move(held, "loose", "held")
 	else:
 		loose.carried = item
@@ -327,13 +336,28 @@ func move_prop(name: String) -> String:
 	return _done()
 
 
+## Whether RAM stick `id` fits in the other hand.
+func can_take_second(id: String = "") -> bool:
+	return extra == "" and held != "" and PartDB.category(held) == "ram" and (id == "" or PartDB.category(id) == "ram")
+
+
+## The next stick comes to the hand that was emptied.
+func _next_in_hand() -> void:
+	if held == "":
+		held = extra
+		extra = ""
+
+
 func take(id: String) -> String:
-	if hands_full():
+	if hands_full() and not can_take_second(id):
 		return Lang.t("Your hands are full.")
 	if not id in inventory:
 		return Lang.t("That part is not on the shelf.")
 	inventory.erase(id)
-	held = id
+	if held == "":
+		held = id
+	else:
+		extra = id
 	used.move(id, "shelf", "held")
 	return _done()
 
@@ -344,6 +368,7 @@ func shelve() -> String:
 	inventory.append(held)
 	used.move(held, "held", "shelf")
 	held = ""
+	_next_in_hand()
 	return _done()
 
 
@@ -388,6 +413,7 @@ func install(slot: String) -> String:
 	used.move(held, "held", slot)
 	used.move(old, "swapped", "held")
 	held = old
+	_next_in_hand()
 	return _done()
 
 
@@ -552,6 +578,64 @@ func buy_job_slot() -> String:
 	return _done()
 
 
+func take_tool(name: String) -> String:
+	if hands_full():
+		return Lang.t("Your hands are full.")
+	tool = name
+	return _done()
+
+
+## Takes what is in the hands back to its place on the bench.
+func stow_tool() -> String:
+	if not tool.begins_with("mess"):
+		loose.moved.erase(tool)
+	tool = ""
+	return _done()
+
+
+## The tool was thrown and comes to rest at `pos`.
+func drop_tool(pos: Vector3, yaw: float) -> String:
+	if tool == "":
+		return ""
+	loose.moved[tool] = {"pos": pos, "yaw": yaw}
+	tool = ""
+	return _done()
+
+
+## Air from the duster takes `amount` of the dust off.
+func blow(amount: float) -> String:
+	if tool != "duster" or amount <= 0.0:
+		return ""
+	upkeep.dust = maxf(0.0, upkeep.dust - amount)
+	_blown += amount
+	if _blown >= Upkeep.WIPE or (upkeep.dust < 0.03 and _blown >= 0.03):
+		_blown = 0.0
+		upkeep.cleaned += 1
+		tasks.note("wipe", self)
+	return _done()
+
+
+func toggle_lights() -> String:
+	lights = not lights
+	return _done()
+
+
+## Something on the floor is picked up to be thrown in the bin.
+func take_mess(spot: int) -> String:
+	if not spot in upkeep.mess:
+		return Lang.t("There is nothing there.")
+	return take_tool("mess%d" % spot)
+
+
+## The thing from the floor missed the bin and lies at `at`.
+func miss_mess(spot: int, at: Vector2) -> String:
+	if tool != "mess%d" % spot:
+		return ""
+	upkeep.mess_at[spot] = at
+	tool = ""
+	return _done()
+
+
 func wipe() -> String:
 	if upkeep.dust < 0.03:
 		return Lang.t("It is already clean.")
@@ -565,6 +649,9 @@ func pick_up(spot: int) -> String:
 	if not spot in upkeep.mess:
 		return Lang.t("There is nothing there.")
 	upkeep.mess.erase(spot)
+	upkeep.mess_at.erase(spot)
+	if tool == "mess%d" % spot:
+		tool = ""
 	upkeep.cleaned += 1
 	tasks.note("pick", self)
 	return _done()
@@ -1153,9 +1240,11 @@ func to_dict() -> Dictionary:
 	var shelf := inventory.duplicate()
 	if held != "":
 		shelf.append(held)
+	if extra != "":
+		shelf.append(extra)
 	return {
 		"version": SAVE_VERSION, "money": money, "inventory": shelf, "orders": delivery.orders.duplicate(), "slots": rig.slots.duplicate(),
-		"plugged": plugged, "tripped": tripped, "door_open": door_open,
+		"plugged": plugged, "tripped": tripped, "door_open": door_open, "lights": lights,
 		"home": home, "owned_places": owned_places.duplicate(), "wired": wired.duplicate(), "box_fans": box_fans, "cooling_unit": cooling_unit, "temperature": temperature,
 		"rack": rack.to_dict(), "mode": mode, "breaker_resets": breaker_resets,
 		"upkeep": upkeep.to_dict(), "crew": crew.to_dict(), "mascot": mascot.to_dict(), "tasks": tasks.to_dict(),
@@ -1242,6 +1331,7 @@ static func from_dict(data: Variant) -> GameSim:
 	sim.plugged = bool(data.get("plugged", false)) and sim.rig.part_in("psu") != ""
 	sim.tripped = bool(data.get("tripped", false))
 	sim.door_open = bool(data.get("door_open", false))
+	sim.lights = bool(data.get("lights", true))
 	sim.box_fans = clampi(int(data.get("box_fans", 0)), 0, int(BOX_FAN.max))
 	sim.temperature = clampf(float(data.get("temperature", AMBIENT)), AMBIENT, SHUTDOWN_AT)
 	sim.active_model = clampi(int(data.get("active_model", 0)), 0, maxi(sim.models.size() - 1, 0))

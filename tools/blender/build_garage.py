@@ -163,11 +163,14 @@ class Kit:
         x, y = cell
         e = 0.002
         region = (x / 4 + e, 1 - (y + 1) / 2 + e, (x + 1) / 4 - e, 1 - y / 2 - e)
+        start = len(self.bm.faces)
         self.box((w, h, 0.004), where @ at(0, 0, 0.008), "art", "ffffff", 0, region=region)
         if frame:
             for s in (-1, 1):
                 self.box((0.022, h + 0.044, 0.022), where @ at(s * (w / 2 + 0.011), 0, 0.011), "wood", frame)
                 self.box((w, 0.022, 0.022), where @ at(0, s * (h / 2 + 0.011), 0.011), "wood", frame)
+        # Flat on the wall: it casts no shadow, or the wall gets smudges around it.
+        self.printed.append((start, len(self.bm.faces)))
 
 
 # The room
@@ -210,7 +213,8 @@ def shell(k):
     dress(door + 0.09, 3.5, "front")
     # The door's frame.
     for s in (-1, 1):
-        k.box((0.09, 2.44, 0.24), (s * (door + 0.045), 1.22, 3.1), "plain", "f6f0e2", 0.006)
+        # A hair inside the opening, over the wall's end, and short of the top piece: two faces in the same place flicker.
+        k.box((0.096, 2.395, 0.24), (s * (door + 0.042), 1.1975, 3.1), "plain", "f6f0e2", 0.006)
     k.box((2.98, 0.09, 0.24), (0, 2.440, 3.1), "plain", "f6f0e2", 0.006)
     # Rails, spring shaft and opener.
     for s in (-1, 1):
@@ -397,11 +401,7 @@ def desk(k):
     k.tube([(3.32, 0.815, -1.46), (3.40, 1.08, -1.46), (3.29, 1.33, -1.30)], 0.008, "metal", CORAL)
     k.lathe([(0.075, 0), (0.066, 0.03), (0.030, 0.10), (0.012, 0.115), (0, 0.115)], at(3.24, 1.25, -1.24, 0, -24, -20), "metal", CORAL)
     k.ball(0.028, (3.25, 1.27, -1.235), "glow", "fff0c8", 10)
-    # Mug with ears, books and a figure of a cat.
-    k.lathe([(0, 0), (0.036, 0), (0.040, 0.008), (0.040, 0.088), (0.034, 0.088), (0.034, 0.012), (0, 0.012)], (3.20, 0.80, -1.02), "plain", WHITE)
-    k.tube([(3.20, 0.872, -0.982), (3.20, 0.87, -0.952), (3.20, 0.83, -0.952), (3.20, 0.825, -0.982)], 0.005, "plain", WHITE, 6)
-    for s in (-1, 1):
-        k.slab([(-0.013, 0), (0.013, 0), (0, 0.022)], 0.006, at(3.164, 0.886, -1.02 + s * 0.022, -90), "plain", WHITE)
+    # Books. The mug and the coffee maker are things of the game (game/toys.gd).
     y = 0.8
     for c, h, w in ((CORAL, 0.030, 0.16), ("4fa9b8", 0.024, 0.15), (ORANGE, 0.035, 0.145)):
         k.box((w, h, 0.22), (3.28, y + h / 2, 0.14, 8 + w * 90), "plain", c, 0.003)
@@ -507,11 +507,6 @@ def corners(k):
     plant(k, -3.24, 0, 0.78, 1.75)
     k.picture(0.46, 0.69, at(-3.498, 1.72, 0.86, 90), (2, 0))
     k.picture(0.46, 0.69, at(-2.42, 1.72, 2.998, 180), (0, 0))
-    # The cat bed under it.
-    k.lathe([(0, 0.0), (0.26, 0.0), (0.31, 0.03), (0.32, 0.09), (0.29, 0.135), (0.235, 0.12), (0.21, 0.07), (0, 0.055)], (-2.42, 0, 2.62), "fabric", "f2c9a0", 28)
-    k.lathe([(0, 0.055), (0.18, 0.062), (0.205, 0.082), (0.16, 0.105), (0, 0.112)], (-2.42, 0, 2.62), "fabric", CORAL, 28)
-    k.ball(0.040, (-2.02, 0.040, 2.74), "fabric", "4fa9b8")
-    k.tube([(-2.02 + math.cos(a) * 0.041, 0.040 + math.sin(a) * 0.041 * math.cos(a * 0.21), 2.74 + math.sin(a) * 0.041 * math.sin(a * 0.21)) for a in np.linspace(0, math.tau * 6, 90)] + [(-1.93, 0.005, 2.72), (-1.86, 0.005, 2.78), (-1.80, 0.005, 2.70)], 0.0035, "fabric", "3a8d9c", 5)
     # Bucket and mop.
     k.lathe([(0, 0), (0.105, 0), (0.135, 0.24), (0.143, 0.24), (0.143, 0.25), (0.130, 0.25), (0.102, 0.012), (0, 0.012)], (-3.28, 0, 2.78), "plain", "4fa9b8", 24)
     k.tube([(-3.28, 0.02, 2.78), (-3.40, 1.30, 2.93)], 0.011, "wood", PINE)
@@ -527,8 +522,6 @@ def corners(k):
     # Rug.
     e = 0.002
     k.box((1.75, 0.008, 2.45), (0.05, 0.004, 0.95), "rug", "ffffff", 0, cells=0.2, region=(0.75 + e, e, 1 - e, 0.5 - e))
-    # Mat in front of the bench.
-    k.box((1.30, 0.010, 0.46), (0.05, 0.005, -1.62), "fabric", "4a5560", 0.004)
 
 
 # The town outside, seen through the windows (+X) and the open door (+Z). It carries its own daylight.
@@ -754,7 +747,8 @@ def daylight(kit):
 def door(k):
     """One of the five equal sections, its middle at the origin and its outside towards +Z."""
     w, h = 2.80, 0.48
-    k.box((w, h - 0.006, 0.040), (0, 0, 0), "metal", "f1e3c8", 0.006)
+    # A hair taller than the step between sections, or the street shows between them.
+    k.box((w, h + 0.002, 0.040), (0, 0, 0), "metal", "f1e3c8", 0.006)
     for i in range(4):
         x = (i - 1.5) * 0.675
         for s in (-1, 1):

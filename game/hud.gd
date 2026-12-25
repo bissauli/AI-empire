@@ -19,7 +19,10 @@ var _objective := Label.new()
 var _objective_box: PanelContainer
 var _objective_left := 0.0
 var _urgent := false ## The next step is a fault: its text stays until it is fixed.
-var _cross := Panel.new()
+var _cross := Panel.new() ## A square, turned into a diamond over something to use.
+var _aiming := false
+var _title_box: PanelContainer ## The name of what is being looked at, just under the crosshair.
+var _title := Label.new()
 var _prompt_box: PanelContainer
 var _key := Label.new()
 var _prompt := Label.new()
@@ -63,11 +66,13 @@ func _ready() -> void:
 	_pin(_objective_box, 0.5, 0.0, Vector2(0, 14))
 
 	var ring := StyleBoxFlat.new()
-	ring.set_corner_radius_all(9)
 	ring.set_border_width_all(2)
 	_cross.add_theme_stylebox_override("panel", ring)
 	_cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_cross)
+
+	_title_box = _panel(_root, Paper.strip(Paper.CREAM, 5))
+	_style(_title, 20, INK, _title_box)
 
 	_prompt_box = _panel(_root)
 	var row := HBoxContainer.new()
@@ -131,13 +136,18 @@ func _process(delta: float) -> void:
 
 
 ## Runs every frame, so it touches a control only when what it shows has changed.
-func update(sim: GameSim, prompt: String, captured: bool, aim: Vector2) -> void:
+func update(sim: GameSim, prompt: String, captured: bool, aim: Vector2, title: String = "") -> void:
 	if Time.get_ticks_msec() >= _status_at:
 		_status_at = Time.get_ticks_msec() + STATUS_MS
 		_update_status(sim)
 	_intro.visible = not captured and not _hidden
 	_left.visible = captured
 	_cross.visible = captured
+	_title_box.visible = captured and title != ""
+	if _title.text != title:
+		_title.text = title
+		_title_box.reset_size()
+	_title_box.position = aim + Vector2(-_title_box.size.x * 0.5, 20.0)
 	var blocked := prompt.begins_with("!")
 	_prompt_box.visible = captured and prompt != ""
 	_prompt.text = prompt.trim_prefix("!")
@@ -145,9 +155,13 @@ func update(sim: GameSim, prompt: String, captured: bool, aim: Vector2) -> void:
 	var active := prompt != ""
 	# Looking at a part that cannot be removed now is not a mistake; trying to fit one that does not go there is.
 	var tint := (BAD if sim.held != "" else DIM) if blocked else AIM if active else Color(1, 1, 1, 0.75)
-	var size := Vector2.ONE * (18.0 if active else 8.0)
+	var size := Vector2.ONE * (14.0 if active else 8.0)
 	_cross.size = size
+	_cross.pivot_offset = size * 0.5
 	_cross.position = aim - size * 0.5
+	if active != _aiming:
+		_aiming = active
+		_cross.create_tween().tween_property(_cross, "rotation", PI * 0.25 if active else 0.0, 0.12)
 	if tint != _tint:
 		_tint = tint
 		_prompt.add_theme_color_override("font_color", BAD if blocked else INK)
@@ -174,9 +188,18 @@ func _update_status(sim: GameSim) -> void:
 	_note.add_theme_color_override("font_color", BAD if not troubles.is_empty() else GOOD if waiting > 0 else DIM)
 	_note.visible = _note.text != ""
 
-	_held_box.visible = sim.held != ""
-	if sim.held != "":
-		_held.text = Lang.t("%s    %s    Right click: put back", [PartDB.display_name(sim.held), PartDB.specs(sim.held)])
+	_held_box.visible = sim.held != "" or sim.tool != ""
+	if sim.tool == "duster":
+		_held.text = Lang.t("Air duster    Dust: %d%%", [ceili(sim.upkeep.dust * 100.0)])
+	elif sim.tool == "paste":
+		_held.text = Lang.t("Thermal paste    Wear: %d%%", [ceili(sim.upkeep.wear * 100.0)])
+	elif sim.tool != "":
+		_held.text = Lang.t("Rubbish    Right click: throw")
+	elif sim.held != "":
+		var named := PartDB.display_name(sim.held)
+		if sim.extra != "":
+			named += " x2" if sim.extra == sim.held else "  +  " + PartDB.display_name(sim.extra)
+		_held.text = Lang.t("%s    %s    Right click: put back", [named, PartDB.specs(sim.held)])
 
 
 ## How the garage is doing, for the folder.

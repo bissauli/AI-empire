@@ -1,0 +1,2 @@
+Songs made with the Musica Generativa project (lofi and hardstyle styles).
+Sample licences: addons/musica_generativa/LICENCIAS.txt of that project (lofi: VSCO 2 CE, CC0 1.0).
