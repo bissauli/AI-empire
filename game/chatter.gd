@@ -101,7 +101,7 @@ func update(delta: float, playing: bool, at_computer: bool) -> void:
 	if not _queue.is_empty() and not speech.speaking() and (speech._left < 1.2):
 		var next: Array = _queue.pop_front()
 		_speaker = next[0]
-		speech.say(next[0], next[1], next[2], next[3])
+		speech.say(next[0], next[1], next[2])
 	if garage.crew.holding:
 		return # Nobody interrupts an interview.
 	_wait -= delta
@@ -134,7 +134,7 @@ func ask() -> void:
 
 func _tell(idea: Dictionary) -> void:
 	_said[idea.key] = _clock
-	_add("Blubi", Lang.t(Mascot.TITLES[sim.mascot.stage]), idea.text)
+	_add("Blubi", idea.text)
 	blubi.feel("star" if idea.key == "thought" else "wow" if idea.key in ["breaker", "offline", "broke", "hot"] else "idle", 3.0)
 	if sim.mascot.stage >= 1 and idea.target != "":
 		garage.hint(idea.target, POINT)
@@ -155,12 +155,12 @@ func _blubi(key: String) -> void:
 	var index := 0 if sim.mascot.stage == 0 or lines.size() == 1 else 1
 	if key.begins_with("prank"):
 		index = randi() % lines.size()
-	_add("Blubi", Lang.t(Mascot.TITLES[sim.mascot.stage]), Lang.t(lines[index]),
+	_add("Blubi", Lang.t(lines[index]),
 		"sad" if key.begins_with("prank") or key in ["outage", "overheated", "broke"] else "happy" if key.begins_with("stage") or key in ["hello", "helped", "awake"] else "calm")
 
 
 func _crew(role: String, key: String, args: Array = []) -> void:
-	_add(Crew.ROLES[role].name, Lang.t(Crew.ROLES[role].title), Lang.t(CREW[role][key], args),
+	_add(Crew.ROLES[role].name, Lang.t(CREW[role][key], args),
 		"sad" if key == "scolded" else "happy" if key in ["hired", "fixed", "unlocked", "ears"] else "calm")
 
 
@@ -168,21 +168,21 @@ func _crew(role: String, key: String, args: Array = []) -> void:
 func say(role: String, text: String, mood: String = "calm") -> void:
 	_queue.clear()
 	speech.hush()
-	_add(Crew.ROLES[role].name, Lang.t(Crew.ROLES[role].title), text, mood)
+	_add(Crew.ROLES[role].name, text, mood)
 
 
 func _resume(role: String, key: String, mood: String) -> void:
 	say(role, Lang.t(Hiring.resume(role)[key]), mood)
 
 
-func _add(who: String, title: String, text: String, mood: String = "calm") -> void:
+func _add(who: String, text: String, mood: String = "calm") -> void:
 	if _queue.size() < 3:
-		_queue.append([who, title, text, mood])
+		_queue.append([who, text, mood])
 
 
 func _on_happened(kind: String, data: Dictionary) -> void:
 	match kind:
-		"courier": _add("Hiyori", Lang.t("Courier"), data.line, "happy")
+		"courier": _add("Hiyori", data.line, "happy")
 		"unlocked":
 			_crew(data.role, "unlocked")
 			garage.hint("computer", POINT)

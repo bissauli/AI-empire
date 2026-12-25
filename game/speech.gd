@@ -1,6 +1,6 @@
 class_name Speech
 extends CanvasLayer
-## What Blubi and the crew say: a name, a line that types itself and a blip per few letters.
+## What Blubi and the crew say: a small photo with the name, a line that types itself and a blip per few letters.
 ## The voices are the interface recordings at another pitch; Blubi's is softer and marks only some words.
 
 const TYPING := 42.0 ## Letters per second.
@@ -12,13 +12,13 @@ const VOICES := { ## who -> [colour, pitch, and for a softer voice, letters betw
 
 var line := "" ## What is on screen, for tests.
 const ROLES := {"Blubi": "blubi", "Hiyori": "courier"} ## The rest are looked up in the crew.
-const LINE := 31.0 ## Between the lines of the sheet, which the writing follows.
+const SIZE := 22
+const WIDE := 380.0
+const LINE := 27.0 ## Between the lines of the sheet, which the writing follows.
 
 var _root := Control.new()
 var _box := PanelContainer.new()
-var _photo := Polaroid.make(136.0)
-var _tag := PanelContainer.new()
-var _name := Label.new()
+var _photo := Polaroid.make(92.0)
 var _text := Label.new()
 var _bar := PanelContainer.new() ## The one-line version, over the computer.
 var _bar_text := Label.new()
@@ -39,23 +39,18 @@ func _ready() -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.anchor_top = 1.0
 	_root.anchor_bottom = 1.0
-	var sheet := Paper.sheet(LINE, 41.0, 5)
-	sheet.margin_at = 84.0
-	sheet.tape = 1
-	sheet.pad(20, 14, 12)
-	sheet.content_margin_left = 96
+	var sheet := Paper.sheet(LINE, 36.0, 5)
+	sheet.margin_at = 48.0
+	sheet.pad(16, 11, 9)
+	sheet.content_margin_left = 58
 	_box.add_theme_stylebox_override("panel", sheet)
 	_root.add_child(_box)
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_text.custom_minimum_size = Vector2(390, LINE * 3.0)
 	_text.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
-	Paper.write(_text, Paper.hand(), 25, Paper.PEN)
-	_text.add_theme_constant_override("line_spacing", int(LINE - Paper.hand().get_height(25)))
+	Paper.write(_text, Paper.hand(), SIZE, Paper.PEN)
+	_text.add_theme_constant_override("line_spacing", int(LINE - Paper.hand().get_height(SIZE)))
 	_box.add_child(_text)
 	_root.add_child(_photo)
-	_root.add_child(_tag)
-	Paper.write(_name, Paper.title(), 21, Paper.CREAM)
-	_tag.add_child(_name)
 	add_child(_bar)
 	_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_bar.offset_top = -42
@@ -67,7 +62,7 @@ func _ready() -> void:
 	strip.pad(20, 4)
 	_bar.add_theme_stylebox_override("panel", strip)
 	Paper.write(_bar_text, Paper.hand(), 23, Paper.PEN)
-	for node: Control in [_box, _text, _tag, _name, _bar, _bar_text]:
+	for node: Control in [_box, _text, _bar, _bar_text]:
 		node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		node.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_root.visible = false
@@ -75,8 +70,7 @@ func _ready() -> void:
 
 
 ## `mood` picks the photo: "calm", "happy" or "sad".
-func say(who: String, title: String, text: String, mood: String = "calm") -> void:
-	var color := Color(VOICES[who][0]) if VOICES.has(who) else Paper.ORANGE
+func say(who: String, text: String, mood: String = "calm") -> void:
 	var voice: Array = VOICES.get(who, ["df7638", 1.1])
 	_pitch = voice[1]
 	_every = voice[2] if voice.size() > 2 else LETTERS
@@ -90,10 +84,6 @@ func say(who: String, title: String, text: String, mood: String = "calm") -> voi
 		if Crew.ROLES[id].name == who:
 			role = id
 	_photo.show_photo(role, mood, who)
-	_name.text = title if title != "" else who
-	var label := Paper.strip(color.darkened(0.45), who.length())
-	label.pad(12, 4, 3)
-	_tag.add_theme_stylebox_override("panel", label)
 	_text.text = line
 	_bar_text.text = "%s:  %s" % [who, line]
 	_text.visible_characters = 0
@@ -114,6 +104,9 @@ func set_strip(strip: bool) -> void:
 func _lay_out() -> void:
 	_root.visible = _left > 0.0 and not _strip
 	_bar.visible = _left > 0.0 and _strip
+	# The sheet is as tall as what is said.
+	var tall := Paper.hand().get_multiline_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, WIDE, SIZE).y
+	_text.custom_minimum_size = Vector2(WIDE, LINE * maxf(2.0, roundf(tall / Paper.hand().get_height(SIZE))))
 	_box.reset_size()
 	_place()
 
@@ -123,9 +116,8 @@ func _place() -> void:
 	var ease_in := 1.0 - pow(1.0 - _in, 3.0)
 	_root.position = Vector2(lerpf(-560.0, 0.0, ease_in), get_viewport().get_visible_rect().size.y)
 	_root.rotation = lerpf(-0.12, -0.012, ease_in)
-	_box.position = Vector2(84, -_box.size.y - 34)
+	_box.position = Vector2(62, -_box.size.y - 24)
 	_photo.position = Vector2(20, _box.position.y + (_box.size.y - _photo.size.y) * 0.5 - 6.0)
-	_tag.position = Vector2(172, _box.position.y - 20)
 
 
 func hush() -> void:
