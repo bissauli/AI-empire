@@ -3,7 +3,7 @@
 blender -b --factory-startup --python tools/blender/build_garage.py
 
 Everything is written in the game's own coordinates (metres, Y up, the bench at -Z) and turned at the end.
-The colours are per vertex and carry the soft shadows of the corners; paint_garage.py makes the grey detail they tint.
+The street outside is build_street.py's. The colours are per vertex and carry the soft shadows of the corners; paint_garage.py makes the grey detail they tint.
 """
 import math
 import random
@@ -21,7 +21,6 @@ CREAM, TEAL, DEEP, ORANGE, CORAL = "efe2ca", "4f8c98", "2c5866", "f0a24a", "e876
 STEEL, DARK, WHITE, OAK, PINE, WALNUT = "5a6570", "2b3138", "f4f1ea", "c99a62", "e0b981", "8a5f3f"
 PANES = (-1.15, -0.05) # The middle of each window along the right wall.
 LOW, HIGH = 1.64, 2.40 # Their sill and their top.
-SUN = Vector((-0.45, 0.80, -0.55)).normalized()
 random.seed(4)
 
 
@@ -524,226 +523,6 @@ def corners(k):
     k.box((1.75, 0.008, 2.45), (0.05, 0.004, 0.95), "rug", "ffffff", 0, cells=0.2, region=(0.75 + e, e, 1 - e, 0.5 - e))
 
 
-# The town outside, seen through the windows (+X) and the open door (+Z). It carries its own daylight.
-
-def house(k, x, z, yaw, w=6.0, d=5.0, h=4.6, wall="f3e3cb", roof="c8614a", trim="ffffff", shop=None, near=True):
-    w0 = at(x, 0, z, yaw)
-    k.box((w, h, d), w0 @ at(0, h / 2, 0), "town", wall, 0)
-    k.box((w + 0.12, 0.35, d + 0.12), w0 @ at(0, 0.17, 0), "town", "a9a39a", 0)
-    # A gable towards the street or along it.
-    rise, over = w * 0.34, 0.35
-    k.slab([(-w / 2, h), (w / 2, h), (0, h + rise)], d, w0 @ at(0, 0, -d / 2), "town", wall)
-    slope = math.degrees(math.atan2(rise, w / 2))
-    long = math.hypot(rise, w / 2) + over
-    for s in (-1, 1):
-        k.box((long, 0.16, d + 2 * over), w0 @ at(s * (w / 4 + over * 0.42), h + rise / 2 - over * 0.12, 0, 0, 0, -s * slope), "town", roof, 0)
-    k.box((0.55, 1.5, 0.55), w0 @ at(w * 0.24, h + rise * 0.72, -d * 0.18), "town", "b5675a", 0)
-    k.box((0.68, 0.14, 0.68), w0 @ at(w * 0.24, h + rise * 0.72 + 0.78, -d * 0.18), "town", "d8d0c4", 0)
-    floors = max(1, round(h / 2.5))
-
-    def pane(m, wide, tall):
-        k.box((wide + 0.16, tall + 0.16, 0.08), m, "town", trim, 0)
-        k.box((wide, tall, 0.10), m, "town", "7fb3cf", 0)
-        if near:
-            k.box((0.06, tall, 0.13), m, "town", trim, 0)
-            k.box((wide, 0.06, 0.13), m, "town", trim, 0)
-            k.box((wide + 0.3, 0.08, 0.26), m @ at(0, -tall / 2 - 0.10, 0.06), "town", trim, 0)
-
-    for f in range(floors):
-        y = 1.55 + f * 2.45
-        for i in (-1, 0, 1):
-            if f == 0 and (i == 0 or shop):
-                continue
-            pane(w0 @ at(i * w * 0.31, y, d / 2), 0.85, 1.15)
-        for s in (-1, 1):
-            for q in (-1, 1):
-                pane(w0 @ at(s * w / 2, y, q * d * 0.24, 90), 0.85, 1.15)
-    pane(w0 @ at(0, h + rise * 0.36, d / 2), 0.6, 0.6)
-    k.box((1.0, 2.1, 0.10), w0 @ at(0, 1.05, d / 2), "town", shop or "7d5a4a", 0)
-    if shop:
-        for s in (-1, 1):
-            pane(w0 @ at(s * w * 0.30, 1.35, d / 2), w * 0.26, 1.4)
-        for i in range(10):
-            k.box((w * 0.095, 0.06, 1.1), w0 @ at((i - 4.5) * w * 0.095, 2.55, d / 2 + 0.5, 0, 22), "town", [shop, "ffffff"][i % 2], 0)
-
-
-def tree(k, x, z, size=1.0, pine=False):
-    if pine:
-        k.rod(0.14 * size, 0.9 * size, (x, 0, z), "town", "6d5140", 8)
-        for i in range(4):
-            k.lathe([(0, 0), ((1.25 - i * 0.26) * size, 0), (0, 1.35 * size)], (x, (0.7 + i * 0.82) * size, z), "town", ["3f7a55", "4a8a5e"][i % 2], 10)
-        return
-    k.lathe([(0.20 * size, 0), (0.13 * size, 1.2 * size), (0.10 * size, 2.4 * size)], (x, 0, z), "town", "7a5a44", 8)
-    tone = random.choice([("5f9f5c", "74b368"), ("6fae62", "86c173"), ("e59a5c", "f0b06c")] if random.random() < 0.25 else [("5f9f5c", "74b368"), ("6fae62", "86c173")])
-    for i in range(6):
-        a = i * 2.4
-        r = 0.75 * size if i else 0
-        k.ball((1.05 if i == 0 else 0.62 + 0.18 * random.random()) * size, (x + math.cos(a) * r, (2.9 + 0.35 * math.sin(i * 1.7)) * size, z + math.sin(a) * r), "town", tone[i % 2], 10)
-
-
-def fence(k, x0, z0, x1, z1):
-    length = math.hypot(x1 - x0, z1 - z0)
-    turn = math.degrees(math.atan2(-(z1 - z0), x1 - x0))
-    w = at((x0 + x1) / 2, 0, (z0 + z1) / 2, turn)
-    n = int(length / 0.26)
-    for i in range(n):
-        k.box((0.10, 0.75, 0.03), w @ at((i + 0.5) * 0.26 - length / 2, 0.42, 0), "town", "fbf8f0", 0)
-    for y in (0.24, 0.60):
-        k.box((length, 0.07, 0.04), w @ at(0, y, -0.03), "town", "fbf8f0", 0)
-
-
-def town(k):
-    # The sky: a dome that pales towards the horizon.
-    seg, rows = 40, 12
-    bm = bmesh.new()
-    grid = [[bm.verts.new((math.cos(i / seg * math.tau) * math.cos(j / rows * 1.5) * 120, math.sin(j / rows * 1.5) * 120 - 6, math.sin(i / seg * math.tau) * math.cos(j / rows * 1.5) * 120)) for i in range(seg)] for j in range(rows + 1)]
-    for a, b in zip(grid, grid[1:]):
-        for i in range(seg):
-            bm.faces.new([a[i], a[(i + 1) % seg], b[(i + 1) % seg], b[i]])
-    k.add(bm, "sky", "ffffff")
-    # All round the garage, which is left as a hole.
-    ground = [((60, 0.2, 60), (0, -0.16, 33.3)), ((56.3, 0.2, 40), (31.8, -0.16, -16.8)), ((26.35, 0.2, 40.1), (-16.825, -0.16, -16.75)), ((7.3, 0.2, 33.6), (0, -0.16, -20.0))]
-    for size, where in ground:
-        k.box(size, where, "town", "8cc06f", 0, cells=4.0)
-    # The street in front, with its pavements, and one that goes up between the houses.
-    k.box((60, 0.05, 4.0), (0, -0.035, 6.3), "town", "7d8086", 0, cells=1.5)
-    k.box((2.9, 0.05, 1.3), (0, -0.032, 3.75), "town", "b9b4ab", 0)
-    for z in (4.15, 8.45):
-        k.box((60, 0.10, 0.5), (0, -0.03, z), "town", "cfc9bf", 0, cells=1.5) if z > 5 else [k.box((27, 0.10, 0.5), (s * 15.1, -0.03, z), "town", "cfc9bf", 0) for s in (-1, 1)]
-    k.box((3.4, 0.05, 34), (3.2, -0.034, 25.5), "town", "7d8086", 0, cells=1.5)
-    for i in range(14):
-        k.box((1.3, 0.004, 0.13), (-18 + i * 2.8, -0.008, 6.3), "town", "f7f3e6", 0)
-        k.box((0.13, 0.004, 1.3), (3.2, -0.007, 10.5 + i * 2.4), "town", "f7f3e6", 0)
-    # Across the street.
-    fence(k, -13, 8.95, 1.2, 8.95)
-    fence(k, 5.2, 8.95, 16, 8.95)
-    house(k, -3.4, 14.0, 180, 6.4, 5.4, 5.0, "f3e3cb", "c8614a")
-    house(k, 9.4, 14.2, 180, 6.6, 5.4, 5.0, "dfe9ea", "4f7285", shop="e8765a")
-    house(k, -11.6, 14.4, 172, 6.0, 5.0, 3.0, "f0cfa6", "7d5a4a")
-    house(k, 17.6, 14.6, 186, 6.2, 5.0, 5.0, "ead9ef", "6a5a96")
-    house(k, -1.9, 23.5, 90, 6.0, 5.2, 5.0, "cfe3d6", "a8574a", near=False)
-    house(k, 8.6, 23.5, -90, 6.0, 5.2, 5.0, "f6dfae", "4f7285", near=False)
-    house(k, -2.2, 31.5, 90, 6.0, 5.2, 5.0, "f0c9bf", "5c5a86", near=False)
-    house(k, 9.0, 31.5, -90, 6.0, 5.2, 5.0, "e8e1d2", "c8614a", near=False)
-    # The clock tower closes the street.
-    k.box((3.4, 11.0, 3.4), (3.2, 5.5, 44), "town", "efe0c2", 0)
-    k.box((3.9, 0.4, 3.9), (3.2, 11.0, 44), "town", "fffaf0", 0)
-    k.lathe([(2.9, 0), (0, 4.4)], at(3.2, 11.2, 44, 45), "town", "4f7285", 4)
-    for m in (at(3.2, 8.9, 42.25, 180), at(1.45, 8.9, 44, -90)):
-        k.lathe([(0, 0), (1.15, 0), (1.15, 0.08), (0, 0.08)], m @ at(0, 0, 0, 0, 90), "town", "ffffff", 24)
-        k.box((0.12, 0.85, 0.06), m @ at(0, 0.36, 0.12), "town", DARK, 0)
-        k.box((0.60, 0.12, 0.06), m @ at(0.24, 0, 0.12), "town", DARK, 0)
-    # Beside the garage, where the windows look.
-    fence(k, 7.6, -14, 7.6, 3.4)
-    house(k, 14.5, -1.6, -90, 6.4, 5.4, 5.0, "f6dfae", "c8614a")
-    house(k, 14.8, -10.6, -90, 6.4, 5.4, 5.0, "dfe9ea", "4f7285", shop="4fa9b8")
-    house(k, 14.8, -19.6, -90, 5.6, 5.0, 3.0, "f0c9bf", "6a5a96")
-    # And on the other side, seen from the street.
-    house(k, -12.4, -9.4, 90, 6.4, 5.4, 5.0, "f0cfa6", "4f7285", shop="e8765a")
-    house(k, 25.0, -5.8, -90, 6.4, 5.4, 7.4, "ead9ef", "a8574a", near=False)
-    house(k, 26.0, 3.6, -90, 6.4, 5.4, 7.4, "cfe3d6", "5c5a86", near=False)
-    house(k, 25.5, -15.5, -90, 6.4, 5.4, 7.4, "f3e3cb", "4f7285", near=False)
-    for x, z, size, pine in ((-7.6, 11.4, 1.1, 0), (-15.8, 12.0, 1.3, 0), (13.6, 11.2, 1.0, 0), (6.6, 10.6, 0.9, 0), (0.2, 19.4, 1.1, 0), (6.4, 28, 1.2, 0), (0.0, 37, 1.3, 0), (6.6, 38, 1.4, 1), (-8.5, 21, 1.6, 1), (-12.5, 23, 1.8, 1), (14.5, 22, 1.7, 1), (18, 25, 1.5, 1),
-                             (10.2, -5.9, 1.15, 0), (9.8, 2.4, 1.0, 0), (10.4, -13.5, 1.2, 0), (19.8, -1.2, 1.6, 1), (20.2, -10.6, 1.7, 1), (19.6, 6.0, 1.5, 1), (31, -1, 2.0, 1), (32, -11, 2.2, 1), (31, 9, 2.0, 1), (-20, 16, 1.6, 1), (23, 13, 1.7, 1)):
-        tree(k, x, z, size, bool(pine))
-    for i in range(16):
-        k.ball(0.42 + random.random() * 0.20, (8.3 + random.random() * 0.4, 0.22, -13 + i * 1.03), "town", random.choice(["5f9f5c", "6fae62", "f2a7b5"]), 10)
-        k.ball(0.40 + random.random() * 0.20, (-12.6 + i * 0.86, 0.20, 9.6 + random.random() * 0.4), "town", random.choice(["5f9f5c", "6fae62", "f3d25a"]), 10)
-    # Street lamps.
-    for x, z in ((-6.0, 8.6), (6.0, 8.6), (13.0, 8.6), (9.2, -8.6)):
-        k.tube([(x, 0, z), (x, 3.3, z), (x, 3.6, z - 0.25), (x, 3.6, z - 0.6)], 0.045, "town", "3f5560", 6)
-        k.ball(0.15, (x, 3.5, z - 0.62), "town", "fff3c4", 8)
-    # Hills in two rows, and clouds.
-    for far, high, code, seed in ((58, 9.0, "8fc49a", 1.0), (82, 17.0, "a9cfd0", 2.6)):
-        bm = bmesh.new()
-        n = 90
-        rows = []
-        for j, (r, t) in enumerate(((far - 14, 0), (far - 7, 0.55), (far, 1), (far + 12, 0))):
-            rows.append([bm.verts.new((math.cos(i / n * math.tau) * r, -0.3 + t * high * (0.55 + 0.28 * math.sin(i / n * math.tau * 5 + seed) + 0.17 * math.sin(i / n * math.tau * 11 + seed * 3)), math.sin(i / n * math.tau) * r)) for i in range(n)])
-        for a, b in zip(rows, rows[1:]):
-            for i in range(n):
-                bm.faces.new([a[i], b[i], b[(i + 1) % n], a[(i + 1) % n]])
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-        if sum(f.normal.y for f in bm.faces) < 0:
-            bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
-        k.add(bm, "town", code)
-    for i in range(15):
-        a = -0.9 + i * 0.21 + random.random() * 0.1
-        r, y = 88 + random.random() * 8, 24 + random.random() * 24
-        for j in range(6):
-            t = a + (j - 2.5) * 0.030
-            size = (3.6 - abs(j - 2.5) * 0.8) * (0.8 + random.random() * 0.5)
-            k.ball(size, (math.cos(t) * r, y + random.random() * 1.2, math.sin(t) * r), "town", "ffffff", 10, 0.62)
-
-
-def facade(k, at_x=0.0, wall="f6e7c9", base="4f8c98", roof="c8614a"):
-    """A place seen from the street: siding over the room's walls, the trim of its openings, a floor and a gable roof."""
-    trim, far, start = "fffaf0", 3.215, len(k.bm.verts)
-    # Its floor lies under the room's, for when one does not live here.
-    k.box((7.44, 0.10, 6.44), (0, -0.07, 0), "town", "b9aea0", 0, cells=0.25)
-    # (size, centre) of each stretch of wall: the front around the door, the back, the plain side and the one with windows.
-    spans = [((2.21, 3.2, 0.03), (s * 2.605, 1.6, far)) for s in (-1, 1)]
-    spans += [((3.0, 0.72, 0.03), (0, 2.84, far)), ((7.46, 3.2, 0.03), (0, 1.6, -far)), ((0.03, 3.2, 6.4), (-3.715, 1.6, 0))]
-    for y0, y1, z0, z1 in ((0.0, LOW, -3.2, 3.2), (HIGH, 3.2, -3.2, 3.2), (LOW, HIGH, -3.2, PANES[0] - 0.44), (LOW, HIGH, PANES[0] + 0.44, PANES[1] - 0.44), (LOW, HIGH, PANES[1] + 0.44, 3.2)):
-        spans.append(((0.03, y1 - y0, z1 - z0), (3.715, (y0 + y1) / 2, (z0 + z1) / 2)))
-    for size, where in spans:
-        k.box(size, where, "town", wall, 0, cells=0.25)
-    # A painted base, broken only by the door.
-    for s in (-1, 1):
-        k.box((2.21, 0.5, 0.02), (s * 2.605, 0.25, far + 0.025), "town", base, 0, cells=0.25)
-        k.box((0.02, 0.5, 6.4), (s * 3.74, 0.25, 0), "town", base, 0, cells=0.25)
-        k.box((0.10, 2.5, 0.06), (s * 1.50, 1.25, far + 0.025), "town", trim, 0)
-        for z in (-3.2, 3.2):
-            k.box((0.12, 3.2, 0.12), (s * 3.71, 1.6, z), "town", trim, 0)
-    k.box((3.1, 0.12, 0.06), (0, 2.52, far + 0.025), "town", trim, 0)
-    for z in PANES:
-        for y in (LOW - 0.04, HIGH + 0.04):
-            k.box((0.05, 0.08, 0.96), (3.755, y, z), "town", trim, 0)
-        for s in (-1, 1):
-            k.box((0.05, HIGH - LOW, 0.08), (3.755, (LOW + HIGH) / 2, z + s * 0.44), "town", trim, 0)
-    # The roof, its ridge running back from the street.
-    w, d, h, rise, over = 7.46, 6.46, 3.2, 1.5, 0.35
-    for z in (-3.23, 3.19):
-        k.slab([(-w / 2, h), (w / 2, h), (0, h + rise)], 0.04, at(0, 0, z), "town", wall)
-    slope = math.degrees(math.atan2(rise, w / 2))
-    for s in (-1, 1):
-        long = math.hypot(w / 2, rise) + over
-        k.box((long, 0.14, d + 2 * over), at(s * (w / 4 + over * 0.42), h + rise / 2 - over * 0.12 + 0.07, 0, 0, 0, -s * slope), "town", roof, 0)
-    k.bm.verts.ensure_lookup_table()
-    for v in k.bm.verts[start:]:
-        v.co.x += at_x
-
-
-def daylight(kit):
-    """Paints sun, shade and cast shadows into the town's colours."""
-    bm = kit.bm
-    bm.normal_update()
-    bm.verts.index_update()
-    solid = [f for f in bm.faces if kit.mats[f.material_index] == "town"]
-    tree_ = BVHTree.FromPolygons([v.co for v in bm.verts], [[v.index for v in f.verts] for f in solid])
-    top, low = Vector(tone("4fa6e8")), Vector(tone("e3f4fa"))
-    for f in bm.faces:
-        sky = kit.mats[f.material_index] == "sky"
-        middle = f.calc_center_median()
-        for loop in f.loops:
-            p = loop.vert.co
-            if sky:
-                t = max(0.0, min(1.0, p.y / 75)) ** 0.7
-                loop[kit.color] = (*low.lerp(top, t), 1)
-                continue
-            n = loop.vert.normal if loop.vert.normal.dot(f.normal) > 0.80 else f.normal
-            lit = max(0.0, n.dot(SUN))
-            if lit > 0 and tree_.ray_cast(p.lerp(middle, 0.05) + f.normal * 0.03 + SUN * 0.9, SUN, 30)[0] is not None:
-                lit *= 0.15
-            c = loop[kit.color]
-            shade = [0.66 + 0.06 * n.y, 0.70 + 0.07 * n.y, 0.80 + 0.08 * n.y]
-            warm = [0.46, 0.42, 0.32]
-            out = [c[i] * (shade[i] + warm[i] * lit) for i in range(3)]
-            # What is far away takes the colour of the air.
-            haze = min(0.55, max(0.0, (p.length - 14) / 120)) if p.y < 21 else 0.0
-            loop[kit.color] = (*[min(1.0, out[i] * (1 - haze) + low[i] * haze) for i in range(3)], 1)
-
-
 def door(k):
     """One of the five equal sections, its middle at the origin and its outside towards +Z."""
     w, h = 2.80, 0.48
@@ -824,16 +603,12 @@ def finish(kits, reach=0.75):
 
 
 if __name__ == "__main__":
-    room, out, panel, handle = Kit("Room"), Kit("Town"), Kit("Door"), Kit("Lever")
+    room, panel, handle = Kit("Room"), Kit("Door"), Kit("Lever")
     for part in (shell, windows, lamps, bench, shelf, desk, counter, breaker, cabinet, lockers, corners):
         part(room)
-    town(out)
-    facade(out)
-    facade(out, -11.0, "c4745a", "7a4336", "4f7285")  # The brick workshop, where sim/places.gd says.
-    daylight(out)
     door(panel)
     lever(handle)
-    finish([room, out, panel, handle])
+    finish([room, panel, handle])
     seat = Kit("Chair")
     chair(seat)
     finish([seat])

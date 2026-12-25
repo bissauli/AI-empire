@@ -14,6 +14,14 @@ const HOMES := {
 	"support": [Vector3(2.45, 0, 2.4), Vector3(0, 0, 0)],
 	"assembler": [Vector3(-2.5, 0, -2.45), Vector3(0, 0, 0)],
 }
+## With a hall, whoever minds the machines waits in it.
+const HALL_HOMES := {
+	"network": [Vector3(-9.0, 0, -8.0), Vector3(-5.0, 0, -10.0)],
+	"cooler": [Vector3(-9.0, 0, -13.4), Vector3(-9.0, 0, -18.0)],
+}
+const DOOR: Array[Vector3] = [Vector3(0.0, 0, 3.4), Vector3(0.0, 0, 2.2)] ## From the street to the room.
+const HALL_X := -9.3 ## The free way along the hall, and the point by the opening of the work zone.
+const HALL_DOOR := Vector3(-2.9, 0, 1.7)
 ## job -> [where to stand, what to look at, what her hands do, the point they work on]
 const PLACES := {
 	"bench": [Vector3(0.58, 0, -1.60), Vector3(0.40, 0, -2.14), "service", Vector3(0.44, 1.02, -2.05)],
@@ -99,11 +107,43 @@ func table_out() -> bool:
 
 ## The garage door has to be open for somebody.
 func door_needed() -> bool:
+	if _garage.sim.moving.stage == "coming": # They go out to wait for the truck.
+		return workers.values().any(func(worker: Worker) -> bool: return worker.hired())
+	if workers.values().any(func(worker: Worker) -> bool: return worker.hired() and worker.position.z > 2.6):
+		return true
 	for role: String in _ways:
 		var worker: Worker = workers.get(role)
 		if worker != null and (worker.position.z > 2.2 or not role in _garage.sim.crew.hired and _garage.sim.hiring.visitor != role):
 			return true
 	return false
+
+
+## The points between two places that keep her out of the walls: the garage door and the way round the hall.
+static func way(from: Vector3, to: Vector3, hall: bool) -> Array[Vector3]:
+	var a := _zone(from, hall)
+	var b := _zone(to, hall)
+	if a == b and a != "hall":
+		return []
+	var points: Array[Vector3] = []
+	if a == "hall":
+		if from.z < 0.4:
+			points.append(Vector3(HALL_X, 0, from.z))
+			points.append(Vector3(HALL_X, 0, to.z if b == "hall" else HALL_DOOR.z))
+		if b != "hall":
+			points.append(HALL_DOOR)
+	elif a == "street":
+		points.append_array(DOOR)
+	if b == "street":
+		points.append_array([DOOR[1], DOOR[0]])
+	elif b == "hall" and a != "hall":
+		points.append(HALL_DOOR)
+		if to.z < 0.4:
+			points.append_array([Vector3(HALL_X, 0, HALL_DOOR.z), Vector3(HALL_X, 0, to.z)])
+	return points
+
+
+static func _zone(at: Vector3, hall: bool) -> String:
+	return "street" if at.z > 3.1 else "hall" if hall and (at.x < -3.6 or at.z < -3.1) else "room"
 
 
 ## Whoever has no business here is not loaded: the models only cost memory once they are needed.
@@ -115,7 +155,8 @@ func refresh() -> void:
 		if (hired or visits) and not workers.has(role):
 			var worker := Worker.new()
 			add_child(worker)
-			worker.setup(role, _garage, HOMES[role][0], HOMES[role][1])
+			var place: Array = HALL_HOMES[role] if Places.hall(_garage.sim.home) and HALL_HOMES.has(role) and hired else HOMES[role]
+			worker.setup(role, _garage, place[0], place[1])
 			worker.interviewed.connect(func(who: String) -> void: interviewed.emit(who))
 			worker.talked.connect(func(who: String) -> void: talked.emit(who))
 			worker.scolded.connect(func(who: String) -> void: scolded.emit(who))
@@ -146,6 +187,9 @@ func _process(delta: float) -> void:
 		_all("cheer", 6.0)
 	_published = _garage.sim.published.size()
 	_set_table()
+	var moving := _garage.moving as MovingView
+	if moving != null:
+		moving.lead(delta)
 	for role: String in workers.keys():
 		var worker: Worker = workers[role]
 		if not role in _garage.sim.crew.hired:
@@ -156,6 +200,9 @@ func _process(delta: float) -> void:
 		if worker.visiting or worker._figure.sat > 0.0:
 			continue
 		_ways.erase(role)
+		if moving != null and moving.leads(role):
+			worker.carry("")
+			continue
 		var job := _garage.sim.crew.job(role, _garage.sim)
 		if not job.begins_with("install:"):
 			worker.carry("")
@@ -166,6 +213,8 @@ func _process(delta: float) -> void:
 			worker.send(at + (worker.home - at).normalized() * SWEEP, at, "sweep")
 		elif job.begins_with("install:"):
 			_assemble(worker, job.get_slice(":", 1), job.get_slice(":", 2))
+		elif not PLACES.has(job): # A job that is not shown yet: she stays where she is.
+			worker.send(worker.position, worker.position - worker.global_basis.z)
 		else:
 			var place: Array = PLACES[job]
 			worker.send(place[0], place[1], place[2], place[3])

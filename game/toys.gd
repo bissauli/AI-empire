@@ -31,10 +31,6 @@ var _pen := PENS[2]
 var _last := Vector2(-1, -1)
 var _ink_changed := false
 
-var _lit: Array = [] ## [Light3D, its energy]
-var _glows: Array = [] ## [mesh, surface, material when on]
-var _environment: Environment
-var _ambient := 0.0
 var _rocker: MeshInstance3D
 var _shown_lights := true
 
@@ -104,24 +100,9 @@ func _build_switch() -> void:
 
 
 ## The lamps of the room: what they shine and the bulbs that are seen.
-func watch(lights: Array, room: MeshInstance3D, environment: Environment) -> void:
-	for light: Light3D in lights:
-		_lit.append([light, light.light_energy])
-	_environment = environment
-	_ambient = environment.ambient_light_energy
-	for i in room.mesh.get_surface_count():
-		if room.mesh.surface_get_material(i).resource_name == "glow":
-			_glows.append([room, i, room.get_surface_override_material(i)])
-
-
 func _light(on: bool) -> void:
 	_shown_lights = on
-	for entry: Array in _lit:
-		(entry[0] as Light3D).light_energy = entry[1] if on else 0.0
-	_environment.ambient_light_energy = _ambient if on else _ambient * 0.3
-	for entry: Array in _glows:
-		(entry[0] as MeshInstance3D).set_surface_override_material(entry[1], entry[2] if on else Build3D.material(Color("55524c")))
-	_rocker.rotation.x = 0.18 if on else -0.18
+	_rocker.rotation.x = 0.18 if on else -0.18 # The lamps themselves follow sim.lights (game/lamps.gd).
 
 
 # --- The whiteboard ---

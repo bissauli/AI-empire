@@ -12,6 +12,8 @@ const TAPE := Color("eadcb6")
 const OPEN_ANGLE := 2.3
 const FLAT_HIGH := 0.016
 
+const MOVES := {"duster": "tools", "paste": "tools", "fan0": "fan:0", "fan1": "fan:1"} ## prop -> what the movers call it.
+
 var sim: GameSim
 var turn := 0.0 ## Extra turn of what is about to be put down, set with R.
 var bin_spot: Hotspot
@@ -110,7 +112,7 @@ func add_prop(name: String, node: Node3D, spot: Hotspot, title: String = "") -> 
 		spot.describe = func() -> String:
 			var text: String = was.call()
 			if sim.hands_full():
-				return "" if sim.loose.carried.get("id", "") == name else text
+				return "" if str(sim.loose.carried.get("id", "")) == name else text
 			return Lang.t("%s  ·  R: move", [text.trim_prefix("!")]) if not text.begins_with("!") else "!" + Lang.t("%s  ·  R: move", [text.trim_prefix("!")])
 	spot.other = func() -> String: return sim.move_prop(name)
 	_props[name] = {"node": node, "spot": spot, "home": node.transform}
@@ -119,7 +121,8 @@ func add_prop(name: String, node: Node3D, spot: Hotspot, title: String = "") -> 
 func refresh() -> void:
 	for name: String in _props:
 		var node: Node3D = _props[name].node
-		var away: bool = sim.loose.carried.get("id", "") == name or sim.tool == name
+		var here: bool = not sim.loose.moved.has(name) or sim.loose.at_home(sim.loose.moved[name].pos)
+		var away: bool = str(sim.loose.carried.get("id", "")) == name or sim.tool == name or here and sim.moving.away(MOVES.get(name, name))
 		node.visible = not away
 		if name in ["duster", "paste"] and not sim.loose.moved.has(name):
 			node.transform = _props[name].home
@@ -173,7 +176,12 @@ func _show(item: Dictionary) -> void:
 	var shown: Node3D = _shown[uid].node
 	shown.position = item.pos
 	shown.rotation.y = item.yaw
+	shown.visible = not sim.moving.hides(uid)
+	for body: StaticBody3D in shown.find_children("*", "StaticBody3D", true, false):
+		body.collision_layer = SOLID if shown.visible else 0
 	(spots[uid] as Hotspot).refresh()
+	if not shown.visible:
+		(spots[uid] as Hotspot).collision_layer = 0
 
 
 func _add_touch(node: Node3D, item: Dictionary, size: Vector3, model: Node3D) -> void:
@@ -339,7 +347,9 @@ func show_carried(hand: Node3D) -> void:
 	var holder := Node3D.new()
 	hand.add_child(holder)
 	var model: Node3D
-	if item.kind == "prop":
+	if item.kind == "moving":
+		model = MovingView.make_box(holder, str(sim.moving.loads[int(item.id)].title))
+	elif item.kind == "prop":
 		# Node by node: copying it as an instance of its .glb loses track of the boxes added under it.
 		model = (_props[item.id].node as Node3D).duplicate(Node.DUPLICATE_SIGNALS | Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS) as Node3D
 		holder.add_child(model)
@@ -359,7 +369,7 @@ func _held_size() -> Vector3:
 	if sim.held != "":
 		return _part_size(sim.held)
 	var item := sim.loose.carried
-	if item.is_empty():
+	if item.is_empty() or item.kind == "moving": # The movers' boxes are only left where they go.
 		return Vector3.ZERO
 	return Build3D.bounds(_props[item.id].node).size if item.kind == "prop" else size_of(item)
 
@@ -430,7 +440,7 @@ func _build_bin() -> void:
 func _bin_prompt() -> String:
 	if sim.tool.begins_with("mess"):
 		return Lang.t("Throw it away")
-	if sim.held != "" or sim.loose.carried.get("kind", "") == "prop":
+	if sim.held != "" or sim.loose.carried.get("kind", "") in ["prop", "moving"]:
 		return ""
 	if sim.loose.carried.get("kind", "") == "flat":
 		return Lang.t("Throw the box away")

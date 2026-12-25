@@ -13,8 +13,10 @@ const LIST: Array[Array] = [ ## [id, page, name]
 	["dust", 1, "Fill the PC with dust"], ["wear", 1, "Wear the PC out"], ["heat", 1, "Heat the PC"], ["heatwave", 1, "Heatwave"], ["blackout", 1, "Blackout"], ["viral", 1, "Gone viral"], ["hike", 1, "Price rise"], ["inbox", 2, "Users write 5 sentences"], ["bargains", 2, "New used parts"], ["fix", 1, "Fix everything"],
 	["build", 2, "Build the PC and turn it on"], ["parts", 2, "One of every part"], ["known", 3, "Everyone asks for work"], ["visit", 3, "A candidate arrives now"], ["hire", 3, "Hire everyone"],
 	["fire", 3, "Dismiss everyone"], ["blubi", 2, "Blubi: next stage"], ["blubi_0", 2, "Blubi: first stage"], ["rack", 2, "Rack with a server"], ["power", 2, "Better circuit and cooling"], ["workshop", 2, "Move to the workshop or back"],
+	["warehouse", 2, "Move to the warehouse or back"], ["hall", 2, "Fill the warehouse"], ["movers", 3, "Moving day to the next place"], ["hurry", 3, "Hurry the move"], ["dirty", 3, "Fill every filter with dirt"],
 	["task", 3, "Finish the next task"], ["tasks", 3, "Finish every task"], ["forget", 3, "Forget every task"],
 ]
+const STILL: Array[String] = ["build", "train", "rack", "power", "visit", "workshop", "warehouse", "hall", "movers"] ## They touch what is being carried.
 const LESSON := ["the cat", "the dog", "a bird", "my robot", "the girl", "the fish"]
 const VERBS := ["likes", "sees", "wants", "finds", "draws"]
 const THINGS := ["the sun", "the sea", "a red ball", "some cake", "the moon"]
@@ -26,6 +28,8 @@ static func available() -> bool:
 
 ## Returns "" or why nothing happened.
 static func run(id: String, sim: GameSim) -> String:
+	if id in STILL and sim.moving.busy():
+		return sim.moving_blocker()
 	match id:
 		"money_1": sim.money += 1000.0
 		"money_2": sim.money += 20000.0
@@ -60,6 +64,10 @@ static func run(id: String, sim: GameSim) -> String:
 			sim.events.id = ""
 			sim.events.announce(id, sim)
 			sim.events.left = 0.01
+		"dirty":
+			if sim.fittings.find(sim, func(id: String, _i: int, _it: Dictionary) -> bool: return id in Fittings.COOLERS).is_empty():
+				return Lang.t("There are no coolers here.")
+			_set_coolers(sim, {"dirt": 1.0})
 		"inbox":
 			for i in 5:
 				sim.inbox.add("the %s %s %s" % [["cat", "dog", "bird", "fish", "girl"][i], VERBS[i], THINGS[i]], sim._rng)
@@ -70,6 +78,8 @@ static func run(id: String, sim: GameSim) -> String:
 			sim.upkeep.online = true
 			sim.upkeep.mess.clear()
 			sim.tripped = false
+			sim.power.out.clear()
+			_set_coolers(sim, {"dirt": 0.0})
 			sim.temperature = GameSim.AMBIENT
 		"build": return _build(sim)
 		"parts":
@@ -124,9 +134,13 @@ static func run(id: String, sim: GameSim) -> String:
 		"blubi_0": sim.mascot.stage = 0
 		"rack": return _rack(sim)
 		"workshop":
-			if not "workshop" in sim.owned_places:
-				sim.owned_places.append("workshop")
-			return sim.move_to("garage" if sim.home == "workshop" else "workshop")
+			return _go(sim, "garage" if sim.home == "workshop" else "workshop")
+		"warehouse": return _go(sim, "garage" if sim.home == "warehouse" else "warehouse")
+		"hall": return _hall(sim)
+		"movers":
+			var ids: Array = Places.LIST.keys()
+			return _go(sim, ids[(ids.find(sim.home) + 1) % ids.size()], true)
+		"hurry": return sim.moving.hurry(sim)
 		"power":
 			sim.circuit_upgraded = true
 			sim.cooling_unit = true
@@ -207,3 +221,60 @@ static func _rack(sim: GameSim) -> String:
 				sim.rack.nodes[i].cabled = true
 				return ""
 	return Lang.t("The rack is full.")
+
+
+## Moves for free, buying the place if it has to: at once, or with the truck and everything.
+static func _go(sim: GameSim, id: String, with_truck: bool = false) -> String:
+	var bought := not id in sim.owned_places
+	var was := sim.moving.enabled
+	if bought:
+		sim.owned_places.append(id)
+	sim.moving.enabled = with_truck
+	var reason := sim.move_to(id)
+	sim.moving.enabled = was
+	if reason != "" and bought:
+		sim.owned_places.erase(id)
+	return reason
+
+
+static func _set_coolers(sim: GameSim, state: Dictionary) -> void:
+	for id in Fittings.COOLERS:
+		for i in sim.fittings.count(id, sim):
+			sim.fittings.unit(id, i, sim.home).merge(state, true)
+
+
+## Six racks at work and what keeps them cool.
+static func _hall(sim: GameSim) -> String:
+	if sim.home != "warehouse":
+		var reason := _go(sim, "warehouse")
+		if reason != "":
+			return reason
+	var rack := sim.rack
+	rack.frames = maxi(rack.frames, 6)
+	for frame in 6:
+		if rack.switches[frame] == "":
+			rack.switches[frame] = "prop_net_switch"
+		for bay in Rack.BAYS:
+			var node := rack.nodes[frame * Rack.BAYS + bay]
+			if node.id != "":
+				continue
+			node.id = ["server_node_4u_gpu", "server_node_4u_gpu", "server_node_2u", "server_node_1u"][bay]
+			if bay < 2:
+				for card in Rack.CARDS:
+					node.cards[card] = ["accel_verdant_h80", "accel_cinder_m60"][bay]
+	for entry: Array in [["crac", 2], ["wall_ac", 3], ["aisle", 1], ["battery", 1]]:
+		sim.fittings.add(entry[0], sim.home, maxi(0, int(entry[1]) - sim.fittings.count(entry[0], sim)))
+	for id: String in Fittings.LIST:
+		for i in sim.fittings.count(id, sim):
+			sim.fittings.unit(id, i, sim.home).merge({"plugged": true, "on": true}, true)
+	sim.circuit_upgraded = true
+	sim.power.suit(sim.home, sim)
+	sim.power.out.clear()
+	sim.tripped = false
+	rack.cable_all()
+	for i in rack.live * Rack.BAYS:
+		if rack.nodes[i].id != "" and sim.has_current(i / Rack.BAYS):
+			rack.nodes[i].open = false
+			rack.nodes[i].on = true
+	sim.changed.emit()
+	return ""

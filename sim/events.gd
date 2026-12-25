@@ -64,19 +64,17 @@ func tick(sim: GameSim, delta: float, rng: RandomNumberGenerator) -> void:
 		left = float(LIST[id].seconds)
 		_begin(sim)
 	else:
+		var over := id
 		id = ""
 		active = false
+		if over == "blackout":
+			sim.fittings.blackout_ends(sim)
 	sim.changed.emit()
 
 
 func _begin(sim: GameSim) -> void:
 	match id:
-		"blackout":
-			sim.powered = false
-			sim.training = false
-			sim.renting = false
-			sim.lab.training = ""
-			sim.rack.all_off()
+		"blackout": sim.fittings.blackout_begins(sim)
 		"viral":
 			for item in sim.models:
 				item.users *= VIRAL

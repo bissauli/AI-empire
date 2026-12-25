@@ -14,20 +14,24 @@
 | `sim/market.gd`, `events.gd`, `used.gd`, `inbox.gd`, `history.gd`, `odd_job.gd`, `lab.gd` | Rivals and reputation, events, used and dead parts, users' lines, graphs and archive, odd work, vision and maze. |
 | `sim/delivery.gd`, `game/delivery_view.gd` | Parts on their way, and the courier (Hiyori) who brings them and takes the signature. |
 | `sim/tasks.gd`, `game/notebook.gd` | The folder (key T): the state of the garage with the build checklist, and the tasks with what each one asks for and its prize. |
-| `sim/places.gd`, `game/homes.gd` | The places one can own, buying and moving, and their screen on the computer. |
+| `sim/places.gd`, `game/homes.gd` | The places one can own, where their racks and fittings stand, buying and moving, and their screen on the computer. |
+| `sim/moving.gd`, `game/moving_view.gd` | Moving day: Hiyori's truck, what there is to carry and in which order, who carries it, and how it is shown. |
+| `sim/rack.gd`, `game/rack_view.gd` | All the server racks. Bays are numbered through every frame: `frame * Rack.BAYS + bay`. One `RackView` per frame. |
+| `sim/power.gd`, `game/panel_sheet.gd`, `game/lamps.gd` | The circuits of each place, each with its breaker; the sheet at the breaker box; and the lamps that go out. |
+| `sim/fittings.gd`, `game/hall_view.gd`, `game/fitting_view.gd` | What is bolted to the warehouse: air conditioners, coolers, batteries, generator and cold aisle. |
 | `sim/loose.gd`, `game/loose_view.gd` | What is left anywhere (parts, delivery boxes, moved things), the bin and the ghost of where the hands' load would land. |
 | `sim/cheats.gd`, `game/debug_menu.gd` | The F2 shortcuts for testing. Only in debug builds. |
 | `game/paper.gd` | The look of the interface: torn paper, school sheets, folders and the theme. `cutout.gd` makes titles of cut-out letters, `polaroid.gd` the photos. |
 | `data/es.json` | Spanish text, keyed by the English text. |
 | `data/parts.json` | Part catalog. A new part is one entry plus `assets/models/<id>.glb`. |
 | `tools/import_pack.py` | Turns the PC parts pack into the game's models: three levels of detail and shared WebP textures. |
-| `tools/blender/` | Generates the bench, server and workshop models, Blubi, the crew (`crew_kit.py` fits every face to the same measures), their hand tools, and the garage with the town outside. |
+| `tools/blender/` | Generates the bench, server and workshop models, Blubi, the crew (`crew_kit.py` fits every face to the same measures), their hand tools, the garage, the street (`build_street.py`), the warehouse (`build_warehouse.py`), its equipment (`build_hall.py`) and moving day (`build_moving.py`). |
 | `game/figure.gd` | A crew model: poses, hands on tools (IK), faces and ears. `game/tail.gd` swings the tail. `game/worker.gd` moves her; `game/crew_view.gd` says where each job is done. |
 | `game/grasp.gd` | Closes the fingers on what a hand holds, joint by joint until they touch it. The shape of each tool is in `Figure.SHAPES`. |
 | `game/station_screen.gd` | What the monitor on the desk shows while nobody uses it. |
 | `game/sitting.gd` | Sitting down at the computer and going into its screen; getting up is the same clock backwards. The chair is a model of its own (`chair.glb`, made by `build_garage.py`). |
 | `assets/audio/` | The game's sounds. `game/sfx.gd` maps each event to its recordings. |
-| `tests/` | One suite per file: `sim` (rules, saves), `parts` (real sizes, cables, sounds), `game`, `rack`, `controls` and `crew` (play the scene). |
+| `tests/` | One suite per file: `sim` (rules, saves), `parts` (real sizes, cables, sounds), `game`, `rack`, `controls`, `crew`, `hall` (the warehouse), `move` (moving day) and `panel` (electricity), which play the scene. |
 
 ## Rules
 
@@ -43,8 +47,14 @@
 - Fingers touch what they hold and never go into it: a new tool needs its shape in `Figure.SHAPES` (the `crew` suite checks it).
 - Walks go forwards: the planted foot goes back at her speed and the knee folds only while the foot comes forward (the `crew` suite checks it).
 - The garage's soft shadows are baked into its vertex colours: after moving furniture, rebuild it. Its collisions are in `garage.gd`.
-- Where one can walk outside is `Loose.FRONT` and `Loose.SIDE_STREET`; `garage.gd` builds its walls from them. The town is
-  in `build_garage.py` (`town`, `facade`): move a house there and check it stays out of those areas.
+- The street is one closed block, `Loose.FRONT`, and nobody walks out of it: one gets elsewhere by buying a place and moving.
+  `build_street.py` makes it and writes `data/street.json`, what stops the player there; its own check keeps the doors, the buttons and the truck's place free.
+- Every place has the same room in front, with the same furniture in the same spots: `Garage`'s positions serve them all.
+  A hall is added beside and behind it. `build_warehouse.py` writes `data/warehouse.json`, its walls and columns.
+- The roof of the warehouse is in two models, outside (`build_street.py`) and inside (`build_warehouse.py`): change both together.
+- Fittings and wiring stay with the building. Racks, parts and what is lying about move; racks that do not fit stay behind, off.
+- What lies about is packed as the truck arrives and waits in the piles of `Moving.PILES`, out of the way of those who carry.
+- A move is instant while `sim.moving.enabled` is off, as in most suites. Nothing can be installed or switched on while one is on.
 - WebGL 2 only: no SDFGI, SSR, SSAO or volumetric fog.
 - `COL_*` meshes in the `.glb` files are collision hulls; `Build3D.model` removes them.
 - The pack has no `COL_*` meshes: `Hotspot` boxes and `StaticBody3D` boxes do that job.
@@ -86,6 +96,10 @@ python tools\blender\paint_crew.py path\to\sources engineer
 blender -b --factory-startup --python tools\blender\build_props.py
 python tools\blender\paint_garage.py
 blender -b --factory-startup --python tools\blender\build_garage.py
+blender -b --factory-startup --python tools\blender\build_street.py
+blender -b --factory-startup --python tools\blender\build_warehouse.py
+blender -b --factory-startup --python tools\blender\build_hall.py -- hall_crac hall_wall_ac
+blender -b --factory-startup --python tools\blender\build_moving.py
 ```
 
 ```powershell
@@ -109,4 +123,4 @@ powershell -ExecutionPolicy Bypass -File tests\run.ps1
 
 Add `-Suites game,rack` to run only some.
 
-Expected: `SUITES FAILED: 0 of 6`, exit code 0. Headless tests do not check how things look.
+Expected: `SUITES FAILED: 0 of 9`, exit code 0. Headless tests do not check how things look.

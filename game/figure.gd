@@ -15,7 +15,7 @@ const STRIDE := {"cleaner": 0.85, "curator": 0.85, "cooler": 0.85, "support": 0.
 const IDLE := {"engineer": "hips", "electrician": "hip", "cleaner": "broom", "curator": "clipboard", "network": "rest", "courier": "rest", "support": "front", "cooler": "front", "assembler": "hip"}
 const HALF_STEP := 0.30 ## Metres a foot lands ahead of her and leaves the floor behind.
 const ON_FLOOR := 0.6 ## Share of each step that a foot stays put.
-const KEPT := ["broom", "clipboard", "carry"]
+const KEPT := ["broom", "clipboard", "carry", "push"]
 const SEAT := 0.46 ## Height of the stool.
 const SIT_BACK := 0.36 ## Metres her hips go back from where she stood: the feet stay where they are.
 const SIT_TIME := 0.95
@@ -36,6 +36,7 @@ static var SHAPES := {
 	"pen": _shape_list([{"a": Vector3(0, -0.075, 0), "b": Vector3(0, 0.05, 0), "r": 0.0052}]),
 	"plug": _shape_list([{"a": Vector3(0, -0.024, 0), "b": Vector3(0, 0.014, 0), "r": 0.0070}]),
 	"cable": _shape_list([{"a": Vector3(0, -0.10, 0), "b": Vector3(0, 0.10, 0), "r": 0.0045}]),
+	"cart": _shape_list([{"a": Vector3(-0.26, 0, 0), "b": Vector3(0.26, 0, 0), "r": 0.014}]),
 	"lever": _shape_list([{"a": Vector3(-0.10, 0, 0), "b": Vector3(0.10, 0, 0), "r": 0.012}]),
 }
 const HOLDER := {"tester": "L", "clipboard": "L", "tablet": "L"} ## The hand each tool goes with; the others go with the right one.
@@ -74,6 +75,7 @@ var task := "" ## What her hands do; "" is her own way of waiting.
 var focus := Vector3.INF ## The point she works on, in the world. INF is a spot in front of her.
 var cargo := Vector3(0.42, 0.20, 0.30) ## Size of what she carries.
 var cargo_at := Vector3(0, 1.04, -0.34) ## Where the middle of what she carries is, for whoever draws it.
+var cart_at := Vector3(0, 1.02, -0.42) ## Where the middle of the trolley's bar is when she pushes it.
 var wave := 0.0 ## 0 to 1: right arm up.
 var talking := false
 var sitting := false ## She sits down on the stool behind her, or gets up.
@@ -292,7 +294,7 @@ func _ease(key: String, target: float, speed: float, delta: float) -> float:
 
 func _pose(delta: float) -> void:
 	var now := task if task != "" else str(IDLE[role])
-	if mood == "scolded" and not now in ["carry", "take", "install", "broom", "clipboard"]:
+	if mood == "scolded" and not now in ["carry", "push", "take", "install", "broom", "clipboard"]:
 		now = "front"
 	sat = move_toward(sat, 1.0 if sitting else 0.0, delta / SIT_TIME)
 	var down := smoothstep(0.0, 1.0, sat)
@@ -303,12 +305,12 @@ func _pose(delta: float) -> void:
 		_shown = now + str(gesture)
 		_begin(now)
 	_since += delta
-	var working := not now in ["hips", "hip", "front", "rest", "broom", "clipboard", "carry", "lap"]
+	var working := not now in ["hips", "hip", "front", "rest", "broom", "clipboard", "carry", "push", "lap"]
 	var step := _ease("step", clampf(pace / 1.1, 0.0, 1.0), 8.0, delta)
 	var hello := _ease("hello", wave, 7.0, delta)
 	var yaw := _ease("yaw", clampf(look.x * 0.88, -NECK, NECK), 5.0, delta)
 	var pitch := _ease("pitch", clampf(look.y, -0.6, 0.4), 7.0, delta)
-	var bend := _ease("bend", {"sweep": 0.26, "dust": 0.30, "service": 0.24, "install": 0.24, "take": 0.10, "plug": 0.26, "breaker": 0.04, "measure": 0.05}.get(now, 0.0), 5.0, delta)
+	var bend := _ease("bend", {"sweep": 0.26, "dust": 0.30, "service": 0.24, "install": 0.24, "take": 0.10, "plug": 0.26, "breaker": 0.04, "measure": 0.05, "push": 0.10}.get(now, 0.0), 5.0, delta)
 	var twist := _ease("twist", 0.16 * sin(_time * 2.6) if now == "sweep" else 0.0, 12.0, delta)
 	var breath := sin(_time * 1.8)
 	var feet := {"R": _step_of(_stride), "L": _step_of(_stride + PI)}
@@ -643,7 +645,7 @@ func _place_hands(now: String, step: float) -> void:
 				var press := 0.028 * (1.0 - smoothstep(0.25, 0.5, fmod(beat, 1.0)) + smoothstep(0.75, 1.0, fmod(beat, 1.0)))
 				_flat_hand("R", middle + page.x * place.x + page.y * place.y + page.z * (0.010 + press), Vector3(-0.35, -0.42, -0.84), -page.z - page.x * 0.35, 0.85, 1.95, 0.0, 0.0)
 		"carry", "take", "install":
-			var at := Vector3(0, 1.04, -0.34)
+			var at := Vector3(0, 1.04 + maxf(0.0, cargo.y * 0.5 - 0.13), -0.34) # A tall box goes higher, so that her hands get under it.
 			if now != "carry":
 				at = at.lerp(_spot(Vector3(0, 1.0, -0.46)), smoothstep(0.1, 0.9, _since) * (0.85 + 0.15 * sin(_time * 3.0)))
 			at += Vector3(0, 0.008 * absf(sin(_stride)) * step, 0)
@@ -665,6 +667,10 @@ func _place_hands(now: String, step: float) -> void:
 				if cargo.y < 0.09:
 					over = low + Vector3(-0.016 * sign, cargo.y + 0.004 + Grasp.THICK, -0.035)
 				_close_on(side, _cargo_shape, held, over)
+		"push":
+			for side: String in ["L", "R"]:
+				var sign := 1.0 if side == "R" else -1.0
+				_grip(side, cart_at + Vector3(0.17 * sign, 0, 0), Vector3(-sign, 0, 0), Vector3(0, -0.80, -0.60), SHAPES.cart, Transform3D(Basis.IDENTITY, cart_at), 0.014)
 		"hips", "hip":
 			for side: String in (["L", "R"] if now == "hips" else ["L"]):
 				var sign := 1.0 if side == "R" else -1.0
@@ -850,7 +856,7 @@ func _expression() -> String:
 		return "wow"
 	if mood != "":
 		return mood
-	var busy := task != "" and task != "carry"
+	var busy := task != "" and not task in ["carry", "push"]
 	if _habit_left > 2.6:
 		return "focus" if busy else ""
 	var faces: Array = HABITS[role][1 if busy else 0]

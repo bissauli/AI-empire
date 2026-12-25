@@ -7,17 +7,16 @@ const KINDS := ["part", "box", "flat"]
 ## Things of the room that can be carried -> who would look for it in its old place.
 const PROPS := {"duster": "", "paste": "", "router": "network", "fan0": "cooler", "fan1": "cooler", "cooling": "cooler"}
 const ROOM := AABB(Vector3(-3.45, 0.0, -2.95), Vector3(6.9, 2.4, 5.9))
-## Where one can walk outside: in front of the garage, up to the fence, and the street that goes up between the houses.
-const FRONT := AABB(Vector3(-16.0, 0.0, 3.25), Vector3(32.0, 2.4, 5.65))
-const SIDE_STREET := AABB(Vector3(1.55, 0.0, 8.9), Vector3(3.3, 2.4, 27.1))
+## Where one can walk outside, in the town's space: one block of street, shut at both ends.
+const FRONT := AABB(Vector3(-34.5, 0.0, 3.25), Vector3(43.5, 2.4, 5.65))
 const DOOR_AT := Vector3(-1.2, 0.0, 2.2) ## Where the courier's boxes are left, in rows towards the room.
 
 var items: Array[Dictionary] = []
 var carried := {} ## The box or prop in the hands. Parts are held in GameSim.held.
 var moved := {} ## prop name -> {pos, yaw}
 var _next := 1
-var _home_x := 0.0 ## Where the place one lives in stands in the town. The world is measured from it.
-var _others: Array[float] = [] ## The other places owned, in the world's x.
+var _home := "garage" ## The place one lives in. The world is measured from it.
+var _others: Array[String] = [] ## The other places owned.
 
 
 func index_of(uid: int) -> int:
@@ -96,32 +95,80 @@ static func _unpack(data: Variant) -> Vector3:
 
 
 func settle_in(home: String, owned: Array[String]) -> void:
-	_home_x = Places.x(home)
-	_others.clear()
-	for id in owned:
-		if id != home:
-			_others.append(Places.x(id) - _home_x)
+	_home = home
+	_others = owned.filter(func(id: String) -> bool: return id != home)
 
 
-## Where one can be besides the room: the front, the side street and the other places owned, in that order.
+## Where one can be besides the room: the street, the hall of the place one lives in, and the other places owned, in that order.
 func areas() -> Array[AABB]:
-	var list: Array[AABB] = [
-		AABB(FRONT.position - Vector3(_home_x, 0.0, 0.0), FRONT.size),
-		AABB(SIDE_STREET.position - Vector3(_home_x, 0.0, 0.0), SIDE_STREET.size),
-	]
-	for x in _others:
-		list.append(AABB(Vector3(x - 3.45, 0.0, -2.95), Vector3(6.9, 2.4, 6.25)))
+	var home_x := Places.x(_home)
+	var list: Array[AABB] = [AABB(FRONT.position - Vector3(home_x, 0.0, 0.0), FRONT.size)]
+	list.append_array(Places.insides(_home).slice(1))
+	for id in _others:
+		for box in Places.insides(id):
+			# The room of a place reaches out of its door, to the street.
+			var out := 0.35 if box == ROOM else 0.0
+			list.append(AABB(box.position + Vector3(Places.x(id) - home_x, 0.0, 0.0), box.size + Vector3(0.0, 0.0, out)))
 	return list
 
 
-## After a move: what was in the room came along, and what was anywhere else stays where it stood.
-func stay_put(shift: float) -> void:
-	var things: Array = items + moved.values()
-	if carried.has("pos"):
-		things.append(carried)
-	for thing: Dictionary in things:
-		if not ROOM.grow(0.001).has_point(thing.pos):
-			thing.pos += Vector3(shift, 0.0, 0.0)
+## What the movers have to carry: a part, or a box with something in it.
+static func is_full(item: Dictionary) -> bool:
+	return item.kind != "flat" and item.id != ""
+
+
+## The items worth carrying among `list`, in the order they are laid out: boxes first, then parts, each kind together.
+static func in_order(list: Array[Dictionary]) -> Array[Dictionary]:
+	var full: Array[Dictionary] = list.filter(is_full)
+	full.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var one := [a.kind, PartDB.category(a.id), a.id, a.uid]
+		var other := [b.kind, PartDB.category(b.id), b.id, b.uid]
+		return one < other)
+	return full
+
+
+func at_home(at: Vector3) -> bool:
+	return Places.is_inside(_home, at)
+
+
+func items_at_home() -> Array[Dictionary]:
+	return items.filter(func(item: Dictionary) -> bool: return at_home(item.pos))
+
+
+## Before a move, still in the old home: what is inside will come along, and what is anywhere else stays where it stands,
+## `shift` away in the world of the new home. Returns the uids that come. Things of the room go back to their usual place.
+func stay_put(shift: float) -> Array[int]:
+	var coming: Array[int] = []
+	for item in items:
+		if at_home(item.pos):
+			coming.append(item.uid)
+		else:
+			item.pos += Vector3(shift, 0.0, 0.0)
+	for name: String in moved.keys():
+		if at_home(moved[name].pos):
+			moved.erase(name)
+		else:
+			moved[name].pos += Vector3(shift, 0.0, 0.0)
+	return coming
+
+
+## After a move: the movers recycle the empty boxes that came along and leave the rest in rows, nothing on top of anything.
+## Returns the uids laid out, in order.
+func tidy(coming: Array[int]) -> Array[int]:
+	items = items.filter(func(item: Dictionary) -> bool: return not item.uid in coming or is_full(item))
+	var there: Array[Dictionary] = items.filter(func(item: Dictionary) -> bool: return not item.uid in coming)
+	var laid: Array[int] = []
+	var spot := 0
+	for item in in_order(items.filter(func(one: Dictionary) -> bool: return one.uid in coming)):
+		for i in 40: # Past what was already standing here.
+			if not there.any(func(other: Dictionary) -> bool: return other.pos.distance_to(Places.arrival(_home, spot)) < 0.4):
+				break
+			spot += 1
+		item.pos = Places.arrival(_home, spot)
+		item.yaw = Places.arrival_yaw(_home)
+		laid.append(item.uid)
+		spot += 1
+	return laid
 
 
 ## `at` if it is somewhere one can be, and otherwise the nearest point of the room.

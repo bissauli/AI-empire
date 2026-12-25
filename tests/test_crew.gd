@@ -468,7 +468,7 @@ func _check_circle() -> void:
 func _check_grasps() -> void:
 	for step: Array in [["cleaner", "sweep", 3, 3], ["cleaner", "dust", 3, 0], ["engineer", "service", 3, 0], ["electrician", "breaker", 0, 3],
 			["curator", "write", 2, 3], ["support", "tablet", 0, 3], ["cooler", "measure", 2, 3], ["network", "plug", 2, 0],
-			["courier", "carry", 2, 2, Vector3(0.42, 0.26, 0.28)], ["assembler", "carry", 3, 3, Vector3(0.45, 0.05, 0.38)], ["assembler", "carry", 0, 0, Vector3(0.09, 0.012, 0.09)]]:
+			["courier", "carry", 2, 2, Vector3(0.42, 0.26, 0.28)], ["assembler", "carry", 3, 3, Vector3(0.45, 0.05, 0.38)], ["assembler", "carry", 0, 0, Vector3(0.09, 0.012, 0.09)]] + _moving_grasps():
 		var figure := Figure.new()
 		main.add_child(figure)
 		figure.setup(step[0])
@@ -485,7 +485,23 @@ func _check_grasps() -> void:
 			var on := air.filter(func(gap: float) -> bool: return gap < 0.006).size()
 			check(needed == 0 or on >= needed, "%s holds with %d fingers of her %s hand (%s), needs %d: %s" % [step[0], on, side, step[1], needed, air])
 			check(air.is_empty() or float(air.min()) > -0.005, "%s keeps the fingers of her %s hand out of it (%s): %s" % [step[0], side, step[1], air])
+		if step.size() > 5: # The same while she walks.
+			figure.pace = Moving.SPEED
+			var worst := 0.0
+			for i in 90:
+				figure._process(1.0 / 60.0)
+				worst = maxf(worst, figure.held_error)
+			check(worst < 0.02, "%s keeps hold of it as she walks (%s): %.0f mm off" % [step[0], step[1], worst * 1000.0])
 		figure.free()
+
+
+## Moving day: every girl with the trolley and with one of its boxes.
+func _moving_grasps() -> Array:
+	var list := []
+	for role: String in Crew.ORDER + ["courier"]:
+		list.append([role, "push", 4, 4, Vector3.ONE * 0.1, true])
+		list.append([role, "carry", 2, 2, MovingView.BOX, true])
+	return list
 
 
 ## Sitting down, seated and getting up: the tail stays over the floor and out of the stool, and its locks go together.

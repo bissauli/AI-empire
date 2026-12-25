@@ -1,4 +1,4 @@
-param([string]$Godot = 'C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe', [string[]]$Suites = @('sim', 'parts', 'game', 'rack', 'controls', 'crew'))
+param([string]$Godot = 'C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe', [string[]]$Suites = @('sim', 'parts', 'game', 'rack', 'controls', 'crew', 'hall', 'move', 'panel'))
 # `powershell -File` hands over "a,b" as one string.
 $Suites = $Suites -split ','
 $proj = Split-Path $PSScriptRoot -Parent

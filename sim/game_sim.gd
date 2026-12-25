@@ -15,8 +15,12 @@ const STARTER: Array[String] = [
 const AMBIENT := 20.0
 const THROTTLE_AT := 70.0
 const SHUTDOWN_AT := 98.0
+const WARMS := 0.012 ## Degrees a second that each watt of the machines adds.
+const COOLS := 0.0025 ## Of the excess, what each point of cooling takes away a second.
+const HALL_AIR := 600.0 ## Times slower a hall warms up: it is full of cold air.
+const HALL_COOLS := 40.0 ## And times slower it cools down again.
 const BOX_FAN := {"price": 90.0, "watts": 45.0, "cooling": 70.0, "max": 2}
-const CIRCUIT_UPGRADE_PRICE := 500.0
+const CIRCUIT_UPGRADE_PRICE := 500.0 ## The garage's. Each place has its own in Places.
 const RACK_PRICE := 1200.0
 const COOLING_UNIT := {"price": 2500.0, "watts": 900.0, "cooling": 700.0}
 const POWER_PRICE := 0.03 ## Dollars per watt each minute.
@@ -58,6 +62,8 @@ var lights := true ## The lamps of the garage.
 var _blown := 0.0 ## Dust taken off by hand since it last counted as a cleaning.
 var rig := Rig.new()
 var rack := Rack.new()
+var fittings := Fittings.new()
+var power := Power.new()
 var plugged := false
 var powered := false
 var tripped := false
@@ -102,6 +108,7 @@ var inbox := Inbox.new()
 var history := History.new()
 var odd := OddJob.new()
 var lab := Lab.new()
+var moving := Moving.new()
 
 var _rating := {} ## Last rating of the current AI.
 var _rating_wait := 0.0
@@ -112,9 +119,16 @@ var _rng := RandomNumberGenerator.new()
 
 # --- Derived values ---
 
-func circuit_limit() -> float:
+## What comes from the street and the generator: the wiring and the line of each rack.
+func mains() -> float:
 	var wiring: float = Places.LIST[home].circuit[int(circuit_upgraded)]
-	return wiring * crew.gain("electrician", Crew.CIRCUIT, self) + (Rack.FEED_WATTS if rack.owned else 0.0)
+	return wiring * crew.gain("electrician", Crew.CIRCUIT, self) + Rack.FEED_WATTS * rack.live \
+		+ Fittings.GENERATOR_WATTS * fittings.plugged("generator", self)
+
+
+## Of the whole place. In a small one the cooling's line comes on top; in a hall every circuit hangs from the main breaker.
+func circuit_limit() -> float:
+	return mains() + (0.0 if Places.hall(home) else power.limit("cooling", self))
 
 
 ## What the PC draws in `p_mode`, or as it is set now.
@@ -122,13 +136,67 @@ func rig_watts(p_mode: String = "") -> float:
 	return rig.total("watts") * float(MODES[p_mode if p_mode != "" else mode].power)
 
 
+## Of the circuits whose own breaker is up.
 func circuit_load(p_mode: String = "") -> float:
-	var load_w := box_fans * float(BOX_FAN.watts) + rack.total("watts")
-	if cooling_unit:
-		load_w += float(COOLING_UNIT.watts)
+	var sum := 0.0
+	for id in power.circuits(self):
+		sum += power.load(id, self, p_mode) if not id in power.out else 0.0
+	return sum
+
+
+## What is paid for: nothing from a circuit that is out, nor in a hall that the street left in the dark.
+func _drawn(p_mode: String) -> float:
+	var sum := 0.0
+	for id in power.circuits(self) if _hall_has_current() else []:
+		sum += power.load(id, self, p_mode) if not power.is_out(id, self) else 0.0
+	return sum
+
+
+## A small place takes no notice: a blackout leaves nothing on there that needs cooling.
+func _hall_has_current() -> bool:
+	return has_current() or not Places.hall(home)
+
+
+## What the room's cooling machines take out. They stop with their circuit's breaker.
+func room_cooling() -> float:
+	if power.is_out(power.circuit_of("cooling", self), self) or not _hall_has_current():
+		return 0.0
+	var sum := box_fans * float(BOX_FAN.cooling) + (float(COOLING_UNIT.cooling) if cooling_unit else 0.0) + fittings.total("cooling", self)
+	return sum * (Fittings.AISLE if fittings.count("aisle", self) > 0 else 1.0)
+
+
+## Room and PC together, with whoever looks after it.
+func _all_cooling() -> float:
+	var sum := room_cooling()
 	if powered:
-		load_w += rig_watts(p_mode)
-	return load_w
+		sum += rig.total("cooling") * rig.airflow() * (1.0 - Upkeep.DUST_LOSS * upkeep.dust)
+	return sum * crew.gain("cooler", Crew.COOLING, self)
+
+
+## How fast the room loses heat by itself.
+func _leak() -> float:
+	return 0.08 * (2.6 if door_open else 1.0) * float(Places.LIST[home].air)
+
+
+## The heat of the machines that are on, in watts.
+func heat_load() -> float:
+	return rack.total("heat") + (rig.total("heat") * float(MODES[mode].power) if powered else 0.0)
+
+
+## The heat this place can take, in watts, before the machines slow down.
+func heat_limit() -> float:
+	return maxf(0.0, THROTTLE_AT - AMBIENT - events.extra_heat()) * (_leak() + _all_cooling() * COOLS) / WARMS
+
+
+## What a cooling machine adds to that limit, in watts of machines.
+static func heat_held(cooling: float) -> float:
+	return (THROTTLE_AT - AMBIENT) * cooling * COOLS / WARMS
+
+
+## Whether there is current in spite of a blackout: for everything once the generator starts, and for the first racks with charged batteries.
+func has_current(frame: int = -1) -> bool:
+	return not events.happening("blackout") or fittings.generator_on(self) \
+		or (frame >= 0 and frame < Fittings.BATTERY_RACKS * fittings.plugged("battery", self) and fittings.battery(self) > 0.0)
 
 
 ## Rig and servers together. Training runs on all of it.
@@ -138,7 +206,7 @@ func compute(key: String) -> float:
 
 ## Dollars per minute for electricity.
 func bill(p_mode: String = "") -> float:
-	return circuit_load(p_mode) * POWER_PRICE * events.price_factor() * crew.gain("electrician", Crew.BILL, self) if not tripped else 0.0
+	return _drawn(p_mode) * POWER_PRICE * events.price_factor() * crew.gain("electrician", Crew.BILL, self)
 
 
 func wages() -> float:
@@ -242,6 +310,11 @@ func training_blocker() -> String:
 
 # --- Actions ---
 
+## Why nothing of the room can be touched right now, or "".
+func moving_blocker() -> String:
+	return Lang.t("It is moving day: finish the move first.") if moving.busy() else ""
+
+
 func hands_full() -> bool:
 	return held != "" or tool != "" or not loose.carried.is_empty()
 
@@ -256,6 +329,8 @@ func put_down(pos: Vector3, yaw: float, height: float = 0.0) -> String:
 		return _done()
 	if loose.carried.is_empty():
 		return Lang.t("You are not holding anything.")
+	if loose.carried.kind == "moving":
+		return Lang.t("Put it in its place.") if moving.stage == "unloading" else Lang.t("Take it to the truck.")
 	var at := loose.keep(pos)
 	if loose.carried.kind == "prop":
 		loose.moved[loose.carried.id] = {"pos": at, "yaw": yaw}
@@ -268,6 +343,10 @@ func put_down(pos: Vector3, yaw: float, height: float = 0.0) -> String:
 
 ## A loose part goes to the hands, and so does a box to be carried somewhere else.
 func pick_loose(uid: int) -> String:
+	if moving.busy():
+		return moving_blocker()
+	if hands_full():
+		return Lang.t("Your hands are full.")
 	var index := loose.index_of(uid)
 	var second: bool = index >= 0 and loose.items[index].kind == "part" and can_take_second(loose.items[index].id)
 	if hands_full() and not second:
@@ -287,6 +366,8 @@ func pick_loose(uid: int) -> String:
 
 
 func open_box(uid: int) -> String:
+	if moving.busy():
+		return moving_blocker()
 	var index := loose.index_of(uid)
 	if index < 0 or loose.items[index].kind != "box":
 		return Lang.t("It is not there any more.")
@@ -295,6 +376,8 @@ func open_box(uid: int) -> String:
 
 
 func unpack(uid: int) -> String:
+	if moving.busy():
+		return moving_blocker()
 	if hands_full():
 		return Lang.t("Your hands are full.")
 	var index := loose.index_of(uid)
@@ -325,6 +408,8 @@ func throw_away() -> String:
 
 
 func move_prop(name: String) -> String:
+	if moving.busy():
+		return moving_blocker()
 	if hands_full():
 		return Lang.t("Your hands are full.")
 	if not Loose.PROPS.has(name):
@@ -349,6 +434,8 @@ func _next_in_hand() -> void:
 
 
 func take(id: String) -> String:
+	if moving.busy():
+		return moving_blocker()
 	if hands_full() and not can_take_second(id):
 		return Lang.t("Your hands are full.")
 	if not id in inventory:
@@ -398,6 +485,8 @@ func install_blocker(slot: String) -> String:
 
 
 func install(slot: String) -> String:
+	if moving.busy():
+		return moving_blocker()
 	var reason := install_blocker(slot)
 	if reason != "":
 		return reason
@@ -418,6 +507,8 @@ func install(slot: String) -> String:
 
 
 func remove(slot: String) -> String:
+	if moving.busy():
+		return moving_blocker()
 	if hands_full():
 		return Lang.t("Your hands are full.")
 	var in_rack := Rack.is_slot(slot)
@@ -440,28 +531,52 @@ func remove(slot: String) -> String:
 
 
 func connect_node(index: int) -> String:
+	if moving.busy():
+		return moving_blocker()
 	return _finish(rack.connect_node(index))
 
 
 func toggle_node_open(index: int) -> String:
+	if moving.busy():
+		return moving_blocker()
 	return _finish(rack.toggle_open(index))
 
 
 func toggle_node_power(index: int) -> String:
-	if events.happening("blackout") and not rack.nodes[index].on:
+	if moving.busy():
+		return moving_blocker()
+	if not has_current(index / Rack.BAYS) and not rack.nodes[index].on:
 		return Lang.t("There is a blackout. Wait for the power to come back.")
-	if tripped and not rack.nodes[index].on:
-		return Lang.t("The breaker is tripped. Reset it at the panel.")
+	if index < rack.live * Rack.BAYS and not rack.nodes[index].on:
+		var out := power.blocker(power.circuit_of("rack:%d" % (index / Rack.BAYS), self), self)
+		if out != "":
+			return out
 	var reason := rack.toggle_power(index)
-	if reason != "":
-		return reason
-	if circuit_load() > circuit_limit():
-		_trip()
-		return Lang.t("The breaker tripped: too much load on this circuit.")
-	return _done()
+	if reason == "":
+		reason = power.check(self)
+	return _finish(reason)
+
+
+## All the servers of a rack that can run, at once: on if any of them is off, or else off. Stops at the first refusal.
+func toggle_rack(frame: int) -> String:
+	if moving.busy():
+		return moving_blocker()
+	if frame < 0 or frame >= rack.live:
+		return Lang.t("There is no rack there.")
+	var ready := range(frame * Rack.BAYS, (frame + 1) * Rack.BAYS).filter(rack.ready)
+	if ready.is_empty():
+		return Lang.t("No server of this rack is ready: connect them first.")
+	var off := ready.filter(func(i: int) -> bool: return not rack.nodes[i].on)
+	for i: int in off if not off.is_empty() else ready:
+		var reason := toggle_node_power(i)
+		if reason != "":
+			return reason
+	return ""
 
 
 func toggle_cable() -> String:
+	if moving.busy():
+		return moving_blocker()
 	if powered:
 		return Lang.t("Turn the rig off before unplugging it.")
 	if rig.part_in("psu") == "":
@@ -472,7 +587,7 @@ func toggle_cable() -> String:
 
 ## Whether the power supply can feed the PC in `p_mode` without tripping the breaker.
 func fits_mode(p_mode: String) -> bool:
-	return rig.missing_for_boot(float(MODES[p_mode].power)) == "" and circuit_load(p_mode) <= circuit_limit()
+	return rig.missing_for_boot(float(MODES[p_mode].power)) == "" and power.load("room", self, p_mode) <= power.limit("room", self) and circuit_load(p_mode) <= circuit_limit()
 
 
 func set_mode(p_mode: String) -> String:
@@ -484,10 +599,7 @@ func set_mode(p_mode: String) -> String:
 	if p_mode != mode:
 		tasks.note("mode", self)
 	mode = p_mode
-	if circuit_load() > circuit_limit():
-		_trip()
-		return Lang.t("The breaker tripped: too much load on this circuit.")
-	return _done()
+	return _finish(power.check(self))
 
 
 func set_style(p_style: String) -> String:
@@ -513,6 +625,8 @@ func set_renting(enabled: bool) -> String:
 
 ## Asks a candidate to come to the garage.
 func invite(role: String) -> String:
+	if moving.busy():
+		return moving_blocker()
 	return _finish(hiring.invite(role, self))
 
 
@@ -579,6 +693,8 @@ func buy_job_slot() -> String:
 
 
 func take_tool(name: String) -> String:
+	if moving.busy():
+		return moving_blocker()
 	if hands_full():
 		return Lang.t("Your hands are full.")
 	tool = name
@@ -695,16 +811,16 @@ func claim_task(id: String) -> String:
 
 
 func toggle_power() -> String:
+	if moving.busy():
+		return moving_blocker()
 	if powered:
-		powered = false
-		training = false
-		renting = false
-		lab.training = ""
+		_pc_off()
 		return _done()
-	if events.happening("blackout"):
+	if not has_current():
 		return Lang.t("There is a blackout. Wait for the power to come back.")
-	if tripped:
-		return Lang.t("The breaker is tripped. Reset it at the panel.")
+	var out := power.blocker("room", self)
+	if out != "":
+		return out
 	var reason := rig.missing_for_boot(float(MODES[mode].power))
 	if reason != "" and mode != "normal" and rig.missing_for_boot() == "":
 		mode = "normal"
@@ -714,19 +830,17 @@ func toggle_power() -> String:
 	if not plugged:
 		return Lang.t("Plug the power cable into the wall.")
 	powered = true
-	if circuit_load() > circuit_limit():
-		_trip()
-		return Lang.t("The breaker tripped: too much load on this circuit.")
-	return _done()
+	return _finish(power.check(self))
 
 
 func reset_breaker() -> String:
 	if not tripped:
 		return Lang.t("The breaker is fine.")
-	if circuit_load() > circuit_limit():
+	if not power.mains_fit(self):
 		return Lang.t("Still overloaded.")
 	tripped = false
 	breaker_resets += 1
+	power.check(self)
 	return _done()
 
 
@@ -750,20 +864,21 @@ func buy(id: String) -> String:
 
 
 func buy_box_fan() -> String:
+	if moving.busy():
+		return moving_blocker()
 	if box_fans >= int(BOX_FAN.max):
 		return Lang.t("No room for more box fans.")
 	if not _pay(float(BOX_FAN.price)):
 		return Lang.t("Not enough money.")
 	box_fans += 1
-	if not tripped and circuit_load() > circuit_limit():
-		_trip()
+	power.check(self)
 	return _done()
 
 
 func buy_circuit_upgrade() -> String:
 	if circuit_upgraded:
 		return Lang.t("Already installed.")
-	if not _pay(CIRCUIT_UPGRADE_PRICE):
+	if not _pay(float(Places.LIST[home].wire)):
 		return Lang.t("Not enough money.")
 	circuit_upgraded = true
 	return _done()
@@ -774,54 +889,158 @@ func buy_place(id: String) -> String:
 		return Lang.t("There is no such place.")
 	if id in owned_places:
 		return Lang.t("It is already yours.")
+	var reason := _move_blocker()
+	if reason != "":
+		return reason
 	if not _pay(float(Places.LIST[id].price)):
 		return Lang.t("Not enough money.")
 	owned_places.append(id)
 	return move_to(id)
 
 
-## Takes the machines to another place of one's own. They arrive built, off and unplugged.
+func _move_blocker() -> String:
+	if moving.busy():
+		return Lang.t("It is moving day already.")
+	if delivery.arrived():
+		return Lang.t("Sign for your delivery first.")
+	if hiring.visitor != "":
+		return Lang.t("Finish the interview first.")
+	return ""
+
+
+## Takes the machines to another place of one's own: with a truck and helpers, or at once when `moving` is off.
 func move_to(id: String) -> String:
 	if not id in owned_places:
 		return Lang.t("That place is not yours.")
 	if id == home:
 		return Lang.t("Your things are already here.")
-	var shift := Places.x(home) - Places.x(id)
-	home = id
-	powered = false
-	plugged = false
-	tripped = false
-	training = false
-	renting = false
-	lab.training = ""
-	rack.all_off()
-	for node in rack.nodes:
-		node.cabled = false
-	door_open = false
-	temperature = AMBIENT
-	loose.settle_in(home, owned_places)
-	loose.stay_put(shift)
+	var reason := _move_blocker()
+	if reason != "":
+		return reason
+	if moving.enabled:
+		moving.start(id, self)
+		return ""
+	_pack_up()
+	_change_home(id)
 	happened.emit("moved", {"place": id})
+	_settled()
 	return _done()
 
 
+## Hands empty, machines off and every cable out.
+func _pack_up() -> void:
+	if held != "":
+		shelve()
+	if loose.carried.has("pos"): # A box goes back to where it was picked up. The things of the room never left theirs.
+		loose.items.append(loose.carried)
+	loose.carried = {}
+	_pc_off()
+	plugged = false
+	rack.uncable()
+
+
+## From here on one lives in `id`. Returns the loose things that came, laid out in order. Racks that do not fit stay behind.
+func _change_home(id: String) -> Array[int]:
+	var coming := loose.stay_put(Places.x(home) - Places.x(id))
+	home = id
+	rack.room = Places.racks(id)
+	tripped = false
+	power.leave()
+	fittings.leave()
+	door_open = false
+	temperature = AMBIENT
+	loose.settle_in(home, owned_places)
+	return loose.tidy(coming)
+
+
+## Everything is in its place. Whoever knows about cables has connected them.
+func _settled() -> void:
+	if crew.working("electrician", self) and rig.part_in("psu") != "":
+		plugged = true
+	if crew.working("network", self):
+		rack.cable_all()
+	happened.emit("settled", {"place": home})
+
+
 func buy_rack() -> String:
-	if rack.owned:
-		return Lang.t("You already have a rack.")
+	if moving.busy():
+		return moving_blocker()
+	if rack.frames >= Places.racks(home):
+		return Lang.t("There is no room for more racks here.")
 	if not _pay(RACK_PRICE):
 		return Lang.t("Not enough money.")
-	rack.owned = true
+	rack.frames += 1
+	return _done()
+
+
+## Something for a building with a hall: it is fixed there.
+func buy_fitting(id: String) -> String:
+	if moving.busy():
+		return moving_blocker()
+	var reason := fittings.blocker(id, self)
+	if reason != "":
+		return reason
+	if not _pay(float(Fittings.LIST[id].price)):
+		return Lang.t("Not enough money.")
+	fittings.unit(id, fittings.count(id, self), home).merge({"plugged": id == "aisle", "on": id == "aisle", "dirt": 0.0}, true)
+	fittings.add(id, home)
+	return _done()
+
+
+## Why a machine of the building cannot be touched, or "".
+func _fitting_blocker(id: String, index: int) -> String:
+	if moving.busy():
+		return moving_blocker()
+	return "" if index >= 0 and index < fittings.count(id, self) else Lang.t("It is not there any more.")
+
+
+## Coolers have a switch of their own; the rest works as soon as it is connected.
+func plug_fitting(id: String, index: int) -> String:
+	var reason := _fitting_blocker(id, index)
+	if reason != "":
+		return reason
+	var unit := fittings.unit(id, index, home)
+	if unit.plugged:
+		return Lang.t("It is already connected.")
+	unit.plugged = true
+	unit.on = not id in Fittings.COOLERS
+	return _finish(power.check(self))
+
+
+func toggle_fitting(id: String, index: int) -> String:
+	var reason := _fitting_blocker(id, index)
+	if reason != "":
+		return reason
+	var unit := fittings.unit(id, index, home)
+	if not unit.plugged:
+		return Lang.t("Connect it to the cooling circuit first.")
+	if not id in Fittings.COOLERS:
+		return Lang.t("It has no switch: it works by itself.")
+	unit.on = not unit.on
+	return _finish(power.check(self))
+
+
+func clean_fitting(id: String, index: int) -> String:
+	var reason := _fitting_blocker(id, index)
+	if reason != "":
+		return reason
+	var unit := fittings.unit(id, index, home)
+	if unit.dirt < 0.03:
+		return Lang.t("It is already clean.")
+	unit.dirt = 0.0
+	tasks.note("filter", self)
 	return _done()
 
 
 func buy_cooling_unit() -> String:
+	if moving.busy():
+		return moving_blocker()
 	if cooling_unit:
 		return Lang.t("Already installed.")
 	if not _pay(float(COOLING_UNIT.price)):
 		return Lang.t("Not enough money.")
 	cooling_unit = true
-	if not tripped and circuit_load() > circuit_limit():
-		_trip()
+	power.check(self)
 	return _done()
 
 
@@ -1024,6 +1243,7 @@ func publish() -> String:
 func tick(delta: float) -> void:
 	_tick_thermals(delta)
 	_tick_qualities(delta)
+	moving.tick(self, delta)
 	delivery.tick(self, delta)
 	upkeep.tick(self, delta, _rng)
 	crew.tick(self, delta, _rng)
@@ -1031,6 +1251,8 @@ func tick(delta: float) -> void:
 	bounties.tick(self, delta, _rng)
 	market.tick(self, delta)
 	events.tick(self, delta, _rng)
+	fittings.tick(self, delta)
+	power.tick(self, delta)
 	used.tick(self, delta, _rng)
 	history.tick(self, delta)
 	lab.tick(self, delta)
@@ -1089,10 +1311,17 @@ func checklist() -> Array[Array]:
 
 
 ## The next useful thing to do: {"text", "target"}. Targets are "shelf", "part:<id>", "slot:<slot>", "visitor",
-## "outlet", "power", "computer", "breaker", "bay:<n>" (a server's front), "panel:<n>" (its controls) or "".
+## "outlet", "power", "computer", "breaker", "fitting:<id>:<index>", "bay:<n>" (a server's front), "panel:<n>" (its controls), "move" (what is left to carry), "truck" or "".
 func guide() -> Dictionary:
+	match moving.stage:
+		"coming": return _hint(Lang.t("Hiyori is on her way with the truck."), "")
+		"loading": return _hint(Lang.t("Moving day: help Hiyori load the truck."), "move")
+		"ready": return _hint(Lang.t("Everything is in the truck. Get in."), "truck")
+		"unloading": return _hint(Lang.t("Help Hiyori put everything in its place."), "move")
 	if tripped:
 		return _hint(Lang.t("Too much power was drawn. Reset the breaker."), "breaker")
+	if not power.out.is_empty():
+		return _hint(power.blocker(power.out[0], self), "breaker")
 	if held != "":
 		return _guide_held()
 	if loose.carried.get("kind", "") == "flat":
@@ -1103,6 +1332,12 @@ func guide() -> Dictionary:
 		return _hint(Lang.t("%s is here for her interview. Sit down with her.", [Crew.ROLES[hiring.visitor].name]), "visitor")
 	if not upkeep.online and users() >= 1.0:
 		return _hint(Lang.t("The internet is down. Restart the router."), "router")
+	var fitting := fittings.unplugged(self)
+	if not fitting.is_empty():
+		return _hint(Lang.t("Connect the %s.", [_fitting_name(fitting)]), "fitting:%s:%d" % fitting)
+	fitting = fittings.idle(self) if temperature > Crew.WARM_ROOM else []
+	if not fitting.is_empty():
+		return _hint(Lang.t("Switch the %s on.", [_fitting_name(fitting)]), "fitting:%s:%d" % fitting)
 	for slot: String in BUILD_ORDER:
 		if rig.part_in(slot) != "" or (slot == "ram0" and rig.total("ram") > 0.0):
 			continue
@@ -1138,9 +1373,13 @@ func guide() -> Dictionary:
 	return _hint(Lang.t("Users drift away: improve your AI or make a new one, and upgrade your PC."), "")
 
 
+static func _fitting_name(fitting: Array) -> String:
+	return Lang.t(Fittings.LIST[fitting[0]].name).to_lower()
+
+
 func _guide_held() -> Dictionary:
 	var item := PartDB.display_name(held)
-	var slots: Array[String] = Rack.all_slots() if PartDB.category(held) in ["switch", "node", "accel"] else Rig.SLOTS
+	var slots: Array[String] = rack.all_slots() if PartDB.category(held) in ["switch", "node", "accel"] else Rig.SLOTS
 	var reason := ""
 	for slot in slots:
 		if (Rack.slot_category(slot) if Rack.is_slot(slot) else Rig.slot_category(slot)) != PartDB.category(held) or part_in(slot) != "":
@@ -1160,25 +1399,47 @@ func _guide_held() -> Dictionary:
 func _guide_rack() -> Dictionary:
 	if not rack.owned:
 		return _hint(Lang.t("Next: buy a server rack at the computer."), "computer")
-	if rack.switch_id == "":
-		if delivery.expects("switch"):
-			return _hint(Lang.t("Your order is on the way."), "")
-		return _hint(Lang.t("Buy a network switch for the rack."), "computer") if not "prop_net_switch" in inventory else _hint(Lang.t("Take the network switch from the shelf."), "part:prop_net_switch")
-	for i in Rack.BAYS:
-		var node := rack.nodes[i]
-		if node.id == "" or node.on:
+	if rack.online() > 0 and temperature > THROTTLE_AT and Places.hall(home):
+		return _hint(Lang.t("The room is hot: buy an air conditioner for the warehouse."), "computer")
+	# First what is half done, in any rack, and then the racks that are still empty.
+	var bare := -1
+	for frame in rack.live:
+		var filled := range(frame * Rack.BAYS, (frame + 1) * Rack.BAYS).any(func(i: int) -> bool: return rack.nodes[i].id != "")
+		if rack.switches[frame] == "":
+			if filled:
+				return _guide_switch(frame)
+			if bare < 0:
+				bare = frame
 			continue
-		if node.open:
-			return _hint(Lang.t("Add cards, then slide the server back in."), "bay:%d" % i)
-		return _hint(Lang.t("Turn the server on.") if node.cabled else Lang.t("Connect the server's power and network."), "panel:%d" % i)
-	if rack.online() == 0:
+		for i in range(frame * Rack.BAYS, (frame + 1) * Rack.BAYS):
+			var node := rack.nodes[i]
+			if node.id == "" or node.on:
+				continue
+			if node.open:
+				return _hint(Lang.t("Add cards, then slide the server back in."), "bay:%d" % i)
+			var row := power.circuit_of("rack:%d" % frame, self)
+			if node.cabled and power.limit(row, self) <= 0.0:
+				return _hint(power.blocker(row, self), "breaker")
+			return _hint(Lang.t("Turn the server on.") if node.cabled else Lang.t("Connect the server's power and network."), "panel:%d" % i)
+	if bare == 0 or (bare > 0 and rack.online() > 0):
+		return _guide_switch(bare)
+	if range(rack.live * Rack.BAYS).any(func(i: int) -> bool: return rack.nodes[i].id == ""):
 		for id in inventory:
 			if PartDB.category(id) == "node":
 				return _hint(Lang.t("Take the server and mount it in the rack."), "part:" + id)
+	if rack.online() == 0:
 		if delivery.expects("node"):
 			return _hint(Lang.t("Your order is on the way."), "")
 		return _hint(Lang.t("Buy a server at the computer."), "computer")
 	return _hint(Lang.t("Servers online. Fill the rack!"), "")
+
+
+func _guide_switch(frame: int) -> Dictionary:
+	if "prop_net_switch" in inventory:
+		return _hint(Lang.t("Take the network switch from the shelf."), "part:prop_net_switch")
+	if delivery.expects("switch"):
+		return _hint(Lang.t("Your order is on the way."), "")
+	return _hint(Lang.t("Buy a network switch for the rack.") if frame == 0 else Lang.t("Buy a network switch for rack %d.", [frame + 1]), "computer")
 
 
 static func _hint(text: String, target: String) -> Dictionary:
@@ -1246,7 +1507,7 @@ func to_dict() -> Dictionary:
 		"version": SAVE_VERSION, "money": money, "inventory": shelf, "orders": delivery.orders.duplicate(), "slots": rig.slots.duplicate(),
 		"plugged": plugged, "tripped": tripped, "door_open": door_open, "lights": lights,
 		"home": home, "owned_places": owned_places.duplicate(), "wired": wired.duplicate(), "box_fans": box_fans, "cooling_unit": cooling_unit, "temperature": temperature,
-		"rack": rack.to_dict(), "mode": mode, "breaker_resets": breaker_resets,
+		"rack": rack.to_dict(), "fittings": fittings.to_dict(), "power": power.to_dict(), "moving": moving.to_dict(self), "mode": mode, "breaker_resets": breaker_resets,
 		"upkeep": upkeep.to_dict(), "crew": crew.to_dict(), "mascot": mascot.to_dict(), "tasks": tasks.to_dict(),
 		"hiring": hiring.to_dict(), "bounties": bounties.to_dict(),
 		"market": market.to_dict(), "events": events.to_dict(), "used": used.to_dict(),
@@ -1300,10 +1561,11 @@ static func from_dict(data: Variant) -> GameSim:
 			sim.wired.append(str(id))
 	if bool(data.get("circuit_upgraded", false)) and not "garage" in sim.wired:
 		sim.wired.append("garage")
+	sim.rack.room = Places.racks(sim.home)
 	sim.loose.settle_in(sim.home, sim.owned_places)
 	# So do saves from before the crew, the dust, Blubi and the notebook.
 	for part: Array in [[sim.upkeep, "upkeep"], [sim.crew, "crew"], [sim.mascot, "mascot"], [sim.tasks, "tasks"], [sim.bounties, "bounties"],
-			[sim.market, "market"], [sim.events, "events"], [sim.used, "used"], [sim.inbox, "inbox"], [sim.loose, "loose"], [sim.history, "history"], [sim.lab, "lab"]]:
+			[sim.fittings, "fittings"], [sim.market, "market"], [sim.events, "events"], [sim.used, "used"], [sim.inbox, "inbox"], [sim.loose, "loose"], [sim.history, "history"], [sim.lab, "lab"]]:
 		if data.get(part[1]) is Dictionary:
 			part[0].load_dict(data[part[1]])
 	if data.get("hiring") is Dictionary:
@@ -1315,6 +1577,8 @@ static func from_dict(data: Variant) -> GameSim:
 	sim.mode = str(data.get("mode", "normal")) if MODES.has(data.get("mode", "normal")) else "normal"
 	sim.breaker_resets = maxi(0, int(data.get("breaker_resets", 0)))
 	sim.cooling_unit = bool(data.get("cooling_unit", false))
+	if data.get("power") is Dictionary:
+		sim.power.load_dict(data.power, sim.home)
 	# Saves from before the player made their own AIs have no list: the fixed models are dropped.
 	var saved_ais: Variant = data.get("ais", [])
 	var saved_published: Variant = data.get("published", [])
@@ -1334,28 +1598,39 @@ static func from_dict(data: Variant) -> GameSim:
 	sim.lights = bool(data.get("lights", true))
 	sim.box_fans = clampi(int(data.get("box_fans", 0)), 0, int(BOX_FAN.max))
 	sim.temperature = clampf(float(data.get("temperature", AMBIENT)), AMBIENT, SHUTDOWN_AT)
+	if not data.get("power") is Dictionary and "warehouse" in sim.owned_places:
+		sim.power.suit("warehouse", sim) # From before the circuits: what ran goes on running.
 	sim.active_model = clampi(int(data.get("active_model", 0)), 0, maxi(sim.models.size() - 1, 0))
+	if data.get("moving") is Dictionary: # Last: what there is to carry comes from all the rest.
+		sim.moving.load_dict(data.moving, sim)
 	return sim
 
 
 # --- Internals ---
 
 func _tick_thermals(delta: float) -> void:
-	var heat := rack.total("heat") + (rig.total("heat") * float(MODES[mode].power) if powered else 0.0)
-	var cooling := box_fans * float(BOX_FAN.cooling) if not tripped else 0.0
-	if cooling_unit and not tripped:
-		cooling += float(COOLING_UNIT.cooling)
-	if powered:
-		cooling += rig.total("cooling") * rig.airflow() * (1.0 - Upkeep.DUST_LOSS * upkeep.dust)
-	cooling *= crew.gain("cooler", Crew.COOLING, self)
-	var excess := temperature - AMBIENT - events.extra_heat()
-	var passive := excess * 0.08 * (2.6 if door_open else 1.0) * float(Places.LIST[home].air)
-	temperature = clampf(temperature + (heat * 0.012 - passive - maxf(excess, 0.0) * cooling * 0.0025) * delta, AMBIENT, 105.0)
+	var cooling := _all_cooling()
+	# Solved exactly, so big machines and long steps do not make it swing: the excess over the air goes to source / loss.
+	var air := AMBIENT + events.extra_heat()
+	var source := heat_load() * WARMS
+	var passive := _leak()
+	var excess := temperature - air
+	if excess < 0.0: # Colder than the air: the machines do nothing until it catches up.
+		var goal := source / passive
+		var catch_up := log((goal - excess) / goal) / passive if goal > 0.0 else INF
+		if catch_up >= delta:
+			excess = goal + (excess - goal) * exp(-passive * delta)
+			delta = 0.0
+		else:
+			excess = 0.0
+			delta -= catch_up
+	if delta > 0.0:
+		var loss := passive + cooling * COOLS
+		var pace := loss / (1.0 if not Places.hall(home) else HALL_AIR if source / loss > excess else HALL_COOLS)
+		excess = source / loss + (excess - source / loss) * exp(-pace * delta)
+	temperature = clampf(air + excess, AMBIENT, 105.0)
 	if temperature >= SHUTDOWN_AT and (powered or rack.online() > 0):
-		powered = false
-		training = false
-		renting = false
-		lab.training = ""
+		_pc_off()
 		rack.all_off()
 		happened.emit("overheated", {})
 		changed.emit()
@@ -1363,12 +1638,16 @@ func _tick_thermals(delta: float) -> void:
 
 func _trip() -> void:
 	tripped = true
-	powered = false
+	_pc_off()
 	rack.all_off()
+	changed.emit()
+
+
+func _pc_off() -> void:
+	powered = false
 	training = false
 	renting = false
 	lab.training = ""
-	changed.emit()
 
 
 func _pay(amount: float) -> bool:

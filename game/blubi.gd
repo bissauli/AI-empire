@@ -23,6 +23,8 @@ const POST := Vector3(2.70, Garage.BENCH_TOP - 0.035, 0.33) ## Where she sits to
 const SEAT := 0.12 ## Closer than this to a seat, she sits down.
 const MOST_RAISED := 0.5 ## How far back her head goes to look up, in radians.
 const LIE := 0.75 ## How far back she lies to sleep, in radians.
+const OVER := 2.95 ## How high she passes over the partitions of the hall, which end at 2.6.
+const WORK_ZONE := Rect2(-3.7, -3.2, 7.4, 6.3) ## What they enclose, seen from above.
 const HOLD := Vector3(0.56, 0.00, -0.16) ## The turn of an arm whose hand is on the edge of the tablet in her lap.
 const GRIP := Vector3(0.052, -0.064, -0.006) ## Where her right hand holds the duster.
 ## What she dusts, one place after another: around the PC, the desk and the shelf.
@@ -166,8 +168,10 @@ func _physics_process(delta: float) -> void:
 	_mood_left -= delta
 	if _mood_left <= 0.0:
 		mood = "idle"
-	var asleep := garage.sim.mascot.quiet
+	var asleep := garage.sim.mascot.quiet and not garage.sim.moving.away("bed") # On moving day her bed goes too.
 	_seat = BED if asleep or garage.sim.mascot.doing("tablet") else POST if garage.sim.mascot.doing("watch") else Vector3.INF
+	if _seat == BED and garage.sim.moving.away("bed") or _seat == POST and garage.sim.moving.away("router"):
+		_seat = Vector3.INF
 	var landed := _errand_left <= 0.0 and _seat != Vector3.INF and global_position.distance_to(_seat) < SEAT
 	_sits = move_toward(_sits, 1.0 if landed else 0.0, delta * 3.0)
 	_tablet.visible = garage.sim.mascot.doing("tablet") and landed
@@ -194,6 +198,7 @@ func _fly(delta: float, asleep: bool) -> void:
 		_next_peek = randf_range(28.0, 50.0)
 		_peek = 1.8
 		feel(["smug", "star", "wow"].pick_random(), 2.2)
+	var follows := false
 	if garage.crew.holding and not asleep:
 		want = Vector3(1.6, 1.1, 2.5) # Behind the player: an interview is between two.
 	elif _errand_left > 0.0 and not asleep:
@@ -203,9 +208,13 @@ func _fly(delta: float, asleep: bool) -> void:
 	elif garage.sim.mascot.doing("clean"):
 		want = _round(delta)
 	elif _peek > 0.0:
-		want = head + ahead * 0.85 + right * 0.16 + Vector3(0, -0.24, 0)
-	want = _within(want)
+		want = _clear(head, head + ahead * 0.85 + right * 0.16 + Vector3(0, -0.24, 0))
+		follows = true
+	else:
+		want = _clear(head, want)
+		follows = true
 	want.y = clampf(want.y, 0.05 if _errand_left > 0.0 or not garage.sim.mascot.doing("follow") else 0.75, 2.2)
+	want = _within(want, _place_at(head if follows else want))
 	if _seat == Vector3.INF or _errand_left > 0.0:
 		want.y += sin(_time * 2.1) * 0.03
 	_velocity = _velocity.lerp((want - global_position) * (3.4 if _errand_left > 0.0 else 2.6), 1.0 - exp(-5.0 * delta))
@@ -243,27 +252,81 @@ func _round(delta: float) -> Vector3:
 	return _work + Vector3(0.0 if _work.z < -1.5 else -0.42 * signf(_work.x), 0.02, 0.42 if _work.z < -1.5 else 0.0)
 
 
-## Keeps her where she can be, and takes her through the door instead of through the wall.
-func _within(want: Vector3) -> Vector3:
-	var out := _outside(want)
-	if out:
-		var kept := garage.sim.loose.keep(Vector3(want.x, 0.0, want.z))
-		want = Vector3(kept.x, want.y, kept.z)
-	else:
-		want = Vector3(clampf(want.x, -3.2, 3.2), want.y, clampf(want.z, -2.65, 2.7))
-	var from := global_position
-	if out == _outside(from):
+## In the hall there is plenty to run into: she stays on the player's side of it.
+func _clear(head: Vector3, want: Vector3) -> Vector3:
+	if not _place_at(head) in Places.LIST or not Places.hall(_place_at(head)):
 		return want
-	if not garage.doorway_open(): # She waits on her side.
-		return Vector3(0.0, want.y, Garage.DOORWAY + (0.6 if _outside(from) else -0.6))
+	var query := PhysicsRayQueryParameters3D.create(head, want, 1, [player.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	return want if hit.is_empty() else head + (want - head).normalized() * maxf(head.distance_to(hit.position) - 0.35, 0.0)
+
+
+## Keeps her in the place where she has to be (`goal`, or "" for the street), and takes her there through the doors.
+func _within(want: Vector3, goal: String) -> Vector3:
+	var from := global_position
+	var here := _place_at(from)
+	if here == goal:
+		return _inside(want, from, here)
+	var by := here if here != "" else goal # The door to cross now.
+	var door := Vector3(Places.x(by) - Places.x(garage.sim.home), want.y, Garage.DOORWAY)
+	var side := -1.0 if here != "" else 1.0 # Which side of it she is on.
+	if by == garage.sim.home and not garage.doorway_open(): # She waits on her side.
+		return _inside(door + Vector3(0, 0, 0.6 * side), from, here)
 	# Line up with the middle of the door first, then cross.
-	var lined := absf(from.x) < 0.9 and absf(from.z - Garage.DOORWAY) < 0.8
-	return Vector3(0.0, want.y, Garage.DOORWAY + (0.8 if out == lined else -0.6))
+	if absf(from.x - door.x) < 0.9 and absf(from.z - door.z) < 0.8:
+		return door - Vector3(0, 0, 0.8 * side)
+	return _inside(door + Vector3(0, 0, 0.6 * side), from, here)
 
 
-## Out of the room one lives in: the street, or another place.
-func _outside(at: Vector3) -> bool:
-	return at.z > Garage.DOORWAY or absf(at.x) > 3.6
+## The nearest point to `want` in the place where she is, or the next one on the way to it.
+func _inside(want: Vector3, from: Vector3, id: String) -> Vector3:
+	if id == "":
+		var street := garage.sim.loose.areas()[0]
+		return Vector3(clampf(want.x, street.position.x + 0.3, street.end.x - 0.3), want.y, clampf(want.z, street.position.z + 0.2, street.end.z - 0.3))
+	var x := Places.x(id) - Places.x(garage.sim.home)
+	if not Places.hall(id):
+		return Vector3(clampf(want.x, x - 3.2, x + 3.2), want.y, clampf(want.z, -2.65, 2.7))
+	want.x = clampf(want.x, x - 12.0, x + 3.2)
+	want.z = clampf(want.z, -18.6, 2.7)
+	var zone := Rect2(WORK_ZONE.position + Vector2(x, 0.0), WORK_ZONE.size)
+	var at := Vector2(from.x, from.z)
+	var to := _off_partition(Vector2(want.x, want.z), zone)
+	var within := zone.has_point(at)
+	if within and zone.has_point(to) or not within and not _crosses(at, to, zone.grow(0.15)):
+		# Coming down only once she is past them.
+		return Vector3(to.x, OVER if from.y > 2.6 and _off_partition(at, zone) != at else want.y, to.y)
+	if from.y > OVER - 0.2:
+		return Vector3(to.x, OVER, to.y)
+	var hold := _off_partition(at, zone)
+	return Vector3(hold.x, OVER + 0.1, hold.y)
+
+
+## A point over a partition, or close to one, moved to the side of it that is nearer.
+static func _off_partition(at: Vector2, zone: Rect2) -> Vector2:
+	if zone.has_point(at):
+		return Vector2(maxf(at.x, zone.position.x + 0.45), maxf(at.y, zone.position.y + 0.45))
+	var wide := zone.grow(0.3)
+	if not wide.has_point(at):
+		return at
+	return Vector2(wide.position.x, at.y) if zone.position.x - at.x > zone.position.y - at.y else Vector2(at.x, wide.position.y)
+
+
+static func _crosses(from: Vector2, to: Vector2, zone: Rect2) -> bool:
+	for i in 21:
+		if zone.has_point(from.lerp(to, i / 20.0)):
+			return true
+	return false
+
+
+## The place one owns where that point is, or "" for the street.
+func _place_at(at: Vector3) -> String:
+	if at.z > Garage.DOORWAY:
+		return ""
+	for id in garage.sim.owned_places:
+		var x := at.x - Places.x(id) + Places.x(garage.sim.home)
+		if x < 3.65 and x > (-12.6 if Places.hall(id) else -3.65):
+			return id
+	return ""
 
 
 ## She never blocks the player's hand: with something to use behind her, the aim goes through her.

@@ -24,7 +24,7 @@ func _ready() -> void:
 	add_child(board)
 	board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side: String in ["left", "right"]:
-		board.set("offset_" + side, 90 if side == "left" else -90)
+		board.set("offset_" + side, 40 if side == "left" else -40)
 	board.offset_top = 60
 	board.offset_bottom = -60
 	var column := VBoxContainer.new()
@@ -59,7 +59,6 @@ func _ready() -> void:
 			button.text = cheat[2]
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.focus_mode = Control.FOCUS_NONE
-			button.clip_text = true
 			stack.add_child(button)
 			Paper.dress(button, Color(COLORS[i]), Paper.INK)
 			Terminal.juice(button)
