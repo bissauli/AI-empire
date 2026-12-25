@@ -402,10 +402,11 @@ func _refresh() -> void:
 			child.queue_free()
 		if sim.held != "":
 			var node := Build3D.sharpen(Build3D.part(player.hand, sim.held))
-			# Real size, turned to show the fans or label, centred on the hand.
+			# As big as on the bench unless it would fill the view, turned to show the fans or label, centred on the hand.
 			var box := Build3D.bounds(node)
+			var by := Build3D.grown(sim.held, box.get_longest_axis_size(), 0.34) if PartDB.category(sim.held) != "case" else 1.0
 			node.basis = Basis.from_euler(Vector3(0.45, 0.6, 0.0))
-			node.position = -(node.basis * box.get_center())
+			node.position = -(node.basis * box.get_center()) * by
 			if PartDB.category(sim.held) == "node":
 				# Too big to hold up: carried level, below the line of sight.
 				node.basis = Basis(Vector3.UP, 0.0)
@@ -413,8 +414,8 @@ func _refresh() -> void:
 			elif PartDB.category(sim.held) == "case":
 				node.basis = Basis(Vector3.UP, 0.9)
 				node.position = Vector3(-0.1, -0.52, -0.25)
-			node.scale = Vector3.ONE * 0.6
-			node.create_tween().tween_property(node, "scale", Vector3.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			node.scale = Vector3.ONE * by * 0.6
+			node.create_tween().tween_property(node, "scale", Vector3.ONE * by, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		elif not sim.loose.carried.is_empty():
 			garage.loose.show_carried(player.hand)
 

@@ -36,7 +36,7 @@ func deliver(ids: Array[String]) -> void:
 	for id in ids:
 		var spot := DOOR_AT
 		for i in 24:
-			spot = DOOR_AT + Vector3((i % 6) * 0.55, 0.0, -(i / 6) * 0.55)
+			spot = DOOR_AT + Vector3((i % 6) * 0.58, 0.0, -(i / 6) * 0.7)
 			if not items.any(func(item: Dictionary) -> bool: return item.pos.distance_to(spot) < 0.4):
 				break
 		add("box", id, spot, PI) # The label looks into the room.

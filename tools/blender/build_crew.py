@@ -569,6 +569,36 @@ def dress_electrician(g, body, on):
     ears(g, "shiba", (0.082, -0.020, 1.692), "ffe9cf", "fff6e4", 1.0, on=[on["hair"]])
 
 
+def kerchief(g, hair, code, trim):
+    """A cloth that lies on her hair, wherever that is, with a trim around its border and dots on it."""
+    tree = BVHTree.FromPolygons([v.co for v in hair.data.vertices], [p.vertices[:] for p in hair.data.polygons])
+    centre = Vector((0, -0.018, 1.600))
+    pole = Vector((0, -0.72, 1)).normalized()  # The border is a plane: high over the bangs, low at the nape.
+    ahead = Vector((0, 1, 0.72)).normalized()
+    steps, rows = 72, 14
+
+    def way(turn, down):
+        return pole * math.cos(down) + (ahead * math.cos(turn) + Vector((1, 0, 0)) * math.sin(turn)) * math.sin(down)
+
+    def head(turn, down):
+        d = way(turn, down)
+        hit = tree.ray_cast(centre + d * 0.30, -d, 0.30)[0]
+        return min(0.150, max(0.118, (hit - centre).length if hit else 0.0))
+    edge = math.pi / 2 - 0.04
+    far = np.array([[head(k * math.tau / steps, edge * i / rows) for k in range(steps)] for i in range(rows + 1)])
+    far[0] = far[0].max()
+    for _ in range(10):  # Stretched over the locks: it fills the dents and never goes under them.
+        near = (np.roll(far, 1, 1) + np.roll(far, -1, 1) + np.vstack([far[:1], far[:-1]]) + np.vstack([far[1:], far[-1:]])) / 4
+        far = np.maximum(far, near)
+    for _ in range(3):
+        far = (far * 2 + np.roll(far, 1, 1) + np.roll(far, -1, 1)) / 4
+    spot = lambda i, k, off: centre + way(k * math.tau / steps, edge * i / rows) * (far[i][k % steps] + off)
+    g.grid([[spot(i, k, 0.005) for k in range(steps)] for i in range(rows + 1)] + [[spot(rows, k, -0.012) for k in range(steps)]], code, "Head", 0.0, True)
+    g.tube([spot(rows, k, 0.006) for k in range(steps)], 0.0075, trim, "Head", 8, 1.0, True)
+    for i, k in ((5, 0), (9, 7), (9, 65), (4, 24), (4, 48), (8, 30), (8, 42), (11, 24), (11, 48)):
+        g.ball(0.0080, spot(i, k, 0.004), trim, "Head", None, 10)
+
+
 def dress_cleaner(g, body, on):
     rig = on["rig"]
     mint, deep, white, blush = "8fd0c2", "5fae9f", "ffffff", "ffb9c4"
@@ -599,14 +629,11 @@ def dress_cleaner(g, body, on):
     collar(g, body, white, 0.018, 0.026)
     bow(g, (0, body.out(1.335, 0) + 0.014, 1.338), 0.042, blush, "Chest", 0.05)
     # Kerchief tied behind, ears through it, and the ponytail.
-    g.ball((0.136, 0.142, 0.126), (0, -0.018, 1.618), white, "Head", lambda p: p.z > 1.606 + (p.y + 0.02) * 0.72 and p.y < 0.10, 40)
-    g.tube(curve([(-0.134, -0.030, 1.602), (-0.122, 0.040, 1.655), (-0.070, 0.082, 1.702), (0, 0.094, 1.718), (0.070, 0.082, 1.702), (0.122, 0.040, 1.655), (0.134, -0.030, 1.602)], 4), 0.0085, mint, "Head", 8)
-    for x, y, z in ((-0.06, 0.03, 1.735), (0.055, 0.025, 1.737), (0.0, -0.02, 1.7475), (-0.09, -0.05, 1.700), (0.09, -0.055, 1.698), (0.03, -0.09, 1.721), (-0.035, -0.095, 1.717)):
-        g.ball(0.0085, (x, y, z - 0.004), mint, "Head", None, 10)
+    kerchief(g, on["hair"], white, mint)
     hold = by_height(list(HAIR_BONES), [1.58, 1.48, 1.36, 1.2])
     bundle(g, [(0, -0.115, 1.62), (0, -0.185, 1.635), (0.008, -0.235, 1.57), (0.014, -0.250, 1.45), (0.004, -0.235, 1.31), (-0.012, -0.215, 1.18), (0, -0.215, 1.07)], [0.022, 0.042, 0.058, 0.062, 0.052, 0.036, 0.012], hold)
     bow(g, (0, -0.165, 1.642), 0.062, mint, "hair_back_root", 0.10, -1)
-    ears(g, "cat", (0.080, -0.012, 1.680), "ffc9d2", "f4fbff", 0.95, on=[on["hair"]])
+    ears(g, "cat", (0.080, -0.012, 1.680), "ffc9d2", "f4fbff", 0.95, hem=mint)
 
 
 def dress_curator(g, body, on):
@@ -688,7 +715,18 @@ def dress_network(g, body, on):
         g.rod((0.112 * s, 0.0, 1.488), (0.146 * s, 0.0, 1.488), 0.043, 0.038, dark, "Head", 28)
         g.rod((0.144 * s, 0.0, 1.488), (0.150 * s, 0.0, 1.488), 0.028, 0.026, neon, "Head", 28)
         g.rod((0.100 * s, 0.0, 1.488), (0.114 * s, 0.0, 1.488), 0.040, 0.043, "4a4f70", "Head", 28)
-    g.tube([(math.sin(t) * 0.137, -0.004, 1.500 + math.cos(t) * 0.235) for t in [math.radians(k) for k in range(-84, 85, 7)]], 0.0095, dark, "Head", 10, 0.7)
+    # The band lies on her hair, behind the ears.
+    tree = BVHTree.FromPolygons([v.co for v in on["hair"].data.vertices], [p.vertices[:] for p in on["hair"].data.polygons])
+    turns = [math.radians(k) for k in range(-84, 85, 6)]
+    back = [-0.004 - 0.052 * smooth(1.35, 0.75, abs(t)) for t in turns]
+    far = []
+    for t, y in zip(turns, back):
+        d = Vector((math.sin(t), 0, math.cos(t)))
+        hit = tree.ray_cast(Vector((0, y, 1.500)) + d * 0.225, -d, 0.225)[0]
+        far.append(min(0.225, max(0.137, (hit - Vector((0, y, 1.500))).length + 0.007 if hit else 0.0)))
+    for _ in range(8):
+        far = [max(r, (far[max(0, i - 1)] + far[min(len(far) - 1, i + 1)]) / 2) for i, r in enumerate(far)]
+    g.tube([(math.sin(t) * r, y, 1.500 + math.cos(t) * r) for t, y, r in zip(turns, back, far)], 0.0095, dark, "Head", 10, 0.7)
     g.tube(curve([(-0.140, 0.020, 1.470), (-0.128, 0.080, 1.425), (-0.072, 0.118, 1.408)], 5), 0.0036, dark, "Head", 8)
     g.ball(0.0105, (-0.066, 0.120, 1.408), neon, "Head", None, 14)
     ears(g, "cat", (0.076, 0.006, 1.690), "d9a8ff", "f1e2ff", 1.0, on=[on["hair"]])

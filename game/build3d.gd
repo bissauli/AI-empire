@@ -4,6 +4,11 @@ extends RefCounted
 
 const LOD_NEAR := 1.7 ## Metres up to which a part shows its full model.
 const LOD_FAR := 4.2 ## From here on, the lightest one.
+## The models are real size, but a real RAM stick is lost in a room seen from standing height: the parts of the PC
+## are shown this much bigger on the bench. What goes in the rack is not, because it must fit there.
+const GROWN := 1.5
+## The same for parts that are not mounted: the smallest ones grow more there, where nothing has to fit in its seat.
+const GROWS := {"mobo": 1.5, "cpu": 2.4, "cooler": 1.5, "ram": 1.9, "ssd": 1.9, "gpu": 1.5, "psu": 1.5, "fan": 1.5, "case": 1.25}
 
 static var _materials: Dictionary = {}
 static var _unlit: Dictionary = {}
@@ -88,6 +93,28 @@ static func sharpen(node: Node3D) -> Node3D:
 
 static func part(parent: Node, id: String) -> Node3D:
 	return model(parent, "res://assets/models/%s.glb" % id, Vector3.ZERO)
+
+
+## How much bigger than real a loose part is shown, or less if it would then be over `most` metres. Never smaller than real.
+static func grown(id: String, longest: float = 0.0, most: float = INF) -> float:
+	var by: float = GROWS.get(PartDB.category(id), 1.0)
+	return clampf(most / longest, 1.0, by) if longest > 0.0 else by
+
+
+## Bigger things keep their full model from farther away.
+static func stretch_lods(node: Node3D, by: float) -> void:
+	for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		mesh.visibility_range_begin *= by
+		mesh.visibility_range_end *= by
+
+
+## A part as big as it is shown around the garage.
+static func grown_part(parent: Node, id: String) -> Node3D:
+	var node := part(parent, id)
+	var by := grown(id)
+	node.scale = Vector3.ONE * by
+	stretch_lods(node, by)
+	return node
 
 
 ## `node`'s transform relative to `root`, without needing either in the tree.

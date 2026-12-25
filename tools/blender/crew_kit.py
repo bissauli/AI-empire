@@ -534,9 +534,10 @@ class Maker:
         return self.o
 
 
-def ears(g, kind, at, inner="ffd9cf", tuft="fff6ee", size=1.0, tips=None, on=()):
+def ears(g, kind, at, inner="ffd9cf", tuft="fff6ee", size=1.0, tips=None, on=(), hem=None):
     """A pair of ears. `at`: where the right one is, seen from above; it grows out of whatever it meets there:
-    the gear made so far and the objects in `on`. Kinds: cat, shiba, floppy."""
+    the gear made so far and the objects in `on`. `hem`: the colour of the border of the hole when they come out of a cloth.
+    Kinds: cat, shiba, floppy."""
     head = g.surface(on)
     middle = Vector((0.0, -0.015, 1.53))
     seats = {}
@@ -596,6 +597,9 @@ def ears(g, kind, at, inner="ffd9cf", tuft="fff6ee", size=1.0, tips=None, on=())
         for j, (a, t, long) in enumerate(((-0.72, 0.03, 0.56), (-0.52, 0.0, 0.50), (-0.30, 0.0, 0.40), (-0.05, 0.0, 0.30), (0.22, 0.0, 0.22), (0.48, 0.0, 0.17), (0.70, 0.02, 0.14))):
             line = [spot(a * (1 - i / 5 * 0.5) + 0.05 * i / 5, t + long * i / 5, deep * 0.25) + ahead * (0.005 + 0.007 * math.sin(i / 5 * math.pi)) for i in range(6)]
             g.tube(line, [0.0062 * size, 0.0072 * size, 0.0062 * size, 0.0046 * size, 0.0026 * size, 0.0003], tuft, pull, 6, 0.45)
+        if hem:
+            ring = [spot(k / n * 2 - 1, 0.15, deep * 0.10) + ahead * 0.002 for k in range(n + 1)] + [spot(1 - k / n * 2, 0.15, -deep) - ahead * 0.002 for k in range(n + 1)]
+            g.tube(ring, 0.0058, hem, "Head", 8, 1.0, True)
         if tips:
             cap = [[spot(k / n * 2 - 1, 0.74 + i / 6 * 0.26, -deep * 1.02) - ahead * 0.0012 for k in range(n + 1)] for i in range(7)]
             g.grid(cap, tips, pull)

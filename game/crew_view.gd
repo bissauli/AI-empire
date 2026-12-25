@@ -16,13 +16,13 @@ const HOMES := {
 }
 ## job -> [where to stand, what to look at, what her hands do, the point they work on]
 const PLACES := {
-	"bench": [Vector3(0.58, 0, -1.60), Vector3(0.36, 0, -2.14), "service", Vector3(0.40, 0.95, -2.03)],
-	"dust": [Vector3(-0.42, 0, -1.60), Vector3(-0.30, 0, -2.14), "dust", Vector3(-0.30, 0.95, -2.05)],
+	"bench": [Vector3(0.58, 0, -1.60), Vector3(0.40, 0, -2.14), "service", Vector3(0.44, 1.02, -2.05)],
+	"dust": [Vector3(-0.42, 0, -1.60), Vector3(-0.30, 0, -2.14), "dust", Vector3(-0.30, 1.03, -2.09)],
 	"breaker": [Vector3(1.82, 0, -2.35), Vector3(1.90, 0, -2.9), "breaker", Garage.LEVER_AT],
 	"router": [Vector3(2.42, 0, 0.08), Vector3(3.1, 0, 0.08), "plug", Garage.ROUTER_AT + Vector3(-0.085, 0.035, 0.0)],
 	"computer": [Vector3(2.3, 0, -1.25), Vector3(3.1, 0, -0.8), "write", Vector3.INF],
 	"desk": [Vector3(2.45, 0, 2.4), Vector3(2.45, 0, 3.0), "tablet", Vector3.INF],
-	"fan": [Vector3(-1.32, 0, -2.25), Vector3(0.05, 0, -2.14), "measure", Vector3(0.10, 0.95, -2.14)],
+	"fan": [Vector3(-1.32, 0, -2.25), Vector3(0.05, 0, -2.14), "measure", Vector3(0.10, 1.0, -2.26)],
 }
 const SHELF_STAND := -2.50 ## Where the assembler stands to take a part.
 const FIT_AT := [Vector3(0.22, 0, -1.58), Vector3(0.15, 0, -2.14)]
@@ -233,4 +233,4 @@ func _assemble(worker: Worker, slot: String, id: String) -> void:
 	if spot != null and _garage.sim.inventory.count(id) == 1:
 		(spot.get_parent() as Node3D).visible = false # It is in her hands.
 	var seat := _garage.bench.to_global(_garage.bench.seat(slot, id).origin)
-	worker.send(FIT_AT[0], FIT_AT[1], "install", Vector3(clampf(seat.x, 0.0, 0.40), maxf(seat.y + 0.10, 0.95), clampf(seat.z, -2.14, -2.0)))
+	worker.send(FIT_AT[0], FIT_AT[1], "install", Vector3(clampf(seat.x, 0.0, 0.40), clampf(seat.y + 0.12, 0.98, 1.40), clampf(seat.z, -2.14, -2.0)))

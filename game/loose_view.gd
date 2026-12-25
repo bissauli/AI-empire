@@ -183,7 +183,7 @@ func _lying(model: Node3D, id: String) -> void:
 func _part(parent: Node3D, id: String) -> Node3D:
 	var holder := Node3D.new()
 	parent.add_child(holder)
-	var model := Build3D.part(holder, id)
+	var model := Build3D.grown_part(holder, id)
 	Build3D.set_lit(model, false)
 	_lying(model, id)
 	var box := Build3D.bounds(holder)
@@ -203,7 +203,7 @@ func _part_size(id: String) -> Vector3:
 ## The inside of the box a part comes in. An empty box remembers no part, so all of those are one size.
 func _box_size(id: String) -> Vector3:
 	if id == "":
-		return Vector3(0.3, 0.12, 0.22)
+		return Vector3(0.42, 0.17, 0.31)
 	var size := _part_size(id)
 	return Vector3(size.x + 0.05, maxf(size.y * 0.75 + 0.02, 0.07), size.z + 0.05)
 
@@ -212,7 +212,7 @@ func _box_size(id: String) -> Vector3:
 func size_of(item: Dictionary) -> Vector3:
 	match item.kind:
 		"part": return _part_size(item.id)
-		"flat": return Vector3(0.44, FLAT_HIGH, 0.3)
+		"flat": return Vector3(0.60, FLAT_HIGH, 0.42)
 	return _box_size(item.id)
 
 
@@ -225,7 +225,7 @@ func build(parent: Node3D, item: Dictionary, animate: bool = false) -> Node3D:
 	var size := size_of(item)
 	if item.kind == "flat":
 		Build3D.box(root, size, Vector3(0, size.y * 0.5, 0), CARD)
-		for x: float in [-0.11, 0.0, 0.11]:
+		for x: float in [-0.15, 0.0, 0.15]:
 			Build3D.box(root, Vector3(0.004, 0.001, size.z), Vector3(x, size.y + 0.001, 0), FLAP)
 		Build3D.box(root, Vector3(0.1, 0.001, 0.07), Vector3(0.06, size.y + 0.001, 0.04), TAPE)
 		return root
@@ -286,7 +286,7 @@ func show_carried(hand: Node3D) -> void:
 	else:
 		model = build(holder, item)
 	var box := Build3D.bounds(holder)
-	var fit := minf(1.0, 0.24 / maxf(box.size.x, maxf(box.size.y, box.size.z)))
+	var fit := minf(1.0, 0.30 / maxf(box.size.x, maxf(box.size.y, box.size.z)))
 	holder.basis = Basis.from_euler(Vector3(0.35, 0.3, 0.0)).scaled(Vector3.ONE * fit)
 	holder.position = -(holder.basis * box.get_center()) + Vector3(0.02, -0.06, 0.0)
 

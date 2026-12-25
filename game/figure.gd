@@ -24,6 +24,20 @@ const TOOLS := {
 	"broom": ["broom"], "sweep": ["broom"], "dust": ["duster"], "service": ["screwdriver"], "breaker": ["tester"], "plug": ["plug"],
 	"clipboard": ["clipboard", "pen"], "write": ["clipboard", "pen"], "tablet": ["tablet"], "measure": ["thermometer", "tablet"],
 }
+## What the fingers close on, in each tool's own space.
+static var SHAPES := {
+	"broom": _shape_list([{"a": Vector3(0, 0.2, 0), "b": Vector3(0, 1.385, 0), "r": 0.013}]),
+	"duster": _shape_list([{"a": Vector3(0, -0.058, 0), "b": Vector3(0, 0.075, 0), "r": 0.0118}]),
+	"screwdriver": _shape_list([{"a": Vector3(0, -0.055, 0), "b": Vector3(0, 0.048, 0), "r": 0.0150}, {"a": Vector3(0, 0.05, 0), "b": Vector3(0, 0.15, 0), "r": 0.004}]),
+	"tester": _shape_list([{"at": Vector3(0, 0.018, 0), "half": Vector3(0.033, 0.066, 0.015)}]),
+	"clipboard": _shape_list([{"at": Vector3(0, 0, 0.0015), "half": Vector3(0.1075, 0.150, 0.0045)}]),
+	"tablet": _shape_list([{"at": Vector3.ZERO, "half": Vector3(0.0925, 0.1275, 0.0055)}]),
+	"thermometer": _shape_list([{"at": Vector3(0, -0.004, 0.002), "half": Vector3(0.014, 0.050, 0.022)}, {"at": Vector3(0, 0.068, -0.022), "half": Vector3(0.020, 0.023, 0.064)}]),
+	"pen": _shape_list([{"a": Vector3(0, -0.075, 0), "b": Vector3(0, 0.05, 0), "r": 0.0052}]),
+	"plug": _shape_list([{"a": Vector3(0, -0.024, 0), "b": Vector3(0, 0.014, 0), "r": 0.0070}]),
+	"cable": _shape_list([{"a": Vector3(0, -0.10, 0), "b": Vector3(0, 0.10, 0), "r": 0.0045}]),
+	"lever": _shape_list([{"a": Vector3(-0.10, 0, 0), "b": Vector3(0.10, 0, 0), "r": 0.012}]),
+}
 const HOLDER := {"tester": "L", "clipboard": "L", "tablet": "L"} ## The hand each tool goes with; the others go with the right one.
 ## Expression -> how much of each shape of the face.
 const MOODS := {
@@ -58,7 +72,7 @@ var look := Vector2.ZERO ## Yaw and pitch of the gaze, from her own front.
 var pace := 0.0 ## Walking speed, metres per second.
 var task := "" ## What her hands do; "" is her own way of waiting.
 var focus := Vector3.INF ## The point she works on, in the world. INF is a spot in front of her.
-var span := 0.42 ## Width of what she carries.
+var cargo := Vector3(0.42, 0.20, 0.30) ## Size of what she carries.
 var cargo_at := Vector3(0, 1.04, -0.34) ## Where the middle of what she carries is, for whoever draws it.
 var wave := 0.0 ## 0 to 1: right arm up.
 var talking := false
@@ -100,7 +114,15 @@ var _eased := {}
 var _doing := "?" ## The task on show.
 var _since := 1.0 ## Seconds in it.
 var _before := {} ## Turns of the arm bones when it began.
-var _hands := {} ## side -> [wrist position, rotation, curl, index finger curl]
+var _hands := {} ## side -> [wrist position, rotation, turns of the finger joints]
+var _grasps := {} ## side -> Grasp
+var _fingers := {} ## side -> the turns on show, on their way to the wanted ones
+var _touching := {} ## side -> [shapes, the tool from the hand], for tests
+var _cargo_shape := _shape_list([{"at": Vector3.ZERO, "half": Vector3.ONE * 0.1}])
+
+
+static func _shape_list(list: Array[Dictionary]) -> Array[Dictionary]:
+	return list
 
 
 func setup(p_role: String) -> void:
@@ -132,6 +154,9 @@ func setup(p_role: String) -> void:
 			var right := ahead.cross(Vector3.UP).normalized()
 			var head := (_rest["Head"][2] as Quaternion).inverse()
 			_gaze[side] = [_rest["Gaze." + side][0], place, head * right, head * right.cross(ahead).normalized()]
+		_grasps[side] = Grasp.new()
+		_grasps[side].setup(side, _rest)
+		_fingers[side] = _grasps[side].loose()
 	_add_springs()
 	tail.setup(self, _skeleton, _rest, role, float(LIVELY.get(role, 1.0)))
 	_pose(0.0)
@@ -326,6 +351,7 @@ func _pose(delta: float) -> void:
 	_look_around(yaw, pitch, ashamed, delta)
 	_listen(delta)
 	tail.seat = down
+	tail.stool = global_transform * Vector3(0, 0, SIT_BACK) if down > 0.0 else Vector3.INF
 	tail.update(_expression(), pace, delta)
 	for side: String in ["L", "R"]:
 		var sign := 1.0 if side == "R" else -1.0
@@ -336,6 +362,7 @@ func _pose(delta: float) -> void:
 		_turn("Hand_" + side, Quaternion.IDENTITY)
 	_writing = _ease("writing", 1.0 if now == "write" or step < 0.1 and not talking and fmod(_time, 9.0) < 4.0 else 0.0, 5.0, delta)
 	_hands.clear()
+	_touching.clear()
 	_place_hands(now, step)
 	_reach(step, hello, working, delta)
 	_carry_tools(delta)
@@ -455,23 +482,69 @@ func _carry_tools(delta: float) -> void:
 
 # --- The hands ---
 
-## A closed hand around something: `thumb` runs along it, `palm` is where the palm faces.
-func _grip(side: String, at: Vector3, thumb: Vector3, palm: Vector3, curl: float = 1.15, index: float = -1.0) -> void:
+## A closed hand around a tool, or whatever has `shapes` and stands at `tool`. `thumb` runs along it, `palm` is where the
+## palm faces, `thick` how far its surface is from `at` and `slant` how much the hand leans along it, in radians.
+func _grip(side: String, at: Vector3, thumb: Vector3, palm: Vector3, shapes: Array[Dictionary], tool: Transform3D, thick: float, slant: float = 0.0, index: float = INF) -> void:
 	var along := thumb.normalized()
 	var facing := (palm - along * palm.dot(along)).normalized()
-	_flat_hand(side, at, facing.cross(along) if side == "R" else along.cross(facing), facing, curl, 1.08, 0.024, index)
+	var fingers := facing.cross(along) if side == "R" else along.cross(facing)
+	_place_hand(side, at, fingers * cos(slant) + along * sin(slant), facing, 1.06, Grasp.PALM + thick)
+	_close_on(side, shapes, tool, Vector3.INF, index)
 
 
-## `at` is where the hand touches, `reach` how far from the wrist: 1 is the root of the fingers and 2 their tips.
-func _flat_hand(side: String, at: Vector3, fingers: Vector3, palm: Vector3, curl: float = 0.15, reach: float = 1.0, depth: float = 0.014, index: float = -1.0) -> void:
+## An empty hand. `at` is where it touches, `reach` how far from the wrist: 1 is the root of the fingers and 2 their tips.
+func _flat_hand(side: String, at: Vector3, fingers: Vector3, palm: Vector3, more: float = 0.0, reach: float = 1.0, depth: float = Grasp.PALM, index: float = INF) -> void:
+	_place_hand(side, at, fingers, palm, reach, depth)
+	_hands[side][2] = (_grasps[side] as Grasp).loose(more, index)
+
+
+func _place_hand(side: String, at: Vector3, fingers: Vector3, palm: Vector3, reach: float, depth: float) -> void:
 	var f := fingers.normalized()
 	var n := (palm - f * palm.dot(f)).normalized()
-	var size := float(HEIGHT[role])
 	var knuckle := (_rest["MiddleProximal_" + side][3] as Vector3).distance_to(_rest["Hand_" + side][3])
-	var wrist := at / size - f * knuckle * reach - n * depth
+	var wrist := at / float(HEIGHT[role]) - f * knuckle * reach - n * depth
 	var out := Vector3.RIGHT if side == "R" else Vector3.LEFT
 	var turn := Basis(f, n, f.cross(n)) * Basis(out, Vector3.DOWN, out.cross(Vector3.DOWN)).inverse()
-	_hands[side] = [wrist, turn.get_rotation_quaternion(), curl, curl if index < 0.0 else index]
+	_hands[side] = [wrist, turn.get_rotation_quaternion(), []]
+
+
+## A place in her own space, seen from the wrist with the hand in its rest turn.
+func _from_hand(side: String, place: Transform3D) -> Transform3D:
+	var size := float(HEIGHT[role])
+	return Transform3D(Basis(_hands[side][1] as Quaternion), _hands[side][0]).affine_inverse() * Transform3D(place.basis, place.origin / size)
+
+
+## The fingers bend until they touch. `over`: where the thumb presses, in her own space.
+func _close_on(side: String, shapes: Array[Dictionary], tool: Transform3D, over: Vector3 = Vector3.INF, index: float = INF) -> void:
+	var place := _from_hand(side, tool)
+	var press := over if over == Vector3.INF else _from_hand(side, Transform3D(Basis.IDENTITY, over)).origin
+	_hands[side][2] = (_grasps[side] as Grasp).around(shapes, place, press, index)
+	_touching[side] = [shapes, place]
+
+
+## Her left hand under something flat, with the thumb over its edge. `up`: metres from its middle.
+func _hold_plate(tool_name: String, up: float) -> void:
+	var board: Transform3D = _wanted[tool_name]
+	var shape: Dictionary = SHAPES[tool_name][0]
+	var half: Vector3 = shape.half
+	var middle := board * (shape.at as Vector3)
+	var page := board.basis
+	var size := (_grasps["L"] as Grasp).scale()
+	_place_hand("L", middle + page.x * (-half.x + 0.030 * size) + page.y * up - page.z * half.z, page.x + page.y * 0.5, page.z, 1.0, Grasp.PALM)
+	_close_on("L", SHAPES[tool_name], board, middle + page.x * (-half.x + 0.020 * size) + page.y * (up + 0.052 * size) + page.z * (half.z + Grasp.THICK))
+
+
+## Held as a pen, between thumb and two fingers. `at`: metres along the tool; `low`: where the little finger's side faces.
+func _pinch(tool: Transform3D, along: Vector3, low: Vector3, at: float) -> void:
+	var grasp: Grasp = _grasps["R"]
+	var turn := _frame(along, low) * _frame(grasp.pen_way(), Vector3.BACK).inverse()
+	_hands["R"] = [tool * Vector3(0, at, 0) / float(HEIGHT[role]) - turn * grasp.pinch(), turn, grasp.tripod()]
+
+
+func _pinch_tool(tool_name: String, at: float, low: Vector3) -> void:
+	var tool: Transform3D = _wanted[tool_name]
+	_pinch(tool, tool.basis.y, low, at)
+	_touching["R"] = [SHAPES[tool_name], _from_hand("R", tool)]
 
 
 ## The point she works on, in her own space.
@@ -486,7 +559,7 @@ func _place_hands(now: String, step: float) -> void:
 			var foot := Vector3(0.27, 0.05 * step, -0.17 - 0.10 * step)
 			var up := Vector3(0.02, 1.0, 0.04 + 0.22 * step).normalized()
 			_set_tool("broom", foot, up, Vector3.RIGHT)
-			_grip("R", foot + up * 1.02, up, Vector3(-1, 0, -0.25))
+			_grip("R", foot + up * 1.02, up, Vector3(-1, 0, -0.25), SHAPES.broom, _wanted.broom, 0.013)
 		"sweep":
 			var beat := _time * 2.6
 			var top := Vector3(0.07 - 0.05 * sin(beat), 1.18, -0.32)
@@ -494,15 +567,15 @@ func _place_hands(now: String, step: float) -> void:
 			var up := (top - foot).normalized()
 			foot = top - up * 1.24
 			_set_tool("broom", foot, up, Vector3(0.0, 0.3, 1.0))
-			_grip("R", top - up * 0.02, up, Vector3(-1, 0, -0.35))
-			_grip("L", top - up * 0.19, up, Vector3(1, 0, -0.30))
+			_grip("R", top - up * 0.02, up, Vector3(-1, 0, -0.35), SHAPES.broom, _wanted.broom, 0.013)
+			_grip("L", top - up * 0.19, up, Vector3(1, 0, -0.30), SHAPES.broom, _wanted.broom, 0.013)
 		"dust":
 			var beat := _time * 5.0
 			var at := _spot(Vector3(0.05, 0.98, -0.52)) + Vector3(0.10 * sin(beat), 0.02 * absf(cos(beat)), 0.05 * cos(beat * 0.5))
 			var way := Vector3(-0.25, -0.50, -0.80).normalized()
 			_set_tool("duster", at - way * 0.20, way, Vector3.UP)
-			_grip("R", at - way * 0.20, way, Vector3(-1, 0.1, 0))
-			_flat_hand("L", Vector3(-0.17, 0.99, -0.30), Vector3(0.25, -0.15, -1), Vector3(0, -1, 0), 0.25)
+			_grip("R", at - way * 0.20, way, Vector3(-1, 0.1, 0), SHAPES.duster, _wanted.duster, 0.012, 0.65)
+			_flat_hand("L", Vector3(-0.17, 0.99, -0.30), Vector3(0.25, -0.15, -1), Vector3(0, -1, 0))
 		"service":
 			var at := _spot(Vector3(0.06, 1.02, -0.50))
 			var way := Vector3(-0.30, -0.42, -0.85).normalized()
@@ -510,31 +583,33 @@ func _place_hands(now: String, step: float) -> void:
 			var bite := 0.010 * maxf(0.0, cos(_time * 4.2)) # Out of the screw while the wrist goes back.
 			var grip := at - way * (0.150 + bite)
 			_set_tool("screwdriver", grip, way, Vector3.UP.rotated(way, roll))
-			_grip("R", grip, way, Vector3(-1, 0.2, 0).rotated(way, roll), 1.25)
-			_flat_hand("L", at + Vector3(-0.17, 0.02, 0.03), Vector3(0.35, -0.35, -0.85), Vector3(0.7, -0.6, -0.1), 0.45, 1.5)
+			_grip("R", grip, way, Vector3(-1, 0.2, 0).rotated(way, roll), SHAPES.screwdriver, _wanted.screwdriver, 0.015, 0.75)
+			_flat_hand("L", at + Vector3(-0.17, 0.02, 0.03), Vector3(0.35, -0.35, -0.85), Vector3(0.7, -0.6, -0.1), 0.15, 1.5)
 		"breaker":
 			var at := _spot(Vector3(0.10, 1.25, -0.44))
-			_flat_hand("R", at + Vector3(0, 0.012, 0), Vector3(-0.12, 0.05, -1), Vector3(0, -1, 0), 1.1, 1.35, 0.018)
+			_place_hand("R", at, Vector3(-0.12, 0.05, -1), Vector3(0, -1, 0), 1.10, Grasp.PALM + 0.012)
+			_close_on("R", SHAPES.lever, Transform3D(Basis.IDENTITY, at))
 			var meter := Vector3(-0.13, 1.08, -0.27) + Vector3(0.02, 0.07, -0.02) * smoothstep(0.1, 0.9, sin(_time * 1.3)) # Now and then she reads it.
 			_set_tool("tester", meter, Vector3(0.05, 1.0, -0.25), Vector3(0.25, 0.35, 1.0))
-			_grip("L", meter, Vector3(0.05, 1.0, -0.25), Vector3(1, 0, -0.35), 0.95)
+			_hold_plate("tester", -0.012)
 		"plug":
 			var port := _spot(Vector3(0.05, 0.98, -0.50))
 			var way := Vector3(-0.10, -0.22, -0.95).normalized()
 			var out := 0.045 + 0.075 * smoothstep(-0.2, 0.7, sin(_time * 1.7))
 			var at := port - way * out
 			_set_tool("plug", at, way, Vector3.UP)
-			_grip("R", at - way * 0.012, way, Vector3(-1, 0.15, 0), 1.05)
+			_pinch_tool("plug", -0.004, Vector3.DOWN)
 			var loop := Vector3(-0.15, 1.03, -0.26)
-			_grip("L", loop, Vector3(0.45, 0.85, -0.1), Vector3(1, -0.4, -0.4), 1.3)
+			var along := Vector3(0.45, 0.85, -0.1).normalized()
+			_grip("L", loop, along, Vector3(1, -0.4, -0.4), SHAPES.cable, Transform3D(Basis(Quaternion(Vector3.UP, along)), loop), 0.005)
 			_loop = Transform3D(Basis(_hands["L"][1] as Quaternion), (_hands["L"][0] as Vector3) * float(HEIGHT[role])).affine_inverse() * loop
 		"clipboard", "write":
-			var middle := Vector3(-0.07, 1.07, -0.28)
+			var middle := Vector3(-0.07, 1.07, -0.31)
 			var up := Vector3(0.10, 0.62, -0.78).normalized()
 			var out := Vector3(0.05, 0.78, 0.62)
 			_set_tool("clipboard", middle, up, out)
 			var page: Basis = _tool("clipboard").transform.basis
-			_flat_hand("L", middle - page.x * 0.045 - page.y * 0.03 - page.z * 0.010, page.x + page.y * 0.25, page.z, 0.30)
+			_hold_plate("clipboard", -0.03)
 			# Line after line, with the pen off the paper on the way back.
 			var beat := _time * 0.8
 			var word := fmod(beat, 1.0)
@@ -542,61 +617,70 @@ func _place_hands(now: String, step: float) -> void:
 			var line := lerpf(fmod(floorf(beat), 5.0), fmod(floorf(beat) + 1.0, 5.0), back)
 			var tip := middle + page.x * (-0.06 + 0.13 * (smoothstep(0.0, 0.78, word) - back)) + page.y * (0.06 - 0.022 * line + 0.004 * sin(_time * 21.0) * (1.0 - back)) + page.z * (0.007 + 0.022 * sin(back * PI))
 			var way := (-page.z * 0.80 - page.x * 0.35 + page.y * 0.30).normalized()
-			# Between lines of thought the pen waits beside the board.
+			# Between lines of thought the pen waits beside the board, held the same way.
 			var wait := 1.0 - _writing
-			way = way.lerp(Vector3(-0.55, 0.65, -0.45).normalized(), wait).normalized()
-			var hold := (tip - way * 0.062).lerp(Vector3(0.10, 1.02, -0.27), wait)
-			_set_tool("pen", hold - way * 0.008, way, page.y.lerp(Vector3.BACK, wait))
-			_grip("R", hold, way, (-page.x + page.y * 0.2).lerp(Vector3(-0.8, -0.5, -0.2), wait), 0.95)
+			way = way.lerp(Vector3(-0.50, -0.62, -0.60).normalized(), wait).normalized()
+			tip = tip.lerp(Vector3(0.085, 1.015, -0.335), wait)
+			_set_tool("pen", tip - way * 0.070, way, page.y)
+			_pinch_tool("pen", 0.036, (-page.z).lerp(Vector3(0.1, -1.0, 0.0), wait))
 		"tablet", "measure":
 			var side := now == "measure"
 			var middle := Vector3(-0.14, 1.03, -0.27) if side else Vector3(-0.05, 1.08, -0.29)
 			var up := Vector3(0.12, 0.66, -0.74).normalized()
 			_set_tool("tablet", middle, up, Vector3(0.05, 0.74, 0.66))
 			var page: Basis = _tool("tablet").transform.basis
-			_flat_hand("L", middle - page.x * 0.035 - page.y * 0.03 - page.z * 0.011, page.x + page.y * 0.25, page.z, 0.30)
+			_hold_plate("tablet", -0.03)
 			if side:
 				var at := Vector3(0.15, 1.22, -0.40)
 				var aim := (_spot(Vector3(0.0, 1.0, -1.2)) + Vector3(0.16 * sin(_time * 1.1), 0.05 * sin(_time * 1.9), 0.0) - at).normalized()
 				var top := (Vector3.UP - aim * aim.y).normalized()
 				_set_tool("thermometer", at, top, -aim)
-				_grip("R", at, top, Vector3(-1, 0, 0), 1.25, 0.75)
+				_grip("R", at, top, Vector3(-1, 0, 0), SHAPES.thermometer, _wanted.thermometer, 0.014)
 			else:
 				var beat := _time * 1.9
 				var key := floorf(beat)
 				var place := Vector2(sin((key - 1.0) * 2.3) * 0.055, cos((key - 1.0) * 1.7) * 0.075).lerp(Vector2(sin(key * 2.3) * 0.055, cos(key * 1.7) * 0.075), smoothstep(0.0, 0.5, beat - key))
 				var press := 0.028 * (1.0 - smoothstep(0.25, 0.5, fmod(beat, 1.0)) + smoothstep(0.75, 1.0, fmod(beat, 1.0)))
-				_flat_hand("R", middle + page.x * place.x + page.y * place.y + page.z * (0.010 + press), Vector3(-0.35, -0.42, -0.84), -page.z - page.x * 0.35, 1.25, 1.95, 0.0, 0.12)
+				_flat_hand("R", middle + page.x * place.x + page.y * place.y + page.z * (0.010 + press), Vector3(-0.35, -0.42, -0.84), -page.z - page.x * 0.35, 0.85, 1.95, 0.0, 0.0)
 		"carry", "take", "install":
 			var at := Vector3(0, 1.04, -0.34)
 			if now != "carry":
 				at = at.lerp(_spot(Vector3(0, 1.0, -0.46)), smoothstep(0.1, 0.9, _since) * (0.85 + 0.15 * sin(_time * 3.0)))
 			at += Vector3(0, 0.008 * absf(sin(_stride)) * step, 0)
 			cargo_at = at
-			var wide := span * 0.5
-			var small := span < 0.14 # Small parts go between the finger tips.
-			for side: String in ["L", "R"]:
+			var half := cargo * 0.5
+			var held := Transform3D(Basis.IDENTITY, at)
+			if _cargo_shape[0].half != half:
+				_cargo_shape = _shape_list([{"at": Vector3.ZERO, "half": half}])
+			var tiny := cargo.x < 0.14 and cargo.y < 0.05
+			if tiny: # One hand holds it by its edge and the other goes open under it.
+				_pinch(Transform3D(Basis.IDENTITY, at + Vector3(half.x - 0.008, 0, half.z * 0.3)), Vector3(-0.25, 0.35, 0.9).normalized(), Vector3(-0.8, -0.6, 0.0), 0.0)
+				_flat_hand("L", at + Vector3(-0.015, -half.y - 0.045, 0.01), Vector3(0.45, 0.05, -0.9), Vector3(0.1, 1.0, 0.0), 0.12)
+			for side: String in ([] if tiny else ["L", "R"]):
 				var sign := 1.0 if side == "R" else -1.0
-				if small:
-					_flat_hand(side, at + Vector3(wide * sign, 0, 0.0), Vector3(-0.45 * sign, 0.05, -0.9), Vector3(-0.9 * sign, 0, 0.45), 0.35, 1.85, 0.004)
-				else:
-					_flat_hand(side, at + Vector3(wide * sign, -0.02, 0.02), Vector3(-0.10 * sign, -0.15, -1), Vector3(-1 * sign, 0.25, 0), 0.18)
+				# By its lower corners: the palms on its sides and the fingers under it.
+				var low := at + Vector3(half.x * sign, -half.y - 0.004, minf(half.z, 0.10) * 0.5)
+				_place_hand(side, low, Vector3(0.0, -0.72, -0.70), Vector3(-1.0 * sign, 0, 0), 1.0, Grasp.PALM)
+				var over := Vector3.INF
+				if cargo.y < 0.09:
+					over = low + Vector3(-0.016 * sign, cargo.y + 0.004 + Grasp.THICK, -0.035)
+				_close_on(side, _cargo_shape, held, over)
 		"hips", "hip":
 			for side: String in (["L", "R"] if now == "hips" else ["L"]):
 				var sign := 1.0 if side == "R" else -1.0
-				_flat_hand(side, Vector3(0.150 * sign, 1.005, -0.03), Vector3(-0.42 * sign, -0.25, -0.86), Vector3(-0.92 * sign, 0, 0.35), 0.45)
+				_flat_hand(side, Vector3(0.150 * sign, 1.005, -0.03), Vector3(-0.42 * sign, -0.25, -0.86), Vector3(-0.92 * sign, 0, 0.35), 0.15)
 		"lap":
 			var tall := float(HEIGHT[role])
 			for side: String in ["L", "R"]:
 				var sign := 1.0 if side == "R" else -1.0
 				var hip := _skeleton.get_bone_global_pose(_rest["UpperLeg_" + side][0]).origin * tall
 				var knee := _skeleton.get_bone_global_pose(_rest["LowerLeg_" + side][0]).origin * tall
-				_flat_hand(side, hip.lerp(knee, 0.66) + Vector3(-0.012 * sign, 0.082, 0), Vector3(-0.42 * sign, -0.05, -0.9), Vector3(0, -1, 0), 0.28)
+				_flat_hand(side, hip.lerp(knee, 0.66) + Vector3(-0.012 * sign, 0.082, 0), Vector3(-0.42 * sign, -0.05, -0.9), Vector3(0, -1, 0), -0.08)
 		"front":
-			_flat_hand("R", Vector3(-0.015, 0.93, -0.185), Vector3(-0.92, -0.30, -0.10), Vector3(-0.1, 0.1, 1), 0.30)
-			_flat_hand("L", Vector3(0.015, 0.94, -0.205), Vector3(0.92, -0.30, -0.10), Vector3(0.1, 0.1, 1), 0.30)
+			_flat_hand("R", Vector3(-0.015, 0.93, -0.185), Vector3(-0.92, -0.30, -0.10), Vector3(-0.1, 0.1, 1), 0.0)
+			_flat_hand("L", Vector3(0.015, 0.94, -0.205), Vector3(0.92, -0.30, -0.10), Vector3(0.1, 0.1, 1), 0.0)
 	if _shown.ends_with("true"):
-		_flat_hand("R", _sink + Vector3(0.21 + 0.03 * sin(_time * 2.2), 1.10 + 0.04 * sin(_time * 3.1), -0.29), Vector3(0.25, 0.35, -0.9), Vector3(-0.45, 0.8, 0.1), 0.30)
+		_flat_hand("R", _sink + Vector3(0.21 + 0.03 * sin(_time * 2.2), 1.10 + 0.04 * sin(_time * 3.1), -0.29), Vector3(0.25, 0.35, -0.9), Vector3(-0.45, 0.8, 0.1), -0.05)
 
 
 ## Bends each arm so that the wrist gets where the tool wants it.
@@ -605,34 +689,36 @@ func _reach(step: float, hello: float, working: bool, delta: float) -> void:
 	held_error = 0.0
 	for side: String in ["L", "R"]:
 		var sign := 1.0 if side == "R" else -1.0
-		var curl := 0.35
-		var index_curl := 0.35
+		var grasp: Grasp = _grasps[side]
+		var fingers: Array[Quaternion] = grasp.loose()
 		if _hands.has(side):
 			var hand: Array = _hands[side]
 			var share := 1.0 if working or _doing in KEPT or talking else 1.0 - step
 			_solve(side, sign, hand[0], hand[1], share)
-			curl = lerpf(0.35, hand[2], share)
-			index_curl = lerpf(0.35, hand[3], share)
+			if share > 0.5:
+				fingers = hand[2]
 			if share > 0.99 and blend >= 1.0:
 				held_error = maxf(held_error, _skeleton.get_bone_global_pose(_rest["Hand_" + side][0]).origin.distance_to(hand[0]))
 		if side == "R" and hello > 0.001 and not _doing in KEPT:
 			for pair: Array in [["UpperArm_R", _about(Vector3.BACK, -0.75)], ["LowerArm_R", _about(Vector3.BACK, 2.1 + sin(_time * 9.0) * 0.28) * _about(Vector3.RIGHT, PI * 0.5)], ["Hand_R", Quaternion.IDENTITY]]:
 				_mix(pair[0], _local(pair[0], pair[1]), hello)
-			curl = lerpf(curl, 0.05, hello)
-			index_curl = curl
+			if hello > 0.4:
+				fingers = grasp.loose(-0.30)
 		if blend < 1.0:
 			for bone: String in ["UpperArm_", "LowerArm_", "Hand_"]:
 				_mix(bone + side, _before[bone + side], 1.0 - blend)
-		curl = _ease("curl_" + side, curl, 14.0, delta)
-		index_curl = _ease("index_" + side, index_curl, 14.0, delta)
-		for finger: String in ["Index", "Middle", "Ring", "Little"]:
-			var bent := index_curl if finger == "Index" else curl
-			for joint: String in ["Proximal", "Intermediate", "Distal"]:
-				_turn("%s%s_%s" % [finger, joint, side], _about(Vector3.BACK, -bent * sign))
-		# The thumb closes across the palm.
-		var hold := clampf((curl - 0.35) / 0.8, 0.0, 1.0)
-		_turn("ThumbProximal_" + side, _about(Vector3.BACK, -0.55 * hold * sign))
-		_turn("ThumbIntermediate_" + side, _about(Vector3.UP, -0.35 * hold * sign) * _about(Vector3.BACK, -0.25 * hold * sign))
+		var shown: Array[Quaternion] = _fingers[side]
+		var haste := 1.0 - exp(-14.0 * delta) if delta > 0.0 else 1.0
+		for i in 15:
+			shown[i] = shown[i].slerp(fingers[i], haste)
+			_turn("%s%s_%s" % [Grasp.FINGERS[i / 3], Grasp.JOINTS[i % 3], side], shown[i])
+
+
+## Metres of air between each finger and what that hand holds, thumb first; empty when it holds nothing. For tests.
+func finger_air(side: String) -> Array[float]:
+	if not _touching.has(side):
+		return []
+	return (_grasps[side] as Grasp).contact(_touching[side][0], _touching[side][1], _fingers[side])
 
 
 func _solve(side: String, sign: float, wrist: Vector3, turn: Quaternion, share: float) -> void:
@@ -646,7 +732,7 @@ func _solve(side: String, sign: float, wrist: Vector3, turn: Quaternion, share: 
 	way = way.normalized()
 	var along := (upper * upper - lower * lower + far * far) / (2.0 * far)
 	var aside := sqrt(maxf(0.0, upper * upper - along * along))
-	var pole := Vector3(0.75 * sign, -1.0, 0.45)
+	var pole := Vector3(1.15 * sign, -1.0, 0.35)
 	pole = (pole - way * pole.dot(way)).normalized()
 	var elbow := shoulder + way * along + pole * aside
 	var hand := shoulder + way * far

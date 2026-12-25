@@ -9,6 +9,11 @@ const GRAVITY := 7.0
 const LINK := 0.92 ## Share of each correction that goes back up the tail.
 const SPLIT := 4 ## The segment of the middle chain that carries the locks of each side.
 const SEAT_EDGE := 0.175 ## Radius of the stool.
+const SEAT_TOP := 0.50 ## Its height, with room for the hair.
+const TIED := 0.42 ## Radians a lock of the sides may part from the middle of the tail.
+const FLOOR := 0.045
+const CURVE := 0.19 ## Radius with which it comes to lie on the floor.
+const FASTEST := 3.5 ## Metres per second.
 const RESET := 0.6 ## Metres in one frame from which she was moved and did not walk.
 ## Mood -> how it is held:
 ## rise: how high it points at the root and at the tip, in degrees. hold: how firmly, at the root and at the tip.
@@ -41,6 +46,7 @@ const OUTLINES := {
 
 var pose := "calm"
 var seat := 0.0 ## 0 standing to 1 on a stool, which the tail hangs behind.
+var stool := Vector3.INF ## The middle of the stool on the floor, in the world, while she sits on it.
 var stiffness := 0.0 ## 0 loose to 1 rigid, for tests.
 var _figure: Node3D
 var _bones: Skeleton3D
@@ -112,6 +118,8 @@ func update(mood: String, pace: float, delta: float) -> void:
 	var turn := _bones.get_bone_global_pose(_hips).basis.get_rotation_quaternion() * (_rest["Hips"][2] as Quaternion).inverse()
 	var body := skin.basis.get_rotation_quaternion() * turn
 	var hips := skin * _bones.get_bone_global_pose(_hips).origin
+	# On her way down or up she lifts it over the stool.
+	var lift := smoothstep(0.0, 0.3, seat) * (1.0 - smoothstep(0.72, 1.0, seat))
 	var sway := sin(_beat) * (_now.wag as Vector2).x + 0.05 * sin(_time * 0.9) + 0.03 * sin(_time * 2.1)
 	for c in _chains.size():
 		var chain := _chains[c]
@@ -131,13 +139,14 @@ func update(mood: String, pace: float, delta: float) -> void:
 			if c == 0:
 				var t := i / float(n - 1)
 				var rise := deg_to_rad(lerpf((_now.rise as Vector2).x, (_now.rise as Vector2).y, smoothstep(0.0, 0.6, t)))
+				rise = lerpf(rise, deg_to_rad(lerpf(30.0, 5.0, t)), lift)
 				var way := Vector3(0.0, sin(rise), cos(rise)) # She faces -Z: her back is +Z.
 				way.x += float(_now.wrap) * _side * sin(t * PI)
 				# The root leads and the rest comes after it, so the wave runs down by itself.
 				way = way.normalized().rotated(Vector3(0, 0.7071, 0.7071), sway * lerpf(1.0, 0.35, t))
 				way = way.rotated(Vector3.UP, stiffness * (0.55 * _side + 0.02 * sin(_time * 80.0)))
 				ways.append(body * way)
-				holds.append(lerpf((_now.hold as Vector2).x, (_now.hold as Vector2).y, smoothstep(0.0, 0.45, t)))
+				holds.append(lerpf(lerpf((_now.hold as Vector2).x, (_now.hold as Vector2).y, smoothstep(0.0, 0.45, t)), 420.0, lift))
 			else:
 				var other: PackedVector3Array = middle.at
 				var k := mini(SPLIT + i, other.size() - 2)
@@ -169,7 +178,7 @@ func update(mood: String, pace: float, delta: float) -> void:
 				var long: float = chain.long[i - 1] * size
 				var pull := (at[i - 1] + ways[i - 1] * long - at[i]) * holds[i - 1]
 				speed[i] = (speed[i] + (pull + Vector3.DOWN * GRAVITY * (1.0 - stiffness)) * dt) * calm
-				var next := at[i] + speed[i] * dt
+				var next := at[i] + (speed[i] * dt).limit_length(FASTEST * dt)
 				var free := next
 				# It bends as hair does and never folds: each piece keeps some of the way of the one before.
 				if i > 1:
@@ -185,18 +194,57 @@ func update(mood: String, pace: float, delta: float) -> void:
 				if i > 1:
 					speed[i - 1] -= (next - free) * (LINK / dt)
 				if i > 1 or c > 0 or pose == "hide":
-					next = _outside(next, hips, body, size, pace, 0.030 if c == 0 else 0.022)
+					var clear := _outside(next, hips, body, size, pace, 0.030 if c == 0 else 0.022)
+					if clear != next:
+						next = at[i - 1] + (clear - at[i - 1]).normalized() * long # Aside, and as long as it was.
+				next = at[i - 1] + _over_floor(next - at[i - 1], at[i - 1].y, body) * long
 				at[i] = next
-				speed[i] = (next - before) / dt
+				speed[i] = ((next - before) / dt).limit_length(FASTEST)
+			if c > 0:
+				_tie(at, middle.at, chain.long, size, body)
 		chain.at = at
 		chain.speed = speed
 		_show(chain, skin.basis.get_rotation_quaternion().inverse(), turn if c == 0 else middle.turns[SPLIT - 1])
 	_ready = true
 
 
-## Moves a point out of her clothes, taken as an oval at each height, and off the floor.
+## Keeps the locks of a side together with the middle of the tail, or they stand up like fingers when it bends.
+func _tie(at: PackedVector3Array, along: PackedVector3Array, longs: Array, size: float, body: Quaternion) -> void:
+	for i in range(1, at.size()):
+		var k := mini(SPLIT + i - 1, along.size() - 2)
+		var way := (along[k + 1] - along[k]).normalized()
+		var own := (at[i] - at[i - 1]).normalized()
+		var angle := own.angle_to(way)
+		if angle > TIED and angle < 3.1:
+			own = way.slerp(own, TIED / angle)
+		elif angle >= 3.1:
+			own = way
+		at[i] = at[i - 1] + _over_floor(own, at[i - 1].y, body) * float(longs[i - 1]) * size
+
+
+## A way that comes down to the floor in a curve and goes on along it, from a point at this height.
+func _over_floor(step: Vector3, height: float, body: Quaternion) -> Vector3:
+	var way := step.normalized()
+	var least := -sin(acos(clampf(1.0 - (height - FLOOR) / CURVE, 0.0, 1.0)))
+	if way.y >= least:
+		return way
+	var flat := Vector3(way.x, 0.0, way.z)
+	var back := body * Vector3.BACK
+	flat += Vector3(back.x, 0.0, back.z) * clampf(0.35 - flat.length(), 0.0, 0.35) # Straight down it has no side to go to: backwards.
+	return flat.normalized() * sqrt(1.0 - least * least) + Vector3(0, least, 0)
+
+
+## Moves a point out of her clothes, taken as an oval at each height, and out of the stool.
 func _outside(point: Vector3, hips: Vector3, body: Quaternion, size: float, pace: float, room: float) -> Vector3:
-	point.y = maxf(point.y, 0.03)
+	# Only once she is over it: before that the tail is still passing above.
+	var edge := (SEAT_EDGE + room) * smoothstep(0.55, 0.95, seat)
+	if stool != Vector3.INF and point.y < SEAT_TOP:
+		var off := Vector2(point.x - stool.x, point.z - stool.z)
+		if off.length() < edge:
+			var back := body * Vector3.BACK
+			off = off.normalized() if off.length() > 0.02 else Vector2(back.x, back.z)
+			off = (off + Vector2(back.x, back.z) * 0.6).normalized() * edge
+			point = Vector3(stool.x + off.x, point.y, stool.z + off.y)
 	if _outline.is_empty():
 		return point
 	var own := body.inverse() * (point - hips) / size + (_rest["Hips"][3] as Vector3)

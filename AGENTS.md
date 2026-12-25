@@ -23,6 +23,7 @@
 | `tools/import_pack.py` | Turns the PC parts pack into the game's models: three levels of detail and shared WebP textures. |
 | `tools/blender/` | Generates the bench, server and workshop models, Blubi, the crew (`crew_kit.py` fits every face to the same measures), their hand tools, and the garage with the town outside. |
 | `game/figure.gd` | A crew model: poses, hands on tools (IK), faces and ears. `game/tail.gd` swings the tail. `game/worker.gd` moves her; `game/crew_view.gd` says where each job is done. |
+| `game/grasp.gd` | Closes the fingers on what a hand holds, joint by joint until they touch it. The shape of each tool is in `Figure.SHAPES`. |
 | `game/station_screen.gd` | What the monitor on the desk shows while nobody uses it. |
 | `game/sitting.gd` | Sitting down at the computer and going into its screen; getting up is the same clock backwards. The chair is a model of its own (`chair.glb`, made by `build_garage.py`). |
 | `assets/audio/` | The game's sounds. `game/sfx.gd` maps each event to its recordings. |
@@ -39,6 +40,7 @@
 - Nobody works before both have signed. Each girl is between 18 and 24, and her résumé and signature are hers alone: no generic text.
 - Seated, the front of a skirt follows the thighs (`Figure._add_lap`, `_skirts`), or it sinks into them.
 - Whoever works holds what she works with: `Figure.held_error` stays under 2 cm (the `crew` suite checks it).
+- Fingers touch what they hold and never go into it: a new tool needs its shape in `Figure.SHAPES` (the `crew` suite checks it).
 - Walks go forwards: the planted foot goes back at her speed and the knee folds only while the foot comes forward (the `crew` suite checks it).
 - The garage's soft shadows are baked into its vertex colours: after moving furniture, rebuild it. Its collisions are in `garage.gd`.
 - Where one can walk outside is `Loose.FRONT` and `Loose.SIDE_STREET`; `garage.gd` builds its walls from them. The town is
@@ -47,7 +49,9 @@
 - `COL_*` meshes in the `.glb` files are collision hulls; `Build3D.model` removes them.
 - The pack has no `COL_*` meshes: `Hotspot` boxes and `StaticBody3D` boxes do that job.
 - Near models show `LOD0`, farther ones `LOD1` and `LOD2` (`Build3D.LOD_NEAR`, `LOD_FAR`). Use `Build3D.meshes` to skip the copies.
-- Models are 1:1 in metres and stay that way in the game. A part's origin is where it seats;
+- Models are 1:1 in metres. The game shows PC parts bigger, or they are lost in the room: `Build3D.GROWN` for the whole bench
+  (`BenchView` still works in real metres inside) and `Build3D.GROWS` for parts on the shelf, in the hands and lying around.
+  Rack gear stays 1:1. A part's origin is where it seats;
   `PORT_*` nodes are connectors (Y points out along the cable), `SLOT_*` nodes are seats.
 - Do not edit the generated `.glb` files by hand: change their script and rebuild. Parts, plugs and cases come from the pack.
 - Tails hang and swing by physics. They are stiff only in a fright, hide when she is sad and wag when she is happy (the `crew` suite checks it).

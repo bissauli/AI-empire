@@ -84,6 +84,8 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	await _check_passing()
 	await _check_circle()
 	_check_tails()
+	_check_seated_tails()
+	_check_grasps()
 	main.terminal.open()
 	main.terminal.go("team")
 	await _frames()
@@ -455,6 +457,71 @@ func _check_circle() -> void:
 
 
 ## Tails hang from the clothes, swing when she is happy, are stiff only in a fright and go down when she is sorry.
+## The fingers close on what she holds: they touch it and do not go into it.
+func _check_grasps() -> void:
+	for step: Array in [["cleaner", "sweep", 3, 3], ["cleaner", "dust", 3, 0], ["engineer", "service", 3, 0], ["electrician", "breaker", 0, 3],
+			["curator", "write", 2, 3], ["support", "tablet", 0, 3], ["cooler", "measure", 2, 3], ["network", "plug", 2, 0],
+			["courier", "carry", 2, 2, Vector3(0.42, 0.26, 0.28)], ["assembler", "carry", 3, 3, Vector3(0.45, 0.05, 0.38)], ["assembler", "carry", 0, 0, Vector3(0.09, 0.012, 0.09)]]:
+		var figure := Figure.new()
+		main.add_child(figure)
+		figure.setup(step[0])
+		figure.set_process(false)
+		figure._habit_left = 900.0
+		figure.task = step[1]
+		if step.size() > 4:
+			figure.cargo = step[4]
+		for i in 150:
+			figure._process(1.0 / 60.0)
+		for side: String in ["R", "L"]:
+			var needed: int = step[2 if side == "R" else 3]
+			var air := figure.finger_air(side)
+			var on := air.filter(func(gap: float) -> bool: return gap < 0.006).size()
+			check(needed == 0 or on >= needed, "%s holds with %d fingers of her %s hand (%s), needs %d: %s" % [step[0], on, side, step[1], needed, air])
+			check(air.is_empty() or float(air.min()) > -0.005, "%s keeps the fingers of her %s hand out of it (%s): %s" % [step[0], side, step[1], air])
+		figure.free()
+
+
+## Sitting down, seated and getting up: the tail stays over the floor and out of the stool, and its locks go together.
+func _check_seated_tails() -> void:
+	for role: String in Crew.ORDER + ["courier"]:
+		var figure := Figure.new()
+		main.add_child(figure)
+		figure.setup(role)
+		figure.set_process(false)
+		figure._habit_left = 900.0
+		var lowest := INF
+		var part := 0.0
+		var fastest := 0.0
+		var inside := 0
+		var last := PackedVector3Array()
+		for i in 420:
+			figure.sitting = i > 60 and i < 300
+			figure._process(1.0 / 60.0)
+			if i < 30:
+				continue
+			var chains: Array[Dictionary] = figure.tail._chains
+			var middle: PackedVector3Array = chains[0].at
+			for c in chains.size():
+				var at: PackedVector3Array = chains[c].at
+				for k in range(1, at.size()):
+					lowest = minf(lowest, at[k].y)
+					if c > 0:
+						var by := mini(Tail.SPLIT + k - 1, middle.size() - 2)
+						part = maxf(part, (at[k] - at[k - 1]).angle_to(middle[by + 1] - middle[by]))
+			if figure.sat >= 1.0:
+				for k in range(3, middle.size()):
+					if middle[k].y < Figure.SEAT - 0.03 and Vector2(middle[k].x, middle[k].z - Figure.SIT_BACK).length() < Tail.SEAT_EDGE - 0.01:
+						inside += 1
+			if not last.is_empty():
+				fastest = maxf(fastest, last[-1].distance_to(middle[-1]) * 60.0)
+			last = middle.duplicate()
+		check(lowest > 0.0, "%s keeps her tail over the floor: %.0f mm" % [role, lowest * 1000.0])
+		check(part < 0.9, "%s keeps the locks of her tail together: %.2f rad" % [role, part])
+		check(fastest < 6.0, "%s's tail does not jump as she sits: %.1f m/s" % [role, fastest])
+		check(inside == 0, "%s's tail is not in the stool: %d" % [role, inside])
+		figure.free()
+
+
 func _check_tails() -> void:
 	for role: String in Crew.ORDER + ["courier"]:
 		var figure := Figure.new()

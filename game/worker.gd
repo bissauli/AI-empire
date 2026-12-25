@@ -93,11 +93,13 @@ func carry(id: String) -> void:
 	add_child(_cargo)
 	var node := Build3D.sharpen(Build3D.part(_cargo, id))
 	var box := Build3D.bounds(_cargo)
+	node.scale = Vector3.ONE * Build3D.grown(id, box.get_longest_axis_size(), 0.55)
+	box = Build3D.bounds(_cargo)
 	if box.size.z > box.size.x:
 		node.rotation.y = PI * 0.5
 		box = Build3D.bounds(_cargo)
 	node.position -= box.get_center()
-	_figure.span = box.size.x
+	_figure.cargo = box.size
 
 
 ## Metres between her hands and the tool, while she works.

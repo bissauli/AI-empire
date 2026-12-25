@@ -1,6 +1,7 @@
 class_name BenchView
 extends Node3D
 ## The PC, on the open test bench or in a case: mirrors the rig slots and offers a hotspot per slot.
+## Everything in here is in real metres; the garage shows the whole bench Build3D.GROWN times bigger.
 
 const BOARD := Vector3(0.13, 0.022, 0.0)
 ## slot -> seat, in metres above the bench top. The board seats repeat the
@@ -105,6 +106,7 @@ func refresh(p_outlet: Transform3D) -> void:
 			var node: Node3D = null
 			if id != "":
 				node = Build3D.part(self, id)
+				Build3D.stretch_lods(node, scale.x)
 				added.append(slot)
 			_models[slot] = [id, node]
 		# Also ends any landing animation, so cables measure the final position.

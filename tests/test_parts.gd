@@ -28,6 +28,7 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	tree = p_tree
 	_check_sizes()
 	_check_seats()
+	_check_shown()
 	_check_sounds()
 	await _check_cables()
 	return failures
@@ -48,6 +49,28 @@ func _check_sizes() -> void:
 			far += mesh.mesh.get_faces().size() / 3
 		check(triangles <= 30000 or (far > 0 and far < triangles * MAX_FAR), "%s has a lighter copy for far away: %d of %d" % [id, far, triangles])
 		node.free()
+
+
+## Real models, shown bigger: on the bench, on the shelf and lying around.
+func _check_shown() -> void:
+	var garage := Garage.new()
+	tree.root.add_child(garage)
+	var sim := GameSim.new()
+	garage.setup(sim)
+	for all: bool in [false, true]:
+		if all:
+			sim.inventory.assign(Array(PartDB.all().keys() if PartDB.all() is Dictionary else PartDB.all()))
+		garage.refresh()
+		for id: String in garage.shelf_spots:
+			var node := (garage.shelf_spots[id] as Hotspot).get_parent().get_child(0) as Node3D
+			var by := node.scale.x
+			check(by >= 0.999 and (all or by > 1.4 or not PartDB.category(id) in ["cpu", "ram", "ssd", "gpu", "psu"]), "%s can be seen on the shelf, %.2f times bigger" % [id, by])
+			var high := Build3D.bounds(node.get_parent()).size.y
+			check(high < (0.5 if PartDB.category(id) in ["node", "case"] else 0.31), "%s fits on its level: %.2f m" % [id, high])
+	check(garage.bench.scale.is_equal_approx(Vector3.ONE * Build3D.GROWN), "the bench is shown bigger")
+	var tray := garage.bench.transform * Build3D.bounds(garage.bench._bench)
+	check(tray.position.x > -1.0 and tray.end.x < Garage.TOOLS_AT.x - 0.02 and tray.position.z > -2.85 and tray.end.z < -1.95, "the test bench fits on the table, clear of the tools: %s" % tray)
+	garage.free()
 
 
 func _check_sounds() -> void:

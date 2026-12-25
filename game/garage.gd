@@ -11,6 +11,7 @@ const SHELF_LENGTH := 2.4
 const SHELF_LEVELS: Array[float] = [0.5, 0.84, 1.17, 1.5]
 const FILL_ORDER: Array[int] = [2, 1, 3, 0] ## Levels nearest to eye height fill first.
 const SHELF_GAP := 0.07
+const SHELF_CLEAR := 0.29 ## Room for a part between two levels.
 const RACK_AT := Vector3(-3.02, 0.0, 1.9)
 const COOLING_AT := Vector3(3.2, 0.0, 1.9)
 ## category -> [rotation in degrees, turn before that rotation] that shows each part's best side on the shelf.
@@ -21,7 +22,7 @@ const DISPLAY := {
 	"case": [Vector3(0, 90, 0), 0.0], "switch": [Vector3.ZERO, 0.0], "node": [Vector3.ZERO, 0.0],
 }
 const OUTLET := Vector3(-0.6, 1.05, -3.0)
-const TOOLS_AT := Vector3(0.66, BENCH_TOP, -2.08) ## Duster and thermal paste, to the right of the PC.
+const TOOLS_AT := Vector3(0.73, BENCH_TOP, -2.08) ## Duster and thermal paste, to the right of the PC.
 const ROUTER_AT := Vector3(2.86, BENCH_TOP, 0.13)
 const LEVER_AT := Vector3(1.90, 1.32, -2.80) ## The grip of the main switch.
 const BLUBI_BED := Vector3(2.81, BENCH_TOP, -1.38) ## At the end of the desk.
@@ -81,6 +82,7 @@ var _router_light: MeshInstance3D
 var _screen: StationScreen
 var _tower_rotors: Array[Node3D] = []
 var _shelf := Node3D.new()
+var _roomy := true ## The shelf shows its parts at full size, so their names can be bigger.
 var _shelf_key := ""
 var _outlet: Node3D
 var _fans := Node3D.new()
@@ -382,13 +384,15 @@ func _build_room() -> void:
 func _build_bench() -> void:
 	_solid(Vector3(2.0, BENCH_TOP, 0.9), Vector3(0, BENCH_TOP * 0.5, -2.4))
 	bench = BenchView.new()
-	bench.position = Vector3(0.05, BENCH_TOP, -2.14)
+	bench.position = Vector3(0.05, BENCH_TOP, -2.26)
+	bench.scale = Vector3.ONE * Build3D.GROWN
 	add_child(bench)
 	bench.setup(sim)
 
 	_outlet = Build3D.model(self, "res://assets/models/prop_wall_outlet.glb", OUTLET)
-	Build3D.label(self, "WALL OUTLET", OUTLET + Vector3(0, 0.1, 0.02), 0.03)
-	outlet_spot = Hotspot.make(Vector3(0.12, 0.16, 0.1),
+	_outlet.scale = Vector3.ONE * Build3D.GROWN # Its plug comes from the bench.
+	Build3D.label(self, "WALL OUTLET", OUTLET + Vector3(0, 0.14, 0.02), 0.03)
+	outlet_spot = Hotspot.make(Vector3(0.16, 0.22, 0.12),
 		func() -> String: return Lang.t("Unplug the rig") if sim.plugged else Lang.t("Plug the rig into the wall"),
 		func() -> String: return sim.toggle_cable())
 	outlet_spot.position = OUTLET + Vector3(0, 0, 0.04)
@@ -640,30 +644,51 @@ func _refresh_shelf() -> void:
 	for child in _shelf.get_children():
 		_shelf.remove_child(child)
 		child.queue_free()
-	# Lay the parts out left to right, starting a new level when one is full.
-	var rows: Array[Array] = [[]]
-	var widths: Array[float] = [0.0]
+	# Lay the parts out left to right, starting a new level when one is full. A crowded shelf shows them smaller, never under real size.
+	var rows: Array[Array] = []
+	var widths: Array[float] = []
 	var pallet: Array[Array] = []
+	var holders := {}
 	for id: String in counts:
 		var holder := Node3D.new()
 		holder.rotation_degrees.y = 90.0
 		_shelf.add_child(holder)
+		holders[id] = holder
 		var pose: Array = DISPLAY[PartDB.category(id)]
 		var node := Build3D.part(holder, id)
 		node.basis = Basis.from_euler(pose[0] * PI / 180.0) * Basis(Vector3.UP, deg_to_rad(pose[1]))
 		Build3D.set_lit(node, false)
-		# In the holder's space X runs along the shelf and Z points at the player.
-		var box := Build3D.bounds(holder)
+	var share := 1.0
+	while share > 0.35:
+		rows = [[]]
+		widths = [0.0]
+		pallet = []
+		for id: String in counts:
+			# In the holder's space X runs along the shelf and Z points at the player.
+			var real := Build3D.bounds(holders[id])
+			var standing: bool = PartDB.category(id) in ["node", "case"]
+			var by := Build3D.grown(id, real.size.y, SHELF_LEVELS[0] - 0.03 if standing else SHELF_CLEAR)
+			by = maxf(1.0, by * share)
+			var size := real.size * by
+			if standing:
+				pallet.append([id, holders[id], size, by])
+				continue
+			if widths[-1] + size.x + SHELF_GAP > SHELF_LENGTH and rows.size() < SHELF_LEVELS.size():
+				rows.append([])
+				widths.append(0.0)
+			rows[-1].append([id, holders[id], size, by])
+			widths[-1] += size.x + SHELF_GAP
+		if widths.max() <= SHELF_LENGTH:
+			break
+		share -= 0.08
+	_roomy = share > 0.9
+	for entry: Array in pallet + rows.reduce(func(all: Array, row: Array) -> Array: return all + row, []):
+		var node := (entry[1] as Node3D).get_child(0) as Node3D
+		node.scale = Vector3.ONE * float(entry[3])
+		Build3D.stretch_lods(node, entry[3])
+		var box := Build3D.bounds(entry[1])
 		var center := box.get_center()
 		node.position -= Vector3(center.x, box.position.y, center.z)
-		if PartDB.category(id) in ["node", "case"]:
-			pallet.append([id, holder, box.size])
-			continue
-		if widths[-1] + box.size.x + SHELF_GAP > SHELF_LENGTH and rows.size() < SHELF_LEVELS.size():
-			rows.append([])
-			widths.append(0.0)
-		rows[-1].append([id, holder, box.size])
-		widths[-1] += box.size.x + SHELF_GAP
 	for level in rows.size():
 		var along := -widths[level] * 0.5
 		for entry: Array in rows[level]:
@@ -687,7 +712,7 @@ func _add_shelf_spot(id: String, amount: int, holder: Node3D, size: Vector3) -> 
 	var short := PartDB.display_name(id)
 	for suffix: String in [" GPU", " CPU", " RAM", " SSD", " PSU", " Board", " Cooler", " Fan", " Card", " Case"]:
 		short = short.trim_suffix(suffix)
-	var tag := Build3D.label(holder, short + ("  x%d" % amount if amount > 1 else ""), Vector3.ZERO, 0.021)
+	var tag := Build3D.label(holder, short + ("  x%d" % amount if amount > 1 else ""), Vector3.ZERO, 0.027 if _roomy else 0.021)
 	if holder.position.y < 0.1:
 		tag.position = Vector3(0, size.y + 0.03, size.z * 0.5 + 0.03)
 	else:

@@ -150,7 +150,7 @@ func _step_out() -> void:
 	_courier.position = PATH[0]
 	_courier.rotation.y = 0.0
 	_figure.task = "carry"
-	_figure.span = 0.42
+	_figure.cargo = Vector3(0.42, 0.26, 0.28)
 	_figure.mood = "smile"
 	_make_box()
 	_leg = 1
