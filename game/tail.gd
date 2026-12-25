@@ -13,6 +13,9 @@ const SEAT_TOP := 0.50 ## Its height, with room for the hair.
 const TIED := 0.42 ## Radians a lock of the sides may part from the middle of the tail.
 const FLOOR := 0.045
 const CURVE := 0.19 ## Radius with which it comes to lie on the floor.
+const GRIP := 6.0 ## How much the floor holds what lies on it.
+const TURNING := 2.5 ## Radians per second a piece may turn there.
+const DRAG := 30.0 ## And how soon it stops there.
 const FASTEST := 3.5 ## Metres per second.
 const RESET := 0.6 ## Metres in one frame from which she was moved and did not walk.
 ## Mood -> how it is held:
@@ -178,6 +181,9 @@ func update(mood: String, pace: float, delta: float) -> void:
 				var long: float = chain.long[i - 1] * size
 				var pull := (at[i - 1] + ways[i - 1] * long - at[i]) * holds[i - 1]
 				speed[i] = (speed[i] + (pull + Vector3.DOWN * GRAVITY * (1.0 - stiffness)) * dt) * calm
+				# By the floor it drags and gets quiet, or the floor and the pieces above push it from side to side for ever.
+				var low := 1.0 - smoothstep(FLOOR, 0.32, at[i].y)
+				speed[i] *= exp(-DRAG * low * dt)
 				var next := at[i] + (speed[i] * dt).limit_length(FASTEST * dt)
 				var free := next
 				# It bends as hair does and never folds: each piece keeps some of the way of the one before.
@@ -192,14 +198,22 @@ func update(mood: String, pace: float, delta: float) -> void:
 					next = at[0] + (next - at[0]).normalized() * long
 				# Pulling a piece back to its distance pulls the one before too. Without that the tip gains speed by itself.
 				if i > 1:
-					speed[i - 1] -= (next - free) * (LINK / dt)
+					speed[i - 1] -= (next - free) * (LINK * (1.0 - low) / dt)
 				if i > 1 or c > 0 or pose == "hide":
 					var clear := _outside(next, hips, body, size, pace, 0.030 if c == 0 else 0.022)
 					if clear != next:
 						next = at[i - 1] + (clear - at[i - 1]).normalized() * long # Aside, and as long as it was.
-				next = at[i - 1] + _over_floor(next - at[i - 1], at[i - 1].y, body) * long
+				next = at[i - 1] + _over_floor(next - at[i - 1], at[i - 1].y, before - at[i - 1], body) * long
+				if low > 0.0:
+					# Each correction above moves the next piece more: down here none turns faster than this.
+					var old := (before - at[i - 1]).normalized()
+					var now := (next - at[i - 1]).normalized()
+					var most := lerpf(40.0, TURNING, low) * dt
+					var turned := old.angle_to(now)
+					if turned > most and turned < 3.1:
+						next = at[i - 1] + old.slerp(now, most / turned) * long
 				at[i] = next
-				speed[i] = ((next - before) / dt).limit_length(FASTEST)
+				speed[i] = ((next - before) / dt).limit_length(lerpf(FASTEST, 1.2, low))
 			if c > 0:
 				_tie(at, middle.at, chain.long, size, body)
 		chain.at = at
@@ -219,18 +233,20 @@ func _tie(at: PackedVector3Array, along: PackedVector3Array, longs: Array, size:
 			own = way.slerp(own, TIED / angle)
 		elif angle >= 3.1:
 			own = way
-		at[i] = at[i - 1] + _over_floor(own, at[i - 1].y, body) * float(longs[i - 1]) * size
+		at[i] = at[i - 1] + _over_floor(own, at[i - 1].y, way, body) * float(longs[i - 1]) * size
 
 
 ## A way that comes down to the floor in a curve and goes on along it, from a point at this height.
-func _over_floor(step: Vector3, height: float, body: Quaternion) -> Vector3:
+## The floor holds it: the harder it is pressed down, the more it keeps the side it `was` lying to, or the tip skids about.
+func _over_floor(step: Vector3, height: float, was: Vector3, body: Quaternion) -> Vector3:
 	var way := step.normalized()
 	var least := -sin(acos(clampf(1.0 - (height - FLOOR) / CURVE, 0.0, 1.0)))
 	if way.y >= least:
 		return way
-	var flat := Vector3(way.x, 0.0, way.z)
 	var back := body * Vector3.BACK
-	flat += Vector3(back.x, 0.0, back.z) * clampf(0.35 - flat.length(), 0.0, 0.35) # Straight down it has no side to go to: backwards.
+	var side := Vector3(was.x, 0.0, was.z)
+	side = side.normalized() if side.length() > 0.2 * was.length() else Vector3(back.x, 0.0, back.z)
+	var flat := Vector3(way.x, 0.0, way.z) + side * minf((least - way.y) * GRIP, GRIP)
 	return flat.normalized() * sqrt(1.0 - least * least) + Vector3(0, least, 0)
 
 

@@ -489,9 +489,12 @@ func _check_seated_tails() -> void:
 		figure.setup(role)
 		figure.set_process(false)
 		figure._habit_left = 900.0
+		figure.tail._flick = 999.0 # Without the flicks it does by itself, which are quick on purpose.
 		var lowest := INF
 		var part := 0.0
 		var fastest := 0.0
+		var restless := 0.0
+		var settled := 0 ## Frames since she last smiled: then she wags.
 		var inside := 0
 		var last := PackedVector3Array()
 		for i in 420:
@@ -513,11 +516,16 @@ func _check_seated_tails() -> void:
 					if middle[k].y < Figure.SEAT - 0.03 and Vector2(middle[k].x, middle[k].z - Figure.SIT_BACK).length() < Tail.SEAT_EDGE - 0.01:
 						inside += 1
 			if not last.is_empty():
-				fastest = maxf(fastest, last[-1].distance_to(middle[-1]) * 60.0)
+				var pace := last[-1].distance_to(middle[-1]) * 60.0
+				fastest = maxf(fastest, pace)
+				settled = settled + 1 if figure.tail.pose == "calm" else 0
+				if i > 210 and i < 300 and settled > 90: # Long seated: nothing moves it but its own sway.
+					restless = maxf(restless, pace)
 			last = middle.duplicate()
 		check(lowest > 0.0, "%s keeps her tail over the floor: %.0f mm" % [role, lowest * 1000.0])
 		check(part < 0.9, "%s keeps the locks of her tail together: %.2f rad" % [role, part])
 		check(fastest < 6.0, "%s's tail does not jump as she sits: %.1f m/s" % [role, fastest])
+		check(restless < 1.5, "%s's tail is quiet while she sits: %.1f m/s" % [role, restless])
 		check(inside == 0, "%s's tail is not in the stool: %d" % [role, inside])
 		figure.free()
 

@@ -3,7 +3,7 @@ extends RefCounted
 ## Shortcuts to try the game quickly, for the F2 menu. They go through the same state as playing does, so whatever
 ## follows from them (the van, the girls at work, the breaker) is the real thing. Debug builds only.
 
-const PAGES: Array[String] = ["Money and time", "Things that go wrong", "Unlock", "Tasks"]
+const PAGES: Array[String] = ["Money and time", "Things that go wrong", "Unlock", "Tasks and crew"]
 const LIST: Array[Array] = [ ## [id, page, name]
 	["money_1", 0, "+ $1,000"], ["money_2", 0, "+ $20,000"], ["broke", 0, "Lose all the money"],
 	["minute", 0, "Skip 1 minute"], ["ten", 0, "Skip 10 minutes"], ["deliver", 0, "Deliver the order now"],
@@ -11,8 +11,8 @@ const LIST: Array[Array] = [ ## [id, page, name]
 	["mail", 0, "Three new letters"], ["jobs", 0, "Finish the clients' jobs"],
 	["trip", 1, "Trip the breaker"], ["outage", 1, "Cut the internet"], ["mess", 1, "Throw things on the floor"],
 	["dust", 1, "Fill the PC with dust"], ["wear", 1, "Wear the PC out"], ["heat", 1, "Heat the PC"], ["heatwave", 1, "Heatwave"], ["blackout", 1, "Blackout"], ["viral", 1, "Gone viral"], ["hike", 1, "Price rise"], ["inbox", 2, "Users write 5 sentences"], ["bargains", 2, "New used parts"], ["fix", 1, "Fix everything"],
-	["build", 2, "Build the PC and turn it on"], ["parts", 2, "One of every part"], ["known", 2, "Everyone asks for work"], ["visit", 2, "A candidate arrives now"], ["hire", 2, "Hire everyone"],
-	["fire", 2, "Dismiss everyone"], ["blubi", 2, "Blubi: next stage"], ["blubi_0", 2, "Blubi: first stage"], ["rack", 2, "Rack with a server"], ["power", 2, "Better circuit and cooling"], ["workshop", 2, "Move to the workshop or back"],
+	["build", 2, "Build the PC and turn it on"], ["parts", 2, "One of every part"], ["known", 3, "Everyone asks for work"], ["visit", 3, "A candidate arrives now"], ["hire", 3, "Hire everyone"],
+	["fire", 3, "Dismiss everyone"], ["blubi", 2, "Blubi: next stage"], ["blubi_0", 2, "Blubi: first stage"], ["rack", 2, "Rack with a server"], ["power", 2, "Better circuit and cooling"], ["workshop", 2, "Move to the workshop or back"],
 	["task", 3, "Finish the next task"], ["tasks", 3, "Finish every task"], ["forget", 3, "Forget every task"],
 ]
 const LESSON := ["the cat", "the dog", "a bird", "my robot", "the girl", "the fish"]

@@ -357,6 +357,10 @@ func _menus() -> void:
 	check(sim.money >= money + 24.0 and "sign" in sim.tasks.claimed, "a prize is collected")
 	await _press("debug")
 	check(main.debug.visible and not main.notebook.visible, "F2 opens the shortcuts instead")
+	await _frames(2)
+	for id: String in main.debug.buttons:
+		var button: Button = main.debug.buttons[id]
+		check(button.get_global_rect().end.y < 720.0, "F2: %s is on the screen, ends at %d" % [id, button.get_global_rect().end.y])
 	money = sim.money
 	(main.debug.buttons["money_1"] as Button).pressed.emit()
 	check(sim.money >= money + 999.0, "F2 gives money")
