@@ -10,7 +10,7 @@ const TABS := [ ## [tab, categories]
 	["Graphics", ["gpu"]], ["Power", ["psu"]], ["Fans", ["fan"]], ["Room", []], ["Server rack", ["switch", "node", "accel"]],
 ]
 const STATS := [ ## [key, label]
-	["tf", "speed TF"], ["ram", "memory GB"], ["cooling", "cooling"], ["capacity", "supplies W"],
+	["tf", "speed TF"], ["ram", "memory GB"], ["cooling", "cools W"], ["capacity", "supplies W"],
 	["gpu_slots", "GPU slots"], ["bays", "card slots"], ["ai_slots", "AIs held"], ["rent", "earns $/min"],
 ]
 const INK := Paper.INK
@@ -21,6 +21,7 @@ const RED := Paper.RED
 var sim: GameSim
 var _tab := 0
 var _grid := GridContainer.new()
+var _heat := Label.new() ## Over the cards of the room: the heat it gets and what it can take.
 var _scroll := ScrollContainer.new()
 var _tabs: Array[Button] = []
 var _cards: Array[Dictionary] = [] ## {price, buy, owned, warning, spec}
@@ -55,12 +56,21 @@ func setup(p_sim: GameSim) -> void:
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_grid.add_theme_constant_override("h_separation", 14)
 	_grid.add_theme_constant_override("v_separation", 14)
-	_scroll.add_child(_grid)
+	var sheet := VBoxContainer.new()
+	sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sheet.add_theme_constant_override("separation", 10)
+	_scroll.add_child(sheet)
+	_heat.add_theme_font_size_override("font_size", 23)
+	sheet.add_child(_heat)
+	sheet.add_child(_grid)
 
 
 func refresh() -> void:
 	if _cards.is_empty():
 		_open(_tab)
+	_heat.visible = (TABS[_tab][1] as Array).is_empty()
+	_heat.text = Lang.t("Heat: %s W of the %s W this room can take", [Hud._thousands(sim.heat_load()), Hud._thousands(sim.heat_limit())])
+	_heat.add_theme_color_override("font_color", RED if sim.heat_load() > sim.heat_limit() else INK)
 	for card in _cards:
 		var spec: Dictionary = card.spec
 		var owned: int = spec.owned.call()
@@ -71,7 +81,7 @@ func refresh() -> void:
 		var coming := sim.delivery.orders.count(spec.photo)
 		var lines: Array[String] = []
 		if owned > 0:
-			lines.append(Lang.t("you have %d", [owned]))
+			lines.append(Lang.t("you have %d of %d", [owned, spec.most]) if spec.has("most") else Lang.t("you have %d", [owned]))
 		if coming > 0:
 			lines.append(Lang.t("%d on the way", [coming]))
 		(card.owned as Label).text = "\n".join(lines)
@@ -89,8 +99,10 @@ func _open(tab: int) -> void:
 	_cards.clear()
 	var specs := _room() if (TABS[tab][1] as Array).is_empty() else _parts(TABS[tab][1])
 	if TABS[tab][0] == "Server rack":
-		specs.push_front(_spec("42U server rack", GameSim.RACK_PRICE, "", [["server bays", 4.0, 1.0]], Lang.t("its own %d W line", [int(Rack.FEED_WATTS)]),
-			sim.buy_rack, func() -> bool: return sim.rack.owned))
+		var rack := _spec("42U server rack", GameSim.RACK_PRICE, "", [["server bays", 4.0, 1.0]], Lang.t("its own %d W line", [int(Rack.FEED_WATTS)]),
+			sim.buy_rack, func() -> bool: return sim.rack.frames >= Places.racks(sim.home), func() -> int: return sim.rack.live)
+		rack.most = Places.racks(sim.home)
+		specs.push_front(rack)
 	for spec in specs:
 		_add_card(spec)
 	refresh()
@@ -111,11 +123,12 @@ func _parts(categories: Array) -> Array[Dictionary]:
 			for stat: Array in STATS:
 				var value := PartDB.stat(id, stat[0])
 				if value > 0.0:
+					var many := GameSim.heat_held(1.0) if stat[0] == "cooling" else 1.0 # Told in watts of machines.
 					var best := value
 					for other: String in PartDB.all():
 						if PartDB.category(other) == category:
 							best = maxf(best, PartDB.stat(other, stat[0]))
-					stats.append([stat[1], value, value / best])
+					stats.append([stat[1], value * many if many == 1.0 else floorf(value * many), value / best])
 			var note := Lang.t("uses %d W", [int(PartDB.stat(id, "watts"))]) if PartDB.stat(id, "watts") > 0.0 else ""
 			if PartDB.text(id, "socket") != "":
 				note += "   " + Lang.t("socket %s", [PartDB.text(id, "socket")])
@@ -132,14 +145,43 @@ func _parts(categories: Array) -> Array[Dictionary]:
 
 
 func _room() -> Array[Dictionary]:
-	return [
-		_spec("Box fan", float(GameSim.BOX_FAN.price), "", [["cooling", float(GameSim.BOX_FAN.cooling), 0.4]], Lang.t("uses %d W, up to %d", [int(GameSim.BOX_FAN.watts), GameSim.BOX_FAN.max]),
+	var list: Array[Dictionary] = [
+		_spec("Box fan", float(GameSim.BOX_FAN.price), "", _cools(float(GameSim.BOX_FAN.cooling)), _cooler_note(GameSim.BOX_FAN),
 			sim.buy_box_fan, func() -> bool: return sim.box_fans >= int(GameSim.BOX_FAN.max), func() -> int: return sim.box_fans),
-		_spec("Cooling unit", float(GameSim.COOLING_UNIT.price), "ac_gale_glacier_30", [["cooling", float(GameSim.COOLING_UNIT.cooling), 1.0]], Lang.t("uses %d W", [int(GameSim.COOLING_UNIT.watts)]),
+		_spec("Cooling unit", float(GameSim.COOLING_UNIT.price), "ac_gale_glacier_30", _cools(float(GameSim.COOLING_UNIT.cooling)), _cooler_note(GameSim.COOLING_UNIT),
 			sim.buy_cooling_unit, func() -> bool: return sim.cooling_unit),
-		_spec("240 V circuit", GameSim.CIRCUIT_UPGRADE_PRICE, "", [["breaker W", float(Places.LIST[sim.home].circuit[1]), 1.0]], "the breaker stops tripping so soon",
+		_spec("240 V circuit", float(Places.LIST[sim.home].wire), "", [["breaker W", float(Places.LIST[sim.home].circuit[1]), 1.0]], "the breaker stops tripping so soon",
 			sim.buy_circuit_upgrade, func() -> bool: return sim.circuit_upgraded),
 	]
+	if not Places.hall(sim.home):
+		return list
+	for id: String in Fittings.LIST:
+		var it: Dictionary = Fittings.LIST[id]
+		var note := Lang.t(it.note)
+		if float(it.cooling) > 0.0:
+			note = _cooler_note(it)
+		elif float(it.watts) > 0.0:
+			note = Lang.t("uses %d W", [int(it.watts)])
+		match id:
+			"battery": note += ", " + Lang.t("%d racks keep running for %d seconds", [Fittings.BATTERY_RACKS, int(Fittings.BATTERY_LASTS)])
+			"generator": note = Lang.t("%s W more; starts %d seconds after a blackout and turns everything back on", [Hud._thousands(Fittings.GENERATOR_WATTS), int(Fittings.GENERATOR_STARTS)])
+		if id != "aisle":
+			note += ". " + Lang.t("It arrives without connecting.")
+		var card := _spec(it.name, float(it.price), "garage/hall_" + id, _cools(float(it.cooling)), note,
+			sim.buy_fitting.bind(id), func() -> bool: return sim.fittings.count(id, sim) >= int(it.max), func() -> int: return sim.fittings.count(id, sim))
+		card.most = int(it.max)
+		list.append(card)
+	return list
+
+
+## The bar of a cooling machine, next to the best one that can stand here.
+func _cools(cooling: float) -> Array:
+	var best := float(Fittings.LIST.crac.cooling) if Places.hall(sim.home) else float(GameSim.COOLING_UNIT.cooling)
+	return [["cools W", floorf(GameSim.heat_held(cooling)), cooling / best]] if cooling > 0.0 else []
+
+
+static func _cooler_note(machine: Dictionary) -> String:
+	return Lang.t("keeps %s W of machines cool, uses %d W", [Hud._thousands(GameSim.heat_held(float(machine.cooling))), int(machine.watts)])
 
 
 func _add_card(spec: Dictionary) -> void:
@@ -190,9 +232,9 @@ func _add_card(spec: Dictionary) -> void:
 		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(bar)
 		var number := _line("%.1f" % stat[1] if fmod(stat[1], 1.0) > 0.0 else "%d" % int(stat[1]), 21, CHALK, row)
-		number.custom_minimum_size.x = 46
+		number.custom_minimum_size.x = 52
 		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_line(spec.note, 19, FADED, column)
+	_line(spec.note, 19, FADED, column).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var warning := _line("", 19, RED, column)
 
 	var bottom := HBoxContainer.new()
@@ -246,12 +288,12 @@ func _photo(id: String) -> Texture2D:
 	view.transparent_bg = true
 	view.msaa_3d = Viewport.MSAA_4X
 	add_child(view)
-	var model := Build3D.sharpen(Build3D.part(view, id))
+	var model := Garage.dressed(view, id.trim_prefix("garage/")) if id.begins_with("garage/") else Build3D.sharpen(Build3D.part(view, id))
 	var box := Build3D.bounds(model)
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	var centre := box.get_center()
-	var from := (Vector3(-1.0, 0.45, 0.8) if PartDB.category(id) == "case" else Vector3(0.7, 0.75, 1.0)).normalized()
+	var from := (Vector3(-1.0, 0.45, 0.8) if PartDB.has(id) and PartDB.category(id) == "case" else Vector3(0.7, 0.75, 1.0)).normalized()
 	view.add_child(camera)
 	camera.look_at_from_position(centre + from * 3.0, centre)
 	# Size the frame to the corners of the box as the camera sees them.

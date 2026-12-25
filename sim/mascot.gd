@@ -22,6 +22,7 @@ const WATCH_WAIT: Array[float] = [30.0, 22.0, 15.0, 9.0] ## Seconds to bring the
 const LINES := { ## key -> what she says at stage 1, at stage 2, and from stage 3 with numbers
 	"build": ["I think this comes next: %s", "%s", "%s"],
 	"breaker": ["The lights went out. The switch is in the grey box on the wall.", "The breaker tripped. You can reset it on the wall.", "The breaker tripped at %d W. Use less, then reset it."],
+	"circuit": ["Some of the lights went out: %s. The switch is in the grey box on the wall.", "The %s circuit is out. You can reset it at the panel.", "The %s circuit tripped at %d W. Switch something off or make it bigger, then reset it."],
 	"offline": ["The router light is red. Could you restart it?", "The internet is down. Restart the router and the users come back.", "The line is down and %d users are not paying. Restart the router."],
 	"broke": ["We ran out of money. The PC could work for someone else for a while.", "We are out of money. Rent the PC out until we recover.", "No money: the crew stopped and the PC runs at half speed. Renting it out pays $%.1f/min."],
 	"hot": ["It is getting hot in here. Shall we open the garage door?", "The PC is too hot. Open the garage door or cool it down.", "%.0f °C: we only run at %d%% speed. Open the door, wipe the dust or use Eco."],
@@ -70,7 +71,7 @@ func learn(score: float) -> bool:
 
 
 func tick(sim: GameSim, delta: float, rng: RandomNumberGenerator) -> void:
-	if quiet:
+	if quiet or sim.moving.busy():
 		return
 	if doing("clean"):
 		sim.upkeep.dust = maxf(0.0, sim.upkeep.dust - SWEEP[stage] / 60.0 * delta)
@@ -145,7 +146,7 @@ func help_target(sim: GameSim) -> String:
 	if task == "watch" or (task == "follow" and stage >= 3):
 		if not sim.upkeep.online:
 			return "router"
-		if sim.tripped and sim.circuit_load() <= sim.circuit_limit():
+		if sim.power.to_reset(sim) != "":
 			return "breaker"
 	if task == "clean" or (task == "follow" and stage >= 2):
 		return "mess:%d" % sim.upkeep.mess[0] if not sim.upkeep.mess.is_empty() else ""
@@ -156,7 +157,7 @@ func _fix(sim: GameSim, job: String) -> void:
 	match job.get_slice(":", 0):
 		"mess": sim.upkeep.mess.pop_front()
 		"router": sim.upkeep.online = true
-		"breaker": sim.tripped = false
+		"breaker": sim.power.mend(sim)
 	sim.happened.emit("helped", {"job": job})
 	sim.changed.emit()
 
@@ -177,7 +178,10 @@ func _diagnose(sim: GameSim) -> Array:
 	var item := sim.model()
 	var up := sim.upkeep
 	if sim.tripped:
-		return ["breaker", [int(sim.circuit_limit())], "breaker"]
+		return ["breaker", [int(sim.mains())], "breaker"]
+	if not sim.power.out.is_empty():
+		var id: String = sim.power.out[0]
+		return ["circuit", [Lang.t(Power.NAMES[id]), int(sim.power.limit(id, sim))], "breaker"]
 	if sim.published.is_empty() and (not sim.powered or sim.held != ""):
 		var step := sim.guide()
 		return ["build", [step.text], step.target]

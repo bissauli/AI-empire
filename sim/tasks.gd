@@ -44,6 +44,13 @@ const LIST: Array[Dictionary] = [
 	{"id": "vision", "page": 3, "prize": 40, "text": "Teach an AI to see your drawings", "how": "Computer, More, Vision. Draw two things or more, a few times each. It needs 8 GB of RAM."},
 	{"id": "maze", "page": 3, "prize": 60, "text": "Teach an AI your maze", "how": "Computer, More, Maze. Build it and let it practise. It needs 16 GB of RAM."},
 	{"id": "home", "page": 5, "prize": 150, "text": "Move into a bigger place", "how": "Computer, Homes. Your machines go with you; plug them back in."},
+	{"id": "move", "page": 5, "prize": 40, "text": "Help on moving day", "how": "When you move, carry boxes to the truck and put them in their place. Hiyori does the heavy ones."},
+	{"id": "warehouse", "page": 5, "prize": 500, "text": "Move into the warehouse", "how": "Computer, Homes. It has room for 16 racks and the power for them."},
+	{"id": "fitting", "page": 5, "prize": 100, "text": "Install an air conditioner in the warehouse", "how": "It is in the shop when you live there. Many servers make a lot of heat."},
+	{"id": "line", "page": 5, "prize": 60, "text": "Give the cooling a circuit of its own", "how": "At the breaker panel. When the PC trips its breaker, the fans go on. In the warehouse, make that circuit bigger."},
+	{"id": "filter", "page": 5, "prize": 30, "text": "Clean the filter of a cooler", "how": "In the warehouse. A dirty filter takes up to 45% of what the machine cools."},
+	{"id": "dark", "page": 5, "prize": 200, "text": "Get through a blackout without a server going off", "how": "Batteries keep 8 racks on each for a while, and a generator takes 8 seconds to start."},
+	{"id": "racks", "page": 5, "prize": 400, "text": "Have 4 racks in the warehouse", "how": "Buy them one by one. Each brings its own power line."},
 	{"id": "goal", "page": 5, "prize": 250, "text": "Publish an AI with a score of 8", "how": "More memory, more sentences that look alike, and patience."},
 ]
 
@@ -92,6 +99,10 @@ func _is_so(id: String, sim: GameSim) -> bool:
 		"interview", "hire": return not sim.crew.hired.is_empty()
 		"rack": return sim.rack.owned
 		"home": return sim.owned_places.size() > 1
+		"warehouse": return Places.hall(sim.home)
+		"fitting": return sim.fittings.counts.values().any(func(here: Dictionary) -> bool: return int(here.get("wall_ac", 0)) + int(here.get("crac", 0)) > 0)
+		"line": return sim.power.levels.values().any(func(here: Dictionary) -> bool: return int(here.get("cooling", 0)) > 0)
+		"racks": return Places.hall(sim.home) and sim.rack.live >= 4
 		"server": return sim.rack.online() > 0
 		"goal": return sim.garage_done
 	return false

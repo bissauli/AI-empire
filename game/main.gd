@@ -17,11 +17,13 @@ var terminal: Terminal
 var pause := PauseMenu.new()
 var orders := Orders.new()
 var notebook := Notebook.new()
+var panel := PanelSheet.new() ## Of the breakers and the cooling.
 var debug: DebugMenu ## Only in debug builds.
 var quality := Quality.new()
 var chatter := Chatter.new()
 var sitting := Sitting.new()
 var interview := Interview.new()
+var card := MovingCard.new() ## Over everything while one drives to the new home.
 var blubi: Blubi
 var _focus: Hotspot
 var _focus_node: Node3D
@@ -42,6 +44,11 @@ func _ready() -> void:
 	add_child(orders)
 	add_child(notebook)
 	notebook.closed.connect(_capture)
+	var above := CanvasLayer.new()
+	above.layer = notebook.layer
+	add_child(above)
+	above.add_child(panel)
+	panel.closed.connect(_capture)
 	notebook.claimed.connect(func(id: String) -> void:
 		act(sim.claim_task.bind(id))
 		Sfx.play("success"))
@@ -56,6 +63,8 @@ func _ready() -> void:
 	add_child(chatter)
 	add_child(sitting)
 	add_child(interview)
+	add_child(card)
+	card.over.connect(_capture)
 	interview.closed.connect(func() -> void:
 		hud.set_overlay_hidden(false)
 		_capture()
@@ -110,6 +119,7 @@ func _start(p_sim: GameSim) -> void:
 	sim = p_sim
 	sim.delivery.enabled = true
 	sim.delivery.boxed = true
+	sim.moving.enabled = true
 	sim.market.enabled = true
 	sim.events.enabled = true
 	_focus = null
@@ -117,6 +127,7 @@ func _start(p_sim: GameSim) -> void:
 	garage = Garage.new()
 	add_child(garage)
 	garage.setup(sim)
+	_build_moving()
 	terminal = Terminal.new()
 	add_child(terminal)
 	terminal.setup(sim)
@@ -125,6 +136,7 @@ func _start(p_sim: GameSim) -> void:
 		hud.toast(reason)
 		Sfx.play("error"))
 	garage.terminal_requested.connect(_open_terminal)
+	garage.panel_asked.connect(func() -> void: _open_menu.call_deferred(panel))
 	garage.crew.interviewed.connect(_open_interview)
 	blubi = Blubi.new()
 	add_child(blubi)
@@ -137,6 +149,30 @@ func _start(p_sim: GameSim) -> void:
 	_quiet = sim.mascot.quiet
 	_task = sim.mascot.task
 	_refresh()
+
+
+func _build_moving() -> void:
+	var view := MovingView.new()
+	garage.moving = view
+	garage.add_child(view)
+	view.setup(garage)
+	view.boarding.connect(_board)
+
+
+## The player gets in the truck: the rest happens behind the card.
+func _board() -> void:
+	if card.busy():
+		return
+	player.enabled = false
+	player.velocity = Vector3.ZERO
+	card.play(_place_name(sim.moving.from), _place_name(sim.moving.to), func() -> void:
+		var reason := sim.moving.board(sim)
+		if reason != "":
+			hud.toast(reason))
+
+
+func _place_name(id: String) -> String:
+	return Lang.t(str(Places.LIST[id].name))
 
 
 ## The player appears inside, where a game starts.
@@ -163,7 +199,9 @@ func _move_house() -> void:
 	garage = Garage.new()
 	add_child(garage)
 	garage.setup(sim)
+	_build_moving()
 	garage.terminal_requested.connect(_open_terminal)
+	garage.panel_asked.connect(func() -> void: _open_menu.call_deferred(panel))
 	garage.crew.interviewed.connect(_open_interview)
 	blubi = Blubi.new()
 	add_child(blubi)
@@ -172,17 +210,26 @@ func _move_house() -> void:
 	blubi.called.connect(_open_orders)
 	terminal.rebuild()
 	_arrive()
+	if sim.moving.busy(): # Out of the truck, in front of the open door.
+		player.position = Vector3(-0.95, 0.02, 4.45)
+		player.camera.rotation = Vector3(-0.05, 0, 0)
+		garage._move_door(1.0)
 	_refresh()
 	hud.set_overlay_hidden(false)
-	_capture()
-	hud.toast(Lang.t("Moved in: %s. Plug your machines back in.", [Lang.t(Places.LIST[sim.home].name)]), true)
+	if card.busy():
+		player.enabled = false
+	else:
+		_capture()
+	if not sim.moving.busy():
+		hud.toast(Lang.t("Moved in: %s. Plug your machines back in.", [_place_name(sim.home)]), true)
 	save()
 
 
 func _process(delta: float) -> void:
 	if pause.visible:
 		return
-	sim.tick(delta)
+	if not card.busy():
+		sim.tick(delta)
 	_check_lock(delta)
 	chatter.update(delta, _playing() or _at_computer() or _menu() != null, _at_computer())
 	if _dirty:
@@ -203,13 +250,15 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if card.busy():
+		return
 	if event.is_action_pressed("ui_cancel"):
 		if terminal.visible:
 			terminal.close()
 		elif sitting.busy():
 			sitting.stand()
 		elif _menu() != null:
-			_menu().close()
+			_menu().call("close")
 		elif pause.visible:
 			pause.close()
 		else:
@@ -239,7 +288,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed:
 			sitting.skip()
 		return
-	if notebook.visible or (debug != null and debug.visible):
+	if notebook.visible or panel.visible or (debug != null and debug.visible):
 		return
 	if orders.visible:
 		if orders.press(event):
@@ -453,17 +502,17 @@ func _open_orders() -> void:
 
 
 ## The menu over the garage, if there is one: Blubi's, the tasks or the shortcuts.
-func _menu() -> CanvasLayer:
-	for menu: CanvasLayer in [orders, notebook, debug, interview]:
-		if menu != null and menu.visible:
+func _menu() -> Node:
+	for menu: Node in [orders, notebook, panel, debug, interview]:
+		if menu != null and menu.get("visible"):
 			return menu
 	return null
 
 
-func _open_menu(menu: CanvasLayer) -> void:
-	for other: CanvasLayer in [orders, notebook, debug]:
+func _open_menu(menu: Node) -> void:
+	for other: Node in [orders, notebook, panel, debug]:
 		if other != null and other != menu:
-			other.visible = false
+			other.set("visible", false)
 	player.enabled = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	menu.call("open", sim)
@@ -500,7 +549,31 @@ func _on_happened(kind: String, data: Dictionary) -> void:
 			hud.toast(Lang.t("It overheated and shut down."))
 		"stage": Sfx.play("done", -3.0)
 		# Later, not now: whatever asked for the move is still running.
-		"moved": _move_house.call_deferred()
+		"moved":
+			if sim.moving.busy() and not card.busy(): # They were asked to hurry.
+				card.play(_place_name(sim.moving.from), _place_name(sim.moving.to), Callable(), true)
+			_move_house.call_deferred()
+		"moving":
+			match data.stage:
+				"coming": hud.toast(Lang.t("Hiyori is on her way with the truck."), true)
+				"loading":
+					Sfx.play("done", -3.0)
+					hud.toast(Lang.t("The truck is here. Carry the boxes to it."), true)
+				"ready":
+					Sfx.play("success", -4.0)
+					hud.toast(Lang.t("Everything is in the truck. Get in."), true)
+		"settled":
+			if sim.moving.enabled:
+				Sfx.play("success", -2.0)
+				hud.toast(Lang.t("Everything is in its place.") if sim.plugged or sim.rig.part_in("psu") == "" else Lang.t("Everything is in its place. Plug the computer in."), true)
+				_autosave = minf(_autosave, 1.0)
+		"strain": hud.toast(Lang.t("The %s circuit is almost at its limit.", [Lang.t(Power.NAMES[data.circuit])]))
+		"circuit":
+			Sfx.play("breaker")
+			hud.toast(Lang.t("The %s circuit is out: reset it at the panel.", [Lang.t(Power.NAMES[data.circuit])]))
+		"generator":
+			Sfx.play("power_on")
+			hud.toast(Lang.t("The generator started: everything is back on."), true)
 		"ordered": hud.toast(Lang.t("Ordered. The courier is on the way."), true)
 		"delivery":
 			Sfx.play("done", -3.0)

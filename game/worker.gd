@@ -4,6 +4,7 @@ extends Node3D
 ## What has to be done comes from GameSim.crew.job(); she only shows it.
 
 const SPEED := 1.25
+const HASTE := 1.7 ## Metres per second to catch up with the others on moving day.
 const TURN := 6.0 ## Radians per second at most.
 const ROOM := 0.95 ## Metres from which she starts going round somebody.
 const CHATTY := ["tablet", "write", "measure"] ## Work she can talk over; anywhere else she would block the player's aim.
@@ -21,10 +22,15 @@ var spot: Hotspot
 var speaking := 0.0 ## Seconds left of moving her mouth.
 var feeling := "" ## The face she keeps during an interview, or "".
 var visiting := false ## She comes or goes, or waits on the stool: she has no place here yet.
+var led := false ## Moving day: MovingView says where she is at each moment.
+var pushing := false ## She has a trolley in her hands.
+var hasty := false
 var _garage: Garage
 var _figure := Figure.new()
 var _goal := Vector3.ZERO
 var _aim := Vector3.ZERO ## What she faces once there.
+var _via: Array[Vector3] = [] ## Points on the way there, through the doors.
+var _led_task := ""
 var _busy := false
 var _greeted := false
 var _wave := 0.0
@@ -64,10 +70,39 @@ func hired() -> bool:
 ## `at`: where to stand. `toward`: what to look at. INF goes back home. `task`: what her hands do there, at `point`.
 func send(at: Vector3, toward: Vector3, task: String = "", point: Vector3 = Vector3.INF) -> void:
 	_busy = at != Vector3.INF
-	_goal = at if _busy else home
+	led = false
+	var goal := at if _busy else home
+	if goal != _goal:
+		_goal = goal
+		_via.clear()
+		if not visiting:
+			_via = CrewView.way(position, goal, Places.hall(_garage.sim.home))
 	_aim = toward if _busy else facing
 	_task = task
 	_point = point
+
+
+## Moving day: she is at `at` going towards `way`, as the simulation says, and her feet go as fast as she does.
+func follow(at: Vector3, way: Vector3, task: String, delta: float) -> void:
+	led = true
+	_busy = true
+	_led_task = task
+	_via.clear()
+	_goal = at
+	_aim = at + way * 2.0
+	var was := position
+	position = position.move_toward(at, 2.4 * delta)
+	_figure.pace = position.distance_to(was) / delta if delta > 0.0 else 0.0
+	_face(way, delta)
+
+
+## How far she still has to turn to look towards `way`, in radians.
+func off_course(way: Vector3) -> float:
+	return absf(angle_difference(rotation.y, atan2(-way.x, -way.z)))
+
+
+func figure() -> Figure:
+	return _figure
 
 
 ## On the stool behind her, or up again. She does not walk until she is up.
@@ -115,7 +150,7 @@ func spare() -> bool:
 
 
 func at_work() -> bool:
-	return _busy and _flat(_goal - position).length() < 0.12
+	return _busy and _via.is_empty() and _flat(_goal - position).length() < 0.12
 
 
 ## Good news: she wags. With `hello` she also waves.
@@ -137,12 +172,16 @@ func _process(delta: float) -> void:
 	_shame -= delta
 	_wave -= delta
 	_joy -= delta
-	var way := _flat(_goal - position)
+	while not _via.is_empty() and _flat(_via[0] - position).length() < 0.25:
+		_via.pop_front()
+	var way := _flat((_goal if _via.is_empty() else _via[0]) - position)
 	var camera := get_viewport().get_camera_3d()
 	var eye := camera.global_position if camera != null else position + Vector3.FORWARD
 	var near := _flat(eye - position)
 	_figure.visible = near.length() > 0.34 # Never the inside of her head.
-	if _figure.sat > 0.0:
+	if led:
+		pass
+	elif _figure.sat > 0.0:
 		_figure.pace = move_toward(_figure.pace, 0.0, delta * 5.0)
 	elif way.length() > 0.08:
 		var step := way.normalized()
@@ -153,14 +192,14 @@ func _process(delta: float) -> void:
 			step = _around_others(step)
 		# Turns first and walks after, so that she never goes sideways.
 		var ahead := maxf(0.0, (-global_basis.z).dot(step))
-		_figure.pace = move_toward(_figure.pace, SPEED * smoothstep(0.3, 0.9, ahead), delta * 4.0)
+		_figure.pace = move_toward(_figure.pace, (HASTE if hasty else SPEED) * smoothstep(0.3, 0.9, ahead), delta * 4.0)
 		position += step * minf(_figure.pace * delta, way.length())
 		_face(step, delta)
 	else:
 		_figure.pace = move_toward(_figure.pace, 0.0, delta * 5.0)
 		_face(_flat(_aim - position), delta) # Only head and eyes follow the player, who may walk round her.
-	_figure.task = _task if at_work() else "carry" if _cargo != null else ""
-	_figure.focus = _point if at_work() else Vector3.INF
+	_figure.task = _led_task if led else "push" if pushing else _task if at_work() else "carry" if _cargo != null else ""
+	_figure.focus = _point if at_work() and not led else Vector3.INF
 	_figure.talking = speaking > 0.0
 	var aside := absf(to_local(Vector3(eye.x, position.y, eye.z)).signed_angle_to(Vector3.FORWARD, Vector3.UP))
 	_sees = near.length() < 3.5 and aside < SEES + (0.15 if _sees else 0.0)
@@ -179,7 +218,7 @@ func _process(delta: float) -> void:
 	_figure.mood = "scolded" if _shame > 0.0 else "sad" if _garage.sim.broke and hired() else "happy" if _wave > 0.0 or _joy > 0.0 else "smile" if speaking > 0.0 else ""
 	if feeling != "":
 		_figure.mood = feeling
-	var target := to_local(eye if _sees and not at_work() else _aim + Vector3(0, 0.9, 0)) - _figure.eyes()
+	var target := to_local(eye if _sees and not at_work() and (not led or _led_task == "") else _aim + Vector3(0, 0.9, 0)) - _figure.eyes()
 	if _cargo != null:
 		_cargo.position = _figure.cargo_at
 	_figure.look = Vector2(atan2(-target.x, -target.z), atan2(target.y, Vector2(target.x, target.z).length())) if _flat(target).length() > 0.05 else Vector2.ZERO

@@ -27,7 +27,7 @@ func expects(category: String) -> bool:
 
 
 func tick(sim: GameSim, delta: float) -> void:
-	if wait > 0.0:
+	if wait > 0.0 and not sim.moving.busy(): # On moving day she has the truck.
 		wait -= delta
 		if wait <= 0.0:
 			sim.happened.emit("delivery", {})

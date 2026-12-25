@@ -46,6 +46,7 @@ func _ready() -> void:
 	_box.add_theme_stylebox_override("panel", sheet)
 	_root.add_child(_box)
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_text.clip_text = true # Its height is the one of _lay_out: before its first frame it would wrap at no width, and be very tall.
 	_text.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
 	Paper.write(_text, Paper.hand(), SIZE, Paper.PEN)
 	_text.add_theme_constant_override("line_spacing", int(LINE - Paper.hand().get_height(SIZE)))

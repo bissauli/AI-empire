@@ -6,7 +6,10 @@ extends Node3D
 enum {AWAY, DRIVING_IN, WALKING_IN, WAITING, THANKING, WALKING_OUT, DRIVING_OFF}
 
 const PARKED := Vector3(0.45, 0.0, 5.5)
-const OFF := 12.0 ## Metres along the road where the truck is out of sight.
+const ARCH_IN := 16.0 ## Inside the arch where the street begins and in the tunnel where it ends, in the town's space.
+const ARCH_OUT := -41.5
+const FAST := 9.0 ## Metres per second along the street.
+const BRAKE := 4.0
 const PATH: Array[Vector3] = [Vector3(-0.35, 0, 4.35), Vector3(0.0, 0, 3.2), Vector3(0.35, 0, 2.15)]
 const SPEED := 1.2
 const THANKS := 2.6
@@ -27,6 +30,7 @@ var _time := 0.0
 
 func setup(garage: Garage) -> void:
 	_garage = garage
+	_garage.traffic.append(_truck)
 	_build_truck()
 	add_child(_truck)
 	_truck.visible = false
@@ -83,14 +87,16 @@ func _go(to: int) -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	var sim := _garage.sim
+	if sim.moving.stage in ["loading", "ready", "unloading"] and state != AWAY: # She already came back with the big one.
+		vanish()
 	_body.disabled = not (state in [WALKING_IN, WAITING, THANKING, WALKING_OUT] and (not _body.disabled or _clear_of_player()))
 	match state:
 		AWAY:
-			if sim.delivery.arrived():
+			if sim.delivery.arrived() and not sim.moving.busy() and not (_garage.moving != null and _garage.moving.call("in_street")):
 				_truck.visible = true
 				_go(DRIVING_IN)
 		DRIVING_IN:
-			if _drive(clampf(_time / 2.5, 0.0, 1.0), OFF, delta):
+			if _drive(_way_in() - _time, 1.0, delta):
 				_step_out()
 		WALKING_IN:
 			if _walk(delta, 1):
@@ -116,27 +122,56 @@ func _process(delta: float) -> void:
 				_box.queue_free()
 				_go(DRIVING_OFF)
 		DRIVING_OFF:
-			if _drive(1.0 - clampf(_time / 2.5, 0.0, 1.0), -OFF, delta):
+			if _drive(_time, -1.0, delta) or _truck.position.x < ARCH_OUT - Places.x(sim.home):
 				_truck.visible = false
 				_go(AWAY)
 
 
-## So that it does not turn solid around someone standing where it parked.
 func _clear_of_player() -> bool:
-	var camera := get_viewport().get_camera_3d()
+	return clear_of(get_viewport().get_camera_3d(), PARKED, Vector2(2.0, 1.05))
+
+
+## So that nothing turns solid around someone standing where it parked. `half`: its size and some room, to each side.
+static func clear_of(camera: Camera3D, at: Vector3, half: Vector2) -> bool:
 	if camera == null:
 		return true
-	var at := camera.global_position - PARKED
-	return absf(at.x) > 2.0 or absf(at.z) > 1.05
+	var gap := camera.global_position - at
+	return absf(gap.x) > half.x or absf(gap.z) > half.y
 
 
-## `near`: 0 out of sight, 1 parked. Returns true when the move is over.
-func _drive(near: float, side: float, delta: float) -> bool:
-	var at := PARKED + Vector3(side * pow(1.0 - near, 2.0), 0, 0)
+## Metres from its place of something that stops in `seconds`, or started that long ago.
+static func road(seconds: float) -> float:
+	var soft := FAST / BRAKE
+	var left := maxf(seconds, 0.0)
+	return BRAKE * 0.5 * left * left if left < soft else FAST * (left - soft * 0.5)
+
+
+## Seconds from the arch to its place.
+static func road_time(metres: float) -> float:
+	return metres / FAST + FAST / BRAKE * 0.5
+
+
+func _way_in() -> float:
+	return road_time(ARCH_IN - Places.x(_garage.sim.home) - PARKED.x)
+
+
+## `seconds` to its place, or since it left it. Returns true when it is there.
+func _drive(seconds: float, side: float, delta: float) -> bool:
+	var at := PARKED + Vector3(side * road(seconds), 0, 0)
 	for wheel in _wheels:
 		wheel.rotate_z((_truck.position.x - at.x) / 0.32 if _time > delta else 0.0)
 	_truck.position = at
-	return _time >= 2.5
+	return seconds <= 0.0
+
+
+## Gone at once, with the van.
+func vanish() -> void:
+	if _courier != null:
+		_courier.visible = false
+	if is_instance_valid(_box):
+		_box.queue_free()
+	_truck.visible = false
+	_go(AWAY)
 
 
 func _step_out() -> void:

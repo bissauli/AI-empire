@@ -14,6 +14,7 @@ static var _materials: Dictionary = {}
 static var _unlit: Dictionary = {}
 static var _glow: ShaderMaterial
 static var _font: Font
+static var hall_warm := false ## The shaders of a hall are ready.
 static var _scenes: Dictionary = {} ## path -> PackedScene, kept so that no click reads a model again.
 
 
@@ -169,6 +170,8 @@ static func _glow_material() -> ShaderMaterial:
 ## drawn from two corners.
 static func warm_up(room: Node3D, camera: Camera3D, ids: Array[String]) -> void:
 	var made: Array[Node] = []
+	var hall := room is Garage and Places.hall((room as Garage).sim.home)
+	hall_warm = hall_warm or hall
 	var effects: Array[Material] = [_glow_material(), material(BenchView.GHOST), material(BenchView.GHOST_AIMED), material(Color("ff3b24"), true), Cable.resting_material(), Cable.growing_material()]
 	for place: Array in [[camera, Vector3(0.1, -0.1, -0.5)], [room, Vector3(0.05, 0.9, -2.14)]]:
 		var specks := Node3D.new()
@@ -181,9 +184,16 @@ static func warm_up(room: Node3D, camera: Camera3D, ids: Array[String]) -> void:
 			part(specks, id).scale = Vector3.ONE * 0.01
 		for seat: String in ["stool", "side_table"]: # They come out with the first candidate.
 			model(specks, "res://assets/models/garage/%s.glb" % seat, Vector3.ZERO).scale = Vector3.ONE * 0.01
+		if hall: # What the shop sells for it, and glass.
+			for id: String in Fittings.LIST:
+				Garage.dressed(specks, "hall_" + id).scale = Vector3.ONE * 0.01
+			FittingView.rehearse(specks)
 		for plug: String in ["atx24", "c13", "wall"]:
 			model(specks, "res://assets/models/plugs/plug_%s.glb" % plug, Vector3.ZERO).scale = Vector3.ONE * 0.01
-	for corner: Vector3 in [Vector3(3.3, 2.6, 2.8), Vector3(-3.3, 2.6, -2.8)]:
+	var corners: Array[Vector3] = [Vector3(3.3, 2.6, 2.8), Vector3(-3.3, 2.6, -2.8)]
+	if hall:
+		corners.append_array([Vector3(-11.8, 3.2, 2.4), Vector3(3.0, 3.2, -18.4)])
+	for corner in corners:
 		var view := SubViewport.new()
 		view.size = Vector2i(64, 64)
 		view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -192,9 +202,14 @@ static func warm_up(room: Node3D, camera: Camera3D, ids: Array[String]) -> void:
 		var eye := Camera3D.new()
 		eye.fov = 100.0
 		view.add_child(eye)
-		eye.look_at_from_position(corner, Vector3(0, 0.6, 0))
+		eye.look_at_from_position(corner, Vector3(0, 0.6, 0) if absf(corner.x) < 3.4 and corner.z > -3.0 else Vector3(-4.5, 0.6, -9.0))
+	var lamps := (room as Garage).lamps if room is Garage else null
+	if lamps != null:
+		lamps.rehearse(true)
 	for i in 4:
 		await room.get_tree().process_frame
+	if is_instance_valid(lamps):
+		lamps.rehearse(false)
 	for node in made:
 		if is_instance_valid(node):
 			node.queue_free()

@@ -25,8 +25,27 @@ const LINES := {
 	"tablet": ["I will do some small jobs on the tablet. You will see the money come in."],
 	"clean": ["I will take care of the dust and the floor."],
 	"watch": ["I will keep an eye on the router and the breaker."],
+	"move_start": ["Are we moving? Careful with my bed!"],
+	"move_end": ["Our new home! It smells of cardboard and adventure."],
 	"hello": ["Hi, I am Blubi! I will help you with the garage. Press E whenever you need me."],
 }
+## Moving day. Blubi speaks at the start and at the end, and each girl once while there is something to carry.
+const MOVING := {
+	"loading": "Moving day! I brought the big truck. The heavy things are mine!",
+	"ready": "That is everything, all in rows. Get in, I drive!",
+	"settled": "All in its place, and not one scratch. Call me when you grow again!",
+}
+const MOVING_CREW := {
+	"engineer": "If a screw falls out of this box, nobody saw it.",
+	"electrician": "Everything is unplugged. I checked twice. Go on, lift.",
+	"cleaner": "I dusted each box. The truck too!",
+	"curator": "I numbered the boxes. In order. Please keep it.",
+	"network": "Moving a router by hand. The slowest packet of my life.",
+	"cooler": "No hurry. Bend your knees and breathe.",
+	"support": "I put a sticker on every box! So they feel at home!",
+	"assembler": "The labels are straight. Leave them straight.",
+}
+const MOVING_WAIT := 9.0 ## Seconds from one girl's line to the next.
 const CREW := { ## role -> what she says when her résumé arrives, has fixed something, and when spoken to
 	"engineer": {"unlocked": "I heard fans! I am Akane, 22, hardware engineer. My résumé is on your computer, in Team. Mind the stain.",
 		"scolded": "I-it was only one screw. I will find it, I promise...",
@@ -61,6 +80,8 @@ var _said := {} ## subject -> when it was last talked about, in seconds of play.
 var _clock := 0.0
 var _queue: Array[Array] = []
 var _speaker := ""
+var _banter: Array[String] = [] ## Who still has something to say on moving day.
+var _banter_wait := 0.0
 
 
 func _ready() -> void:
@@ -104,8 +125,15 @@ func update(delta: float, playing: bool, at_computer: bool) -> void:
 		speech.say(next[0], next[1], next[2])
 	if garage.crew.holding:
 		return # Nobody interrupts an interview.
+	if sim.moving.stage in ["loading", "unloading"] and not _banter.is_empty():
+		_banter_wait -= delta
+		if _banter_wait <= 0.0 and not speech.busy():
+			_banter_wait = MOVING_WAIT
+			var role: String = _banter.pop_front()
+			if role in sim.crew.hired:
+				_add(Crew.ROLES[role].name, Lang.t(MOVING_CREW[role]))
 	_wait -= delta
-	if _wait > 0.0 or sim.mascot.quiet or speech.busy():
+	if _wait > 0.0 or sim.moving.busy() or sim.mascot.quiet or speech.busy():
 		return
 	_wait = WAIT[sim.mascot.stage] * randf_range(0.8, 1.2) * (1.0 if sim.mascot.doing("follow") else BUSY)
 	if not _greeted:
@@ -182,6 +210,7 @@ func _add(who: String, text: String, mood: String = "calm") -> void:
 
 func _on_happened(kind: String, data: Dictionary) -> void:
 	match kind:
+		"moving", "settled": _moving(str(data.get("stage", kind)))
 		"courier": _add("Hiyori", data.line, "happy")
 		"unlocked":
 			_crew(data.role, "unlocked")
@@ -190,7 +219,10 @@ func _on_happened(kind: String, data: Dictionary) -> void:
 		"goodbye": _resume(data.role, data.how, "sad" if data.how == "no" else "happy")
 		"hired": _resume(data.role, "sign", "happy")
 		"fixed":
-			if CREW[data.role].has("fixed"):
+			var job := str(data.get("job", ""))
+			# Those lines are about the fan and the breaker, not about filters and plugs.
+			var fits: bool = job == "fan" if data.role == "cooler" else not job.begins_with("plug:")
+			if fits and CREW[data.role].has("fixed"):
 				_crew(data.role, "fixed", [PartDB.display_name(data.part)] if data.has("part") else [])
 		"curated":
 			if _clock - float(_said.get("curated", -60.0)) > 60.0:
@@ -216,6 +248,24 @@ func _on_happened(kind: String, data: Dictionary) -> void:
 			if not sim.mascot.quiet:
 				_blubi(kind)
 				blubi.feel("wow", 3.0)
+
+
+func _moving(what: String) -> void:
+	if not sim.moving.enabled:
+		return
+	if MOVING.has(what):
+		_add("Hiyori", Lang.t(MOVING[what]), "happy")
+	match what:
+		"loading":
+			if not sim.mascot.quiet:
+				_blubi("move_start")
+			_banter.assign(sim.crew.hired.filter(func(role: String) -> bool: return sim.crew.working(role, sim)))
+			_banter.shuffle()
+			_banter_wait = MOVING_WAIT
+		"settled":
+			if not sim.mascot.quiet:
+				_blubi("move_end")
+				blubi.feel("star", 5.0)
 
 
 ## Where she hovers to touch something.

@@ -3,6 +3,7 @@ extends Node3D
 ## The room, its stations and the walls of the street. Everything shown here is derived from the GameSim.
 
 signal terminal_requested
+signal panel_asked ## To look at the breakers and the cooling.
 
 const BENCH_TOP := 0.8
 const SHELF_X := -3.2
@@ -12,7 +13,6 @@ const SHELF_LEVELS: Array[float] = [0.5, 0.84, 1.17, 1.5]
 const FILL_ORDER: Array[int] = [2, 1, 3, 0] ## Levels nearest to eye height fill first.
 const SHELF_GAP := 0.07
 const SHELF_CLEAR := 0.29 ## Room for a part between two levels.
-const RACK_AT := Vector3(-3.02, 0.0, 1.9)
 const COOLING_AT := Vector3(3.2, 0.0, 1.9)
 ## category -> [rotation in degrees, turn before that rotation] that shows each part's best side on the shelf.
 const DISPLAY := {
@@ -33,7 +33,7 @@ const MODELS := "res://assets/models/garage/"
 const SURFACES := {
 	"concrete": ["concrete", 0.72, 0.0, 0.6], "plaster": ["plaster", 0.9, 0.0, 0.5], "wood": ["wood", 0.62, 0.0, 0.6], "metal": ["metal", 0.45, 0.15, 0.3],
 	"fabric": ["fabric", 0.95, 0.0, 0.8], "pegs": ["pegs", 0.8, 0.0, 0.7], "plain": ["", 0.6, 0.0, 0.0], "art": ["art", 0.75, 0.0, 0.0], "rug": ["art", 0.98, 0.0, 0.0],
-	"town": ["", 1.0, 0.0, 0.0], "sky": ["", 1.0, 0.0, 0.0], "glow": ["", 1.0, 0.0, 0.0],
+	"town": ["", 1.0, 0.0, 0.0], "sky": ["", 1.0, 0.0, 0.0], "glow": ["", 1.0, 0.0, 0.0], "glow_off": ["", 1.0, 0.0, 0.0],
 	"gloss": ["", 0.22, 0.05, 0.0], "glass": ["", 0.08, 0.0, 0.0], "screen": ["", 1.0, 0.0, 0.0],
 }
 const DOOR_PARTS := 5
@@ -41,7 +41,14 @@ const DOOR_PART := 0.48 ## Height of each section of the door.
 const DOOR_BEND := 0.30
 const DOORWAY := 3.1 ## Z of the front wall. Past it is the street.
 const DOOR_CLEAR := 0.75 ## Open this far, one walks under it.
-const LAMPS: Array[Vector2] = [Vector2(-6.0, 8.6), Vector2(6.0, 8.6), Vector2(13.0, 8.6)] ## Where build_garage.py puts them.
+const GATE_REACH := 7.0 ## A boom gate is up while something drives this near, in metres along the street.
+const GATE_UP := deg_to_rad(82.0)
+## What stands on the floor of the room and has no station of its own: [size, middle].
+const FURNITURE := [
+	[Vector3(0.52, 0.85, 0.64), Vector3(3.16, 0.42, -2.36)], [Vector3(0.42, 1.8, 0.82), Vector3(3.29, 0.9, 0.99)],
+	[Vector3(1.42, 0.92, 0.40), Vector3(2.74, 0.46, 2.79)], [Vector3(0.30, 0.8, 0.30), Vector3(-3.24, 0.4, 0.78)],
+]
+const HALL_LAMPS: Array[Vector3] = [Vector3(-8.2, 4.2, -0.8), Vector3(-9.0, 4.2, -9.4), Vector3(-0.6, 4.2, -9.4), Vector3(-4.6, 4.2, -15.6)]
 const FAN_AT := [[Vector3(1.45, 0.0, -1.75), 145.0], [Vector3(-1.38, 0.0, -2.70), 100.0]]
 const DESK_AT := Vector3(3.05, BENCH_TOP, -0.6)
 const CHAIR_AT := Vector3(2.52, 0.0, -0.6) ## Tucked under the desk; Sitting moves it.
@@ -52,13 +59,27 @@ const TOWER_TURN := 28.0
 const TOWER_FANS := [[Vector3(-0.004, 0.185, 0.168), 0.0], [Vector3(-0.004, 0.310, 0.168), 0.0], [Vector3(-0.012, 0.345, -0.178), 180.0]]
 const FLUFF := 260 ## Specks of dust when everything is covered.
 
+const HALL_LAYER := 1 << 11 ## Of visuals: the walls and roof of a hall, which the lamps of the work zone leave out.
+const WORK_LAYER := 1 << 12 ## The walls of its work zone, which already take as many lights as a mesh can.
+const SWITCHBOARD := Vector3(0.54, 1.28, -3.70) ## The face of the grey one, on the hall's side of the partition.
+const LAMP_COLORS := {"ok": "0f9d4a", "strained": "e07800", "out": "d01508", "none": "8b9094"} ## Of a circuit, by its state.
+
 static var _surfaces := {} ## name -> StandardMaterial3D
+static var _layouts := {} ## Name of a file of data/ -> what it says.
 var sim: GameSim
 var bench: BenchView
+var racks: Array[RackView] = [] ## One for each frame bought, and always the first.
 var rack: RackView
+var halls: Array[HallView] = [] ## What is bolted to the halls one owns.
+var moving: Node3D ## The MovingView; main sets it.
+var traffic: Array[Node3D] = [] ## What drives in the street. The gates lift for it.
 var marker := GuideMarker.new()
 var outlet_spot: Hotspot
 var breaker_spot: Hotspot
+var switchboard_spot: Hotspot ## In a hall.
+var lamps: Lamps
+var _circuit_wait := 0.0
+var _circuit_lamps := {} ## circuit -> its lamp on the switchboard.
 var terminal_spot: Hotspot
 var chair: Node3D
 var door_spot: Hotspot
@@ -93,6 +114,9 @@ var _lever: Node3D
 var _lever_turn := 0.0
 var _breaker_light: MeshInstance3D
 var _cooling: Node3D
+var _bed: Node3D
+var _gates: Array[Node3D] = []
+var _gates_open: Array[float] = []
 
 
 func setup(p_sim: GameSim) -> void:
@@ -106,11 +130,15 @@ func setup(p_sim: GameSim) -> void:
 	add_child(_shelf)
 	add_child(marker)
 	_build_extras()
-	rack = RackView.new()
-	rack.position = RACK_AT
-	rack.rotation_degrees.y = 90.0
-	add_child(rack)
-	rack.setup(sim)
+	_add_racks()
+	rack = racks[0]
+	for id in sim.owned_places:
+		if Places.hall(id):
+			var hall := HallView.new()
+			hall.position.x = _offset(id)
+			add_child(hall)
+			hall.setup(sim, id)
+			halls.append(hall)
 	_build_upkeep()
 	_build_street()
 	add_child(crew)
@@ -121,6 +149,15 @@ func setup(p_sim: GameSim) -> void:
 	loose.setup(self)
 	for name: String in _props:
 		loose.add_prop(name, _props[name][0], _props[name][1])
+	if Places.hall(sim.home):
+		_warm_hall.call_deferred()
+
+
+## The game warms up where it starts. Who moves into a hall later gets it on arriving, not when the lamps first go out.
+func _warm_hall() -> void:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if not Build3D.hall_warm and camera != null and not is_queued_for_deletion():
+		Build3D.warm_up(self, camera, [])
 
 
 func _process(delta: float) -> void:
@@ -137,7 +174,12 @@ func _process(delta: float) -> void:
 	_door_block.disabled = doorway_open() or _in_doorway() # It never closes on the player.
 	_lever_turn = move_toward(_lever_turn, 1.0 if sim.tripped else 0.0, delta * 5.0)
 	_lever.rotation.x = _lever_turn * 1.75
+	_circuit_wait -= delta
+	if _circuit_wait <= 0.0:
+		_circuit_wait = 0.25
+		_show_circuits()
 	_router_light.visible = sim.upkeep.online or Time.get_ticks_msec() % 600 < 300
+	_move_gates(delta)
 
 
 func refresh() -> void:
@@ -149,9 +191,13 @@ func refresh() -> void:
 		Build3D.model(_fans, "res://assets/models/prop_box_fan.glb", place[0], place[1])
 		_fan_rotors = Build3D.rotors(_fans)
 		loose.add_prop("fan%d" % (_fans.get_child_count() - 1), _fans.get_child(-1) as Node3D, null, "box fan")
-	if rack != null:
-		rack.refresh()
-		_breaker_light.material_override = Build3D.material(Color("e74c3c") if sim.tripped else Color("2ecc71"), true)
+	_add_racks()
+	for view in racks:
+		view.refresh()
+	for hall in halls:
+		hall.refresh()
+	if _breaker_light != null:
+		_show_circuits()
 		if sim.cooling_unit and _cooling == null:
 			_cooling = Build3D.part(self, "ac_gale_glacier_30")
 			_cooling.position = COOLING_AT
@@ -161,19 +207,78 @@ func refresh() -> void:
 			loose.add_prop("cooling", _cooling, null, "cooling unit")
 	loose.refresh()
 	update_door()
-	for spot: Hotspot in [outlet_spot, breaker_spot, terminal_spot, door_spot, outside_door_spot, return_spot, dust_spot, service_spot, router_spot] + mess_spots + place_spots.values():
+	for spot: Hotspot in [outlet_spot, breaker_spot, switchboard_spot, terminal_spot, door_spot, outside_door_spot, return_spot, dust_spot, service_spot, router_spot] + mess_spots + place_spots.values():
 		if spot != null:
 			spot.refresh()
 	for i in mess_spots.size():
 		(mess_spots[i].get_parent() as Node3D).visible = i in sim.upkeep.mess
 	if _router_light != null:
 		_router_light.material_override = Build3D.material(Color("2ecc71") if sim.upkeep.online else Color("ff3b24"), true)
+	_hide_away()
 	crew.refresh()
 	_aim_marker()
 
 
+## Where another place stands, seen from the one where one lives.
+func _offset(id: String) -> float:
+	return Places.x(id) - Places.x(sim.home)
+
+
+## The frames that stand here, and those that stayed behind in the hall one owns.
+func _add_racks() -> void:
+	while racks.size() < maxi(sim.rack.frames, 1):
+		var frame := racks.size()
+		var place := sim.home
+		if frame >= maxi(sim.rack.live, 1):
+			for id in sim.owned_places:
+				if id != sim.home and Places.racks(id) > frame:
+					place = id
+		var view := RackView.new()
+		view.transform = Places.rack_at(place, frame).translated(Vector3(_offset(place), 0.0, 0.0))
+		add_child(view)
+		view.setup(sim, frame, Places.hall(place))
+		racks.append(view)
+
+
+func rack_node(frame: int) -> RackView:
+	return racks[frame] if frame >= 0 and frame < racks.size() else null
+
+
+## On moving day, what is in somebody's arms or in the truck is not in its place.
+func _hide_away() -> void:
+	bench.visible = not sim.moving.away("pc")
+	_bed.visible = not sim.moving.away("bed")
+	if not bench.visible:
+		_untouchable(bench)
+	for name: String in loose._props:
+		var load_id := "tools" if name in ["duster", "paste"] else "fan:" + name.trim_prefix("fan") if name.begins_with("fan") else name
+		if sim.moving.away(load_id):
+			var node: Node3D = loose._props[name].node
+			node.visible = false
+			_untouchable(node)
+
+
+static func _untouchable(root: Node) -> void:
+	for body: CollisionObject3D in root.find_children("*", "CollisionObject3D", true, false):
+		body.collision_layer = 0
+
+
+## Each boom goes up while something that drives is near it, in either direction.
+func _move_gates(delta: float) -> void:
+	traffic = traffic.filter(func(node: Variant) -> bool: return is_instance_valid(node))
+	for i in _gates.size():
+		var gate := _gates[i]
+		var near := traffic.any(func(node: Node3D) -> bool:
+			return node.is_visible_in_tree() and absf(node.global_position.x - gate.global_position.x) < GATE_REACH)
+		var goal := 1.0 if near else 0.0
+		if goal != _gates_open[i] and _gates_open[i] in [0.0, 1.0]:
+			Sfx.play("door", -26.0)
+		_gates_open[i] = move_toward(_gates_open[i], goal, delta * 1.6)
+		gate.rotation.x = -GATE_UP * smoothstep(0.0, 1.0, _gates_open[i])
+
+
 func _door_goal() -> float:
-	return 1.0 if sim.door_open or delivery.door_needed() or crew.door_needed() else 0.0
+	return 1.0 if sim.door_open or sim.moving.stage in ["loading", "ready", "unloading"] or delivery.door_needed() or crew.door_needed() else 0.0
 
 
 ## The door runs by itself; the first time it is simply where it belongs.
@@ -230,6 +335,10 @@ func guide_spot(target: String) -> Hotspot:
 		"power": return bench.power_spot
 		"computer": return terminal_spot
 		"breaker": return breaker_spot
+		"fitting":
+			for hall in halls:
+				if hall.place == sim.home:
+					return hall.box_spot(id, int(target.get_slice(":", 2)))
 		"loose": return loose.spots.get(int(id))
 		"bin": return loose.bin_spot
 		"door": return door_spot
@@ -240,14 +349,15 @@ func guide_spot(target: String) -> Hotspot:
 		"mess": return mess_spots[int(id)]
 		"crew": return crew.spot(id)
 		"visitor": return crew.spot(sim.hiring.visitor) if crew.workers.has(sim.hiring.visitor) and crew.workers[sim.hiring.visitor].seated() else null
-		"bay": return rack.bay_spots[int(id)]
-		"panel": return rack.panel_spots[int(id)]
+		"move", "truck": return moving.call("guide_spot", target) as Hotspot if moving != null else null
+		"bay", "panel":
+			var view := rack_node(int(id) / Rack.BAYS)
+			return null if view == null else (view.bay_spots if target.begins_with("bay") else view.panel_spots)[int(id) % Rack.BAYS]
 		"slot":
 			if not Rack.is_slot(id):
 				return bench.spots[id]
-			if id == "rack/switch":
-				return rack.switch_spot
-			return rack.card_spots[id] if id.count("/") == 2 else rack.bay_spots[int(id.get_slice("/", 1))]
+			var frame := rack_node(Rack.frame_of(id))
+			return null if frame == null else frame.spot_of(id)
 	return null
 
 
@@ -281,8 +391,10 @@ static func _surface(name: String) -> StandardMaterial3D:
 	if name == "glass":
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.albedo_color = Color(1, 1, 1, 0.13)
-	if name in ["town", "sky", "glow", "screen"]:
+	if name in ["town", "sky", "glow", "glow_off", "screen"]:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if name == "glow_off":
+		mat.albedo_color = Color.WHITE * Lamps.UNLIT
 	if name in ["town", "sky"]:
 		mat.albedo_color = Color(1.3, 1.3, 1.3) # Brighter than the room, as a day is.
 	if name == "sky":
@@ -292,36 +404,22 @@ static func _surface(name: String) -> StandardMaterial3D:
 
 
 func _build_room() -> void:
-	var room := _garage_model("room").find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
-	room.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	if sim.home == "workshop": # The same room, with brick-coloured walls.
-		for i in room.mesh.get_surface_count():
-			if room.mesh.surface_get_material(i).resource_name == "plaster":
-				var brick := _surface("plaster").duplicate() as StandardMaterial3D
-				brick.albedo_color = Color(1.0, 0.70, 0.56)
-				room.set_surface_override_material(i, brick)
+	lamps = Lamps.new(sim)
+	add_child(lamps)
+	for id in sim.owned_places:
+		_build_place(id)
 	# The town is measured from the garage, and the world from where one lives.
 	for mesh: MeshInstance3D in _garage_model("town", Vector3(-Places.x(sim.home), 0.0, 0.0)).find_children("*", "MeshInstance3D", true, false):
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for i in DOOR_PARTS:
 		_door.append(_garage_model("door"))
 	_lever = _garage_model("lever", LEVER_AT - Vector3(0, 0.10, 0.07))
-	_solid(Vector3(7.2, 0.2, 6.2), Vector3(0, -0.1, 0))
-	_solid(Vector3(7.2, 3.0, 0.2), Vector3(0, 1.5, -3.1))
-	for side: float in [-1.0, 1.0]:
-		_solid(Vector3(2.3, 3.0, 0.2), Vector3(side * 2.55, 1.5, DOORWAY))
-	_solid(Vector3(0.2, 3.0, 6.2), Vector3(-3.6, 1.5, 0))
-	_solid(Vector3(0.2, 3.0, 6.2), Vector3(3.6, 1.5, 0))
-	# What stands on the floor and has no station of its own.
-	_solid(Vector3(0.52, 0.85, 0.64), Vector3(3.16, 0.42, -2.36))
-	_solid(Vector3(0.42, 1.8, 0.82), Vector3(3.29, 0.9, 0.99))
-	_solid(Vector3(1.42, 0.92, 0.40), Vector3(2.74, 0.46, 2.79))
-	_solid(Vector3(0.30, 0.8, 0.30), Vector3(-3.24, 0.4, 0.78))
 	var daylight := OmniLight3D.new()
 	daylight.position = Vector3(0.0, 2.8, 4.3)
 	daylight.omni_range = 5.0
 	daylight.light_energy = 1.1
 	daylight.light_color = Color("fff6e8")
+	daylight.light_cull_mask &= ~HALL_LAYER
 	add_child(daylight)
 	var plan := Build3D.label(self, "1  Build the computer\n2  Plug it in and turn it on\n3  Teach it at the desk", Vector3(-2.46, 1.52, -2.965), 0.075)
 	plan.modulate = Color("23415e")
@@ -332,13 +430,31 @@ func _build_room() -> void:
 	lamp.omni_range = 5.0
 	lamp.light_energy = 0.55
 	lamp.light_color = Color("fff1da")
+	lamp.light_cull_mask &= ~HALL_LAYER
 	add_child(lamp)
+	lamps.add("zone", lamp)
 	var back_lamp := OmniLight3D.new()
 	back_lamp.position = Vector3(-0.4, 2.5, 0.6)
 	back_lamp.omni_range = 5.0
 	back_lamp.light_energy = 1.0
 	back_lamp.light_color = Color("e8f0ff")
+	back_lamp.light_cull_mask &= ~HALL_LAYER
 	add_child(back_lamp)
+	lamps.add("zone", back_lamp)
+	for id in sim.owned_places:
+		if not Places.hall(id):
+			continue
+		for at in HALL_LAMPS: # As few as light it all: a mesh takes eight at most, and the room has its own.
+			var high := OmniLight3D.new()
+			high.position = at + Vector3(_offset(id), 0.0, 0.0)
+			high.omni_range = 10.0
+			high.omni_attenuation = 0.8
+			high.light_energy = 0.9
+			high.light_color = Color("fffaf0")
+			high.light_cull_mask &= ~Blubi.LAYER
+			add_child(high)
+			if id == sim.home:
+				lamps.add("hall", high)
 
 	# The one shadow-casting light: it grounds the parts on the bench.
 	var spot := SpotLight3D.new()
@@ -349,11 +465,12 @@ func _build_room() -> void:
 	spot.light_energy = 1.5
 	spot.light_color = Color("fff4e2")
 	spot.shadow_enabled = true
-	spot.light_cull_mask &= ~Blubi.LAYER # A lamp with shadows is added on top of the rest and burns her colours.
+	spot.light_cull_mask &= ~(Blubi.LAYER | HALL_LAYER) # A lamp with shadows is added on top of the rest and burns her colours.
 	spot.shadow_bias = 0.04
 	spot.shadow_normal_bias = 2.0
 	spot.shadow_blur = 1.5
 	add_child(spot)
+	lamps.add("zone", spot)
 	spot.look_at_from_position(spot.position, Vector3(0.05, BENCH_TOP, -2.4), Vector3.UP)
 
 	var sun := DirectionalLight3D.new()
@@ -379,6 +496,51 @@ func _build_room() -> void:
 	var world := WorldEnvironment.new()
 	world.environment = environment
 	add_child(world)
+	lamps.environment = environment
+	lamps.add_beacon(Vector3(1.75, 2.18, -2.99), 0.0, Blubi.LAYER | HALL_LAYER)
+	if Places.hall(sim.home):
+		lamps.add_beacon(Vector3(-3.72, 2.30, -2.2), -90.0, Blubi.LAYER | WORK_LAYER)
+	lamps.settle()
+
+
+## The inside of a place one owns, with its walls and what stands on its floor. Where one does not live, nobody uses it.
+func _build_place(id: String) -> void:
+	var x := _offset(id)
+	var root := _garage_model("warehouse" if Places.hall(id) else "room", Vector3(x, 0.0, 0.0))
+	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		if mesh.name in ["Hall", "Roof"]:
+			mesh.layers = HALL_LAYER
+		elif mesh.name == "Work":
+			mesh.layers = WORK_LAYER
+		for i in mesh.mesh.get_surface_count():
+			if id == sim.home and mesh.mesh.surface_get_material(i).resource_name == "glow":
+				mesh.set_surface_override_material(i, lamps.groups["hall" if mesh.name in ["Hall", "Roof"] else "zone"].glass)
+			if id == "workshop" and mesh.mesh.surface_get_material(i).resource_name == "plaster": # The same room, with brick-coloured walls.
+				var brick := _surface("plaster").duplicate() as StandardMaterial3D
+				brick.albedo_color = Color(1.0, 0.70, 0.56)
+				mesh.set_surface_override_material(i, brick)
+	if Places.hall(id):
+		for box: Dictionary in layout("warehouse").solids:
+			_solid(Vector3(box.w, box.h, box.d), Vector3(box.x + x, box.y, box.z))
+	else:
+		_solid(Vector3(7.2, 3.0, 0.2), Vector3(x, 1.5, -3.1))
+		for side: float in [-1.0, 1.0]:
+			_solid(Vector3(2.3, 3.0, 0.2), Vector3(x + side * 2.55, 1.5, DOORWAY))
+			_solid(Vector3(0.2, 3.0, 6.2), Vector3(x + side * 3.6, 1.5, 0))
+	for piece: Array in FURNITURE:
+		_solid(piece[0], piece[1] + Vector3(x, 0.0, 0.0))
+	if id != sim.home: # At home each station has its own.
+		_solid(Vector3(2.0, BENCH_TOP, 0.9), Vector3(x, BENCH_TOP * 0.5, -2.4))
+		_solid(Vector3(0.9, BENCH_TOP, 2.0), Vector3(x + 3.0, BENCH_TOP * 0.5, -0.6))
+		_solid(Vector3(0.45, 1.95, SHELF_LENGTH), Vector3(x + SHELF_X, 0.975, SHELF_Z))
+
+
+## The boxes that data/<name>.json lists, read once.
+static func layout(name: String) -> Dictionary:
+	if not _layouts.has(name):
+		_layouts[name] = JSON.parse_string(FileAccess.get_file_as_string("res://data/%s.json" % name))
+	return _layouts[name]
 
 
 func _build_bench() -> void:
@@ -402,36 +564,37 @@ func _build_bench() -> void:
 ## The floor outside, what keeps the player on it, and the door from the street side.
 func _build_street() -> void:
 	_solid(Vector3(80.0, 0.2, 90.0), Vector3(0, -0.1, 0))
-	var areas := sim.loose.areas()
-	var front := areas[0]
-	var side := areas[1]
+	var front := sim.loose.areas()[0]
 	var home_x := Places.x(sim.home)
-	# The line of the house fronts, open where there is a door to walk through.
-	var gaps: Array[Vector2] = [Vector2(-3.6, 3.6)] # The room's own walls are already there.
-	for id: String in sim.owned_places:
-		if id != sim.home:
-			var x := Places.x(id) - home_x
-			gaps.append(Vector2(x - 1.4, x + 1.4))
-			for wall: Array in [[x - 3.6, -3.1, x - 3.6, 3.1], [x + 3.6, -3.1, x + 3.6, 3.1], [x - 3.6, -3.1, x + 3.6, -3.1]]:
-				_solid(Vector3(_thick(wall[2] - wall[0]), 3.0, _thick(wall[3] - wall[1])), Vector3((wall[0] + wall[2]) * 0.5, 1.5, (wall[1] + wall[3]) * 0.5))
+	# The line of the house fronts, open where there is a door to walk through. The home's front wall is already there.
+	var gaps: Array[Vector2] = [Vector2(-12.6, 3.7) if Places.hall(sim.home) else Vector2(-3.6, 3.6)]
+	for id: String in Places.LIST:
+		var x := _offset(id)
+		if id in sim.owned_places:
+			if id != sim.home:
+				gaps.append(Vector2(x - 1.4, x + 1.4))
+			continue
+		Build3D.box(self, Vector3(2.9, 2.6, 0.02), Vector3(x, 1.3, 2.90), Color("a89d88")) # Nothing shows through the joints.
+		for i in DOOR_PARTS:
+			_garage_model("door", Vector3(x, (i + 0.5) * DOOR_PART, 2.97))
 	gaps.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
 	var from_x := front.position.x
 	for gap in gaps + [Vector2(front.end.x, front.end.x)]:
 		if gap.x > from_x:
 			_solid(Vector3(gap.x - from_x, 3.0, 0.1), Vector3((from_x + gap.x) * 0.5, 1.5, DOORWAY))
 		from_x = maxf(from_x, gap.y)
-	for edge: Array in [
-		[Vector2(front.position.x, DOORWAY), Vector2(front.position.x, front.end.z)], [Vector2(front.end.x, DOORWAY), Vector2(front.end.x, front.end.z)],
-		[Vector2(front.position.x, front.end.z), Vector2(side.position.x, front.end.z)], [Vector2(side.end.x, front.end.z), Vector2(front.end.x, front.end.z)],
-		[Vector2(side.position.x, front.end.z), Vector2(side.position.x, side.end.z)], [Vector2(side.end.x, front.end.z), Vector2(side.end.x, side.end.z)],
-		[Vector2(side.position.x, side.end.z), Vector2(side.end.x, side.end.z)],
-	]:
-		var from: Vector2 = edge[0]
-		var to: Vector2 = edge[1]
-		var middle := (from + to) * 0.5
-		_solid(Vector3(_thick(to.x - from.x), 3.0, _thick(to.y - from.y)), Vector3(middle.x, 1.5, middle.y))
-	for lamp in LAMPS:
-		_solid(Vector3(0.12, 3.0, 0.12), Vector3(lamp.x - home_x, 1.5, lamp.y))
+	var deep := front.end.z - DOORWAY
+	for x in [front.position.x, front.end.x]:
+		_solid(Vector3(0.1, 3.0, deep), Vector3(x, 1.5, DOORWAY + deep * 0.5))
+	_solid(Vector3(front.size.x, 3.0, 0.1), Vector3(front.get_center().x, 1.5, front.end.z))
+	var street := layout("street")
+	for box: Dictionary in street.solids:
+		_solid(Vector3(box.w, box.h, box.d), Vector3(box.x - home_x, box.y, box.z))
+	for place: Dictionary in street.gates:
+		var gate := _garage_model("gate_arm", Vector3(place.x - home_x, place.y, place.z))
+		gate.rotation_degrees.y = place.yaw
+		_gates.append(gate)
+		_gates_open.append(0.0)
 	_build_signs()
 	_solid(Vector3(2.8, 2.4, 0.08), Vector3(0, 1.2, 2.97))
 	_door_block = get_child(-1).get_child(0) as CollisionShape3D
@@ -439,24 +602,25 @@ func _build_street() -> void:
 	var at := Vector3(1.75, 1.3, 3.27)
 	Build3D.box(self, Vector3(0.17, 0.27, 0.05), at - Vector3(0, 0, 0.02), Color("f0a24a"))
 	Build3D.box(self, Vector3(0.05, 0.05, 0.02), at + Vector3(0, 0, 0.01), Color("2ecc71"))
-	Build3D.label(self, "GARAGE DOOR", at + Vector3(0, 0.25, 0.01), 0.07)
+	Build3D.box(self, Vector3(0.34, 0.11, 0.03), at + Vector3(0, 0.25, -0.02), Color("f4f1ea"))
+	Build3D.label(self, "DOOR", at + Vector3(0, 0.25, 0.01), 0.07)
 	outside_door_spot = Hotspot.make(Vector3(0.3, 0.35, 0.12),
-		func() -> String: return Lang.t("Close the garage door") if sim.door_open else Lang.t("Open the garage door (cools the room, lets dust in)"),
+		func() -> String: return Lang.t("Close the door") if sim.door_open else Lang.t("Open the door (cools the room, lets dust in)"),
 		func() -> String: return sim.toggle_door())
 	outside_door_spot.position = at
 	add_child(outside_door_spot)
 
 
-## A wall's side: its length, or a thickness when it has none.
 ## A sign by the door of every other place: its price, or the way to take one's things there.
 func _build_signs() -> void:
 	for id: String in Places.LIST:
 		if id == sim.home:
 			continue
-		var at := Vector3(Places.x(id) - Places.x(sim.home) + 1.75, 1.3, 3.27)
-		Build3D.box(self, Vector3(0.30, 0.34, 0.05), at - Vector3(0, 0, 0.02), Color("f4f1ea"))
-		Build3D.label(self, str(Places.LIST[id].name), at + Vector3(0, 0.27, 0.01), 0.08)
-		var spot := Hotspot.make(Vector3(0.34, 0.4, 0.12),
+		var at := Vector3(_offset(id) + 1.75, 1.3, 3.27)
+		Build3D.box(self, Vector3(0.66, 0.42, 0.05), at - Vector3(0, 0, 0.02), Color("f4f1ea"))
+		Build3D.label(self, str(Places.LIST[id].name), at + Vector3(0, 0.12, 0.01), 0.06)
+		Build3D.label(self, Lang.t("YOURS") if id in sim.owned_places else "$%d" % int(Places.LIST[id].price), at + Vector3(0, -0.06, 0.01), 0.12)
+		var spot := Hotspot.make(Vector3(0.66, 0.42, 0.12),
 			func() -> String: return Lang.t("Move your machines here") if id in sim.owned_places else "!" + Lang.t("For sale: $%d at the computer.", [int(Places.LIST[id].price)]),
 			func() -> String: return sim.move_to(id))
 		spot.position = at
@@ -464,25 +628,59 @@ func _build_signs() -> void:
 		place_spots[id] = spot
 
 
-static func _thick(length: float) -> float:
-	return maxf(absf(length), 0.1)
-
-
 ## Heat and power management.
 func _build_extras() -> void:
-	Build3D.label(self, "GARAGE DOOR", Vector3(1.75, 1.55, 2.98), 0.07).rotation_degrees.y = 180.0
+	Build3D.label(self, "DOOR", Vector3(1.75, 1.55, 2.98), 0.07).rotation_degrees.y = 180.0
 	door_spot = Hotspot.make(Vector3(0.3, 0.35, 0.15),
-		func() -> String: return Lang.t("Close the garage door") if sim.door_open else Lang.t("Open the garage door (cools the room, lets dust in)"),
+		func() -> String: return Lang.t("Close the door") if sim.door_open else Lang.t("Open the door (cools the room, lets dust in)"),
 		func() -> String: return sim.toggle_door())
 	door_spot.position = Vector3(1.75, 1.3, 2.92)
 	add_child(door_spot)
 	Build3D.label(self, "BREAKER", Vector3(1.75, 1.70, -2.9), 0.06)
 	_breaker_light = Build3D.box(self, Vector3(0.04, 0.04, 0.02), Vector3(1.90, 1.50, -2.87), Color("2ecc71"))
-	breaker_spot = Hotspot.make(Vector3(0.45, 0.7, 0.2),
-		func() -> String: return Lang.t("Reset the breaker") if sim.tripped else Lang.t("Check the breaker"),
-		func() -> String: return sim.reset_breaker())
+	breaker_spot = Hotspot.make(Vector3(0.45, 0.7, 0.2), _describe_breaker, _use_breaker)
 	breaker_spot.position = Vector3(1.75, 1.3, -2.85)
 	add_child(breaker_spot)
+	if Places.hall(sim.home):
+		_build_switchboard()
+
+
+## The grey one on the back of the partition: the same as the breaker, with a lamp for each circuit.
+func _build_switchboard() -> void:
+	Build3D.box(self, Vector3(0.64, 0.60, 0.012), SWITCHBOARD, Color("f4f1ea"))
+	var at := SWITCHBOARD + Vector3(0.25, 0.215, -0.012)
+	for id in sim.power.circuits(sim):
+		_circuit_lamps[id] = Build3D.box(self, Vector3(0.075, 0.075, 0.02), at, Color.WHITE)
+		var name_plate := Build3D.label(self, Lang.t(Power.NAMES[id]), at + Vector3(-0.07, 0.0, 0.004), 0.068)
+		name_plate.rotation_degrees.y = 180.0
+		name_plate.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		at.y -= 0.143
+	switchboard_spot = Hotspot.make(Vector3(2.36, 1.95, 0.12), _describe_breaker, _use_breaker)
+	switchboard_spot.position = Vector3(1.30, 1.15, -3.76)
+	add_child(switchboard_spot)
+
+
+func _describe_breaker() -> String:
+	return Lang.t("Reset the breaker") if sim.tripped else Lang.t("Look at the panel")
+
+
+func _use_breaker() -> String:
+	if sim.tripped:
+		return sim.reset_breaker()
+	panel_asked.emit()
+	return ""
+
+
+func _show_circuits() -> void:
+	var worst := "ok"
+	for id in sim.power.circuits(sim):
+		var state := sim.power.state(id, sim)
+		if _circuit_lamps.has(id):
+			(_circuit_lamps[id] as MeshInstance3D).material_override = Build3D.material(Color(LAMP_COLORS[state]), state != "none")
+		if state == "out" or (state == "strained" and worst == "ok"):
+			worst = state
+	if _breaker_light != null:
+		_breaker_light.material_override = Build3D.material(Color(LAMP_COLORS[worst]), true)
 
 
 ## What keeps the PC healthy: the duster, the paste, the router and whatever ends up on the floor.
@@ -600,7 +798,7 @@ func _build_desk() -> void:
 		fan.position = place[0]
 		fan.rotation_degrees.y = place[1]
 	_tower_rotors = Build3D.rotors(tower)
-	Build3D.model(self, "res://assets/models/blubi_bed.glb", BLUBI_BED, 90.0)
+	_bed = Build3D.model(self, "res://assets/models/blubi_bed.glb", BLUBI_BED, 90.0)
 	Build3D.label(self, "COMPUTER", Vector3(3.47, 1.42, -0.6), 0.08).rotation_degrees.y = -90.0
 	terminal_spot = Hotspot.make(Vector3(0.6, 0.5, 1.12),
 		func() -> String: return "" if sim.held != "" else Lang.t("Use the computer"),
@@ -630,8 +828,9 @@ func _solid(size: Vector3, at: Vector3) -> void:
 ## One display model and hotspot per distinct part, with a count.
 func _refresh_shelf() -> void:
 	var counts := {}
+	var here := sim.moving.shelf(sim)
 	for id in PartDB.all():
-		var amount := sim.inventory.count(id)
+		var amount := here.count(id)
 		if amount > 0:
 			counts[id] = amount
 	var key := str(counts)

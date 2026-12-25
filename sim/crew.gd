@@ -71,6 +71,8 @@ const REPAIR := 0.08 ## Wear undone per minute.
 const SWEEP := 0.12 ## Dust removed per minute.
 const COOLING := 1.15
 const COOL_DOWN := 10.0 ## Degrees she takes off each time.
+const WARM_ROOM := 60.0 ## Degrees at which a cooler that is off is missed.
+const DIRTY := 0.5 ## Dirt of a filter worth a trip.
 const PAY := 1.15
 const PATIENCE := 0.9 ## Users leave at this share of the usual pace with someone to answer them.
 const PACE := {"electrician": 8.0, "cleaner": 14.0, "curator": 20.0, "network": 8.0, "cooler": 12.0, "assembler": 12.0} ## Seconds each job takes.
@@ -140,7 +142,7 @@ func tick(sim: GameSim, delta: float, rng: RandomNumberGenerator) -> void:
 	if working("cleaner", sim):
 		sim.upkeep.dust = maxf(0.0, sim.upkeep.dust - SWEEP * skill("cleaner") / 60.0 * delta)
 	for role: String in PACE:
-		if not working(role, sim) or not _has_job(role, sim):
+		if not working(role, sim) or not _has_job(role, sim) or sim.moving.busy():
 			_wait.erase(role)
 			continue
 		_wait[role] = float(_wait.get(role, 0.0)) + delta * skill(role)
@@ -152,13 +154,30 @@ func tick(sim: GameSim, delta: float, rng: RandomNumberGenerator) -> void:
 ## Whether she has something to walk to right now.
 func _has_job(role: String, sim: GameSim) -> bool:
 	match role:
-		"electrician": return sim.tripped and sim.circuit_load() <= sim.circuit_limit()
+		"electrician": return _electric_job(sim) != ""
 		"cleaner": return not sim.upkeep.mess.is_empty()
 		"curator": return sim.model() != null and not sim.model().gathered_or_bought().is_empty()
 		"network": return not sim.upkeep.online
-		"cooler": return sim.powered and sim.temperature > GameSim.THROTTLE_AT
+		"cooler": return not _cooler_job(sim).is_empty() or (sim.powered and sim.temperature > GameSim.THROTTLE_AT)
 		"assembler": return not next_part(sim).is_empty()
 	return false
+
+
+func _electric_job(sim: GameSim) -> String:
+	if sim.power.to_reset(sim) != "":
+		return "breaker"
+	var fitting := sim.fittings.unplugged(sim)
+	return "plug:%s:%d" % fitting if not fitting.is_empty() else ""
+
+
+## A cooler to switch on or a filter to clean: ["on" or "filter", id, index], or nothing.
+func _cooler_job(sim: GameSim) -> Array:
+	if sim.temperature > WARM_ROOM:
+		var idle := sim.fittings.idle(sim)
+		if not idle.is_empty() and sim.power.has_room("cooling", float(Fittings.LIST[idle[0]].watts), sim):
+			return ["on"] + idle
+	var dirty := sim.fittings.find(sim, func(_id: String, _i: int, it: Dictionary) -> bool: return it.dirt > DIRTY)
+	return ["filter"] + dirty if not dirty.is_empty() else []
 
 
 ## The next part the assembler would fit: [slot, id], or nothing. The case is the player's choice.
@@ -182,18 +201,25 @@ func progress(role: String) -> float:
 	return float(_wait.get(role, 0.0)) / float(PACE.get(role, 1.0))
 
 
-## The job she is doing, for the view: "breaker", "mess:<spot>", "dust", "router", "bench", "computer",
-## "fan", "desk", "install:<slot>:<part>" or "".
+## The job she is doing, for the view: "breaker", "plug:<id>:<index>", "filter:<id>:<index>" (also to switch
+## that cooler on), "mess:<spot>", "dust", "router", "bench", "computer",
+## "fan", "desk", "install:<slot>:<part>", "move" on moving day, or "".
 func job(role: String, sim: GameSim) -> String:
+	if sim.moving.busy():
+		return "move" if sim.moving.helpers.has(role) else ""
 	if not working(role, sim):
 		return ""
 	match role:
 		"engineer": return "bench" if sim.upkeep.wear > 0.02 and sim.powered else ""
-		"electrician": return "breaker" if _has_job(role, sim) else ""
+		"electrician": return _electric_job(sim)
 		"cleaner": return "mess:%d" % sim.upkeep.mess[0] if _has_job(role, sim) else "dust" if sim.upkeep.dust > 0.1 else ""
 		"curator": return "computer" if sim.model() != null and sim.training else ""
 		"network": return "router" if _has_job(role, sim) else ""
-		"cooler": return "fan" if sim.powered and sim.temperature > 55.0 else ""
+		"cooler":
+			var next := _cooler_job(sim)
+			if not next.is_empty():
+				return "filter:%s:%d" % next.slice(1)
+			return "fan" if sim.powered and sim.temperature > 55.0 else ""
 		"support": return "desk" if sim.users() >= 1.0 and sim.upkeep.online else ""
 		"assembler":
 			var next := next_part(sim)
@@ -202,12 +228,24 @@ func job(role: String, sim: GameSim) -> String:
 
 
 func _do_job(role: String, sim: GameSim, _rng: RandomNumberGenerator) -> void:
-	var news := {"role": role}
+	var news := {"role": role, "job": job(role, sim)}
 	match role:
-		"electrician": sim.tripped = false
+		"electrician":
+			if news.job == "breaker":
+				sim.power.mend(sim)
+			else:
+				var fitting := sim.fittings.unplugged(sim)
+				sim.plug_fitting(fitting[0], fitting[1])
 		"cleaner": sim.upkeep.mess.pop_front()
 		"network": sim.upkeep.online = true
-		"cooler": sim.temperature = maxf(GameSim.AMBIENT, sim.temperature - COOL_DOWN)
+		"cooler":
+			var next := _cooler_job(sim)
+			if next.is_empty():
+				sim.temperature = maxf(GameSim.AMBIENT, sim.temperature - COOL_DOWN)
+			elif next[0] == "on":
+				sim.toggle_fitting(next[1], next[2])
+			else:
+				sim.fittings.unit(next[1], next[2], sim.home).dirt = 0.0
 		"assembler":
 			var next := next_part(sim)
 			sim.inventory.erase(next[1])

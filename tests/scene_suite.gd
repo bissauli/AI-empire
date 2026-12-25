@@ -30,6 +30,14 @@ func _spawn() -> void:
 	tree.root.add_child(main)
 	await _frames(3)
 	main.sim.delivery.enabled = false # Parts at once; the courier has her own test.
+	main.sim.moving.enabled = false # And so are the moves.
+
+
+## The game turns the moving day on again in every new game. The courier stays, as in the game.
+func _new_game() -> void:
+	main._new_game()
+	main.sim.moving.enabled = false
+	await _frames()
 
 
 func _clear_saves() -> void:
