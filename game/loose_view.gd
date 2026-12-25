@@ -276,7 +276,8 @@ func show_carried(hand: Node3D) -> void:
 	hand.add_child(holder)
 	var model: Node3D
 	if item.kind == "prop":
-		model = (_props[item.id].node as Node3D).duplicate() as Node3D
+		# Node by node: copying it as an instance of its .glb loses track of the boxes added under it.
+		model = (_props[item.id].node as Node3D).duplicate(Node.DUPLICATE_SIGNALS | Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS) as Node3D
 		holder.add_child(model)
 		model.position = Vector3.ZERO
 		model.visible = true

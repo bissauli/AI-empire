@@ -221,6 +221,8 @@ func _boxes_and_bin() -> void:
 	check("unpack" in sim.tasks.done and "recycle" in sim.tasks.done, "the notebook saw it")
 	check(sim.move_prop("duster") == "", "the duster is picked up")
 	await _frames(3)
+	var duster: Node = main.garage.dust_spot.get_parent()
+	check(main.player.hand.find_children("*", "MeshInstance3D", true, false).size() == duster.find_children("*", "MeshInstance3D", true, false).size(), "all of the duster is in the hands")
 	main.player.position = Vector3(0.4, 0.02, -0.2)
 	main.player.look_toward(Vector3(0.4, 0.0, 0.9))
 	await _frames(3)
