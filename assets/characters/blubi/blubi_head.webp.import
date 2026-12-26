@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c1f62ekrsr6mc"
-path="res://.godot/imported/blubi_face.webp-cecf1a37033b5ddd700c41ae80bb49d6.ctex"
+uid="uid://8c36hbxvi5k0"
+path="res://.godot/imported/blubi_head.webp-ea4827c025c7d54bdb99867cd2b60cb4.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/characters/blubi/blubi_face.webp"
-dest_files=["res://.godot/imported/blubi_face.webp-cecf1a37033b5ddd700c41ae80bb49d6.ctex"]
+source_file="res://assets/characters/blubi/blubi_head.webp"
+dest_files=["res://.godot/imported/blubi_head.webp-ea4827c025c7d54bdb99867cd2b60cb4.ctex"]
 
 [params]
 
@@ -24,7 +24,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5

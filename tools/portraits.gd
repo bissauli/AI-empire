@@ -59,13 +59,17 @@ func _go() -> void:
 	blubi._tablet.visible = false
 	blubi._duster.visible = false
 	blubi.global_transform = Transform3D(Basis(Vector3.UP, 0.0), Vector3(0, 1.5, 0.7))
+	blubi._next_act = 99.0
+	player.camera.global_position = blubi.global_position + Vector3(0.1, 0.4, -1.0)
+	for i in 90: # Her arms come down, and her hair settles.
+		blubi._look(1.0 / 60.0, false)
+		blubi._trail(1.0 / 60.0)
 	camera.cull_mask = 0xFFFFF
 	camera.make_current()
 	player.visible = false
 	for mood: String in ["calm", "happy", "sad"]:
-		var cell: int = Blubi.FACES[{"calm": "idle", "happy": "star", "sad": "sad"}[mood]]
-		blubi._show_cell(cell)
-		var head := blubi._neck.global_position + Vector3(0, 0.055, 0)
+		blubi.show_mood({"calm": "idle", "happy": "star", "sad": "sad"}[mood])
+		var head := blubi._neck.global_position + Vector3(0, 0.075, 0)
 		camera.look_at_from_position(head + Vector3(0.16, 0.05, -0.92), head)
 		wall.global_transform = Transform3D(camera.global_basis, head - camera.global_basis.z * 0.9)
 		await _snap("blubi_" + mood)

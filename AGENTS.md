@@ -40,7 +40,7 @@
   fixed texts of labels and buttons translate by themselves. The `sim` suite lists what is missing. GDScript is typed.
 - Saves: raise `SAVE_VERSION` or give new keys a default. Old saves must keep loading.
 - What a role or Blubi does is a rule and lives in `sim/`; `game/` only shows it. Everything they do can also be done by hand.
-- The crew are adults in work clothes. Blubi's look follows the author's reference images; no names or logos of real products on her.
+- The crew are adults in work clothes. Blubi is adapted from maha0525's model (CC BY-NC-SA 4.0, credits beside it): keep the credit in every build, and do not sell one with her; no names or logos of real products on her.
 - Nobody works before both have signed. Each girl is between 18 and 24, and her résumé and signature are hers alone: no generic text.
 - Seated, the front of a skirt follows the thighs (`Figure._add_lap`, `_skirts`), or it sinks into them.
 - Whoever works holds what she works with: `Figure.held_error` stays under 2 cm (the `crew` suite checks it).
@@ -89,8 +89,7 @@ or the pack's parts are lost.
 
 ```powershell
 python tools\import_pack.py C:\path\to\pc-parts-pack\dist
-python tools\blender\make_blubi_face.py
-blender -b --factory-startup --python tools\blender\build_blubi.py
+blender -b --factory-startup --python tools\blender\build_blubi.py -- path\to\DeepSeek-chan-Chibi.vrm
 blender -b --factory-startup --python tools\blender\build_crew.py -- path\to\sources engineer
 python tools\blender\paint_crew.py path\to\sources engineer
 blender -b --factory-startup --python tools\blender\build_props.py
@@ -112,8 +111,9 @@ godot --path . --script res://tools/portraits.gd
 `build_station.py` makes the player's computer, the van and the parcel; `build_items.py` the router, the care kit and what ends up on the floor.
 `portraits.gd` photographs the crew for the dialogues: run it again (with a window) after changing a face.
 
-`make_blubi_face.py` draws her expressions and the cloth of her dress. `build_mess.py` (same way as `build_blubi.py`) makes Blubi's bed, tablet and feather duster.
-Her colours are painted in sRGB and `faithful` in `game/toon.gd` undoes the garage's AgX (contrast 1.25, white 16.29): change both together.
+`build_blubi.py` turns the source model into Blubi: skeleton, expressions and pictures. `game/blubi.gd` turns her bones about the axes of the model (`_bend`).
+`build_mess.py` (same way as `build_blubi.py`) makes Blubi's bed, tablet and feather duster.
+Her colours are in sRGB and `faithful` in `game/toon.gd` undoes the garage's AgX (contrast 1.25, white 16.29): change both together.
 
 ## Test
 

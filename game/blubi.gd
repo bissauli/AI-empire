@@ -4,29 +4,44 @@ extends Node3D
 ## this only makes her fly, sit, work, look and pull faces.
 
 const MODEL := "res://assets/characters/blubi/blubi.glb"
-const FACE := "res://assets/characters/blubi/blubi_face.webp"
-const CLOTH := "res://assets/characters/blubi/blubi_cloth.webp"
-## Cells of the face picture.
-const FACES := {"idle": 0, "shut": 1, "talk": 2, "dizzy": 3, "smug": 4, "wow": 5, "sad": 6, "star": 7,
-	"lid1": 8, "lid2": 9, "wink": 10, "sparkle": 11}
-## The same cells, for the mouths she talks with: small, wide, round, open, closed.
-const SYLLABLES := [8, 9, 5, 2, 8, 0, 2, 9]
-const BLINK: Array[String] = ["lid1", "lid2", "shut", "shut", "lid2", "lid1"]
-const BLINK_STEP := 0.032 ## Seconds of each drawing of a blink.
+const PICTURE := "res://assets/characters/blubi/blubi_%s.webp"
+## Material of the model -> its picture, whether it is lit flat, and whether it has an outline.
+const LOOKS := {"body": ["body", false, true], "hair": ["head", false, true], "skin": ["head", true, false], "sclera": ["head", true, false],
+	"eye": ["eye", true, false], "bits": ["bits", true, false], "headset": ["headset", false, true], "tail": ["tail", false, true], "paint": ["", false, true]}
+## Mood -> how much of each expression of the model, for eyes, brows and mouth.
+const EYES := {"smug": {"relaxed_eye": 1.0}, "sad": {"sad_eye": 0.12}, "wow": {"surprised_eye": 1.0}, "dizzy": {"squint": 1.0}}
+const BROWS := {"smug": {"angry_brow": 0.4}, "sad": {"sad_brow": 1.0}, "wow": {"surprised_brow": 1.0}, "dizzy": {"sad_brow": 0.7}, "star": {"happy_brow": 1.0}}
+const MOUTHS := {"smug": {"relaxed_mouth": 1.0}, "sad": {"angry_mouth": 0.8}, "wow": {"surprised_mouth": 0.6}, "dizzy": {"oh": 0.5}, "star": {"happy_mouth": 1.0}}
+## The mouths she talks with.
+const SYLLABLES: Array[Dictionary] = [{"Mouth_Open": 0.7}, {"ih": 0.8}, {"oh": 0.7}, {"ee": 0.8}, {"ou": 0.9}, {}, {"Mouth_Open": 0.4}, {"ee": 0.5}]
+const BLINK_TIME := 0.19
+## What `_turn` moves -> its bone. Every turn is about the axes of the whole model, whatever way the bone points.
+const BONES := {"Neck": "Head", "Fin_L": "FinEar_L_0", "Fin_R": "FinEar_R_0", "Hand_L": "UpperArm_L", "Hand_R": "UpperArm_R", "Elbow_L": "LowerArm_L", "Elbow_R": "LowerArm_R",
+	"Foot_L": "UpperLeg_L", "Foot_R": "UpperLeg_R", "Knee_L": "LowerLeg_L", "Knee_R": "LowerLeg_R", "Tail": "Tail_01"}
+const ARMS_DOWN := 0.85 ## The model comes with open arms: this is how far they come down, in radians.
+## What hangs loose: each chain of bones and how much it gives. Those of the head turn with it.
+const LOOSE := {"Hair_Back_C": [3, 2.6], "Hair_Back_L1": [3, 2.6], "Hair_Back_R1": [3, 2.6], "Hair_Back_L2": [3, 2.8], "Hair_Back_R2": [3, 2.8], "Hair_Outer_L": [2, 3.2], "Hair_Outer_R": [2, 3.2],
+	"Hair_Side_L": [2, 1.1], "Hair_Side_R": [2, 1.1], "Ahoge": [3, 2.4], "Skirt_FC": [3, 1.6], "Skirt_FL": [3, 1.6], "Skirt_FR": [3, 1.6], "Skirt_L": [3, 1.8], "Skirt_R": [3, 1.8],
+	"Skirt_BC": [3, 1.8], "Skirt_BL": [3, 1.8], "Skirt_BR": [3, 1.8]}
+## How the skirt opens when she sits: over the thighs in front, and spread behind.
+const LAP := {"Skirt_FC": Vector3(0.62, 0, 0), "Skirt_FL": Vector3(0.66, 0, -0.10), "Skirt_FR": Vector3(0.66, 0, 0.10), "Skirt_L": Vector3(0.25, 0, -0.35), "Skirt_R": Vector3(0.25, 0, 0.35),
+	"Skirt_BC": Vector3(-0.55, 0, 0), "Skirt_BL": Vector3(-0.5, 0, -0.2), "Skirt_BR": Vector3(-0.5, 0, 0.2)}
 const ACTS := {"around": 2.8, "tilt": 1.8, "stretch": 1.9, "wave": 1.8, "twitch": 0.7} ## Small acts and their seconds.
-const SIZE := 1.1
+const SIZE := 0.95
 const LIGHT := Vector3(0.8, 0.8, 0.8) ## What the lamps of the garage give on her lit side.
 const OUTLINE := 0.0011
 const LAYER := 1 << 10 ## Her own layer of visuals, which the lamp over the bench leaves out.
-const BED := Garage.BLUBI_BED + Vector3(0.02, 0.08, 0) ## She sits in the middle of her bed, or lies in it.
-const POST := Vector3(2.70, Garage.BENCH_TOP - 0.035, 0.33) ## Where she sits to watch the router.
+const BED := Garage.BLUBI_BED + Vector3(0.02, 0.045, 0) ## She sits in the middle of her bed, or lies in it.
+const POST := Vector3(2.70, Garage.BENCH_TOP - 0.10, 0.33) ## Where she sits to watch the router.
+const HIPS := 0.146 * SIZE ## The height about which she leans.
 const SEAT := 0.12 ## Closer than this to a seat, she sits down.
 const MOST_RAISED := 0.5 ## How far back her head goes to look up, in radians.
 const LIE := 0.75 ## How far back she lies to sleep, in radians.
 const OVER := 2.95 ## How high she passes over the partitions of the hall, which end at 2.6.
 const WORK_ZONE := Rect2(-3.7, -3.2, 7.4, 6.3) ## What they enclose, seen from above.
-const HOLD := Vector3(0.56, 0.00, -0.16) ## The turn of an arm whose hand is on the edge of the tablet in her lap.
-const GRIP := Vector3(0.052, -0.064, -0.006) ## Where her right hand holds the duster.
+const HOLD := Vector3(0.5, 0.1, -0.25) ## The turn of an arm whose hand is on the edge of the tablet in her lap.
+const HOLD_ELBOW := 1.12
+const GRIP := Vector3(0.172, 0.237, -0.012) ## Where her right hand holds the duster, with her arms open.
 ## What she dusts, one place after another: around the PC, the desk and the shelf.
 const DUSTY: Array[Vector3] = [Vector3(-0.72, Garage.BENCH_TOP, -2.2), Vector3(0.5, Garage.BENCH_TOP + 0.05, -2.2), Vector3(3.0, Garage.BENCH_TOP + 0.35, -0.6), Vector3(Garage.SHELF_X, 1.2, -0.4)]
 const ERRAND := 3.2 ## Seconds she stays where she has something to do.
@@ -40,12 +55,17 @@ var mood := "idle"
 var talking := false
 var spot: Hotspot
 var _model: Node3D
-var _parts := {}
-var _rest := {} ## Where each part belongs.
+var _bones: Skeleton3D
+var _rest := {} ## Bone -> its number, its turn by itself and in the model, and where it points.
+var _pose := {} ## Part -> how far it is turned.
+var _lag := {} ## Loose chain -> the sway each of its bones feels, later towards the tip.
+var _wear: Array[Node3D] = [] ## What she wears at each stage.
 var _neck: Node3D
 var _attention := Vector2.ZERO ## How far her head is raised and turned towards the player.
-var _face: ShaderMaterial
-var _loose: Array[ShaderMaterial] = [] ## What draws her hair, skirt and tail, which trail behind her.
+var _face: MeshInstance3D
+var _shapes := {} ## Expression -> its number in the face.
+var _shown := {} ## Expression -> how much of it is on her face.
+var _eyes: ShaderMaterial
 var _sway := Vector3.ZERO
 var _sway_speed := Vector3.ZERO
 var _time := 0.0
@@ -80,10 +100,12 @@ var _squash_speed := 0.0
 var _last_yaw := 0.0
 
 
-## One drawing for the whole face, as for a photo.
-func _show_cell(cell: int) -> void:
-	for part: String in ["cell", "brow", "mouth"]:
-		_face.set_shader_parameter(part, _cell(cell))
+## A still face, as for a photo.
+func show_mood(p_mood: String) -> void:
+	_shown.clear()
+	for table: Dictionary in [EYES, BROWS, MOUTHS]:
+		_shown.merge(table.get(p_mood, {}))
+	_paint_face(p_mood == "star")
 
 
 func setup(p_garage: Garage, p_player: Player) -> void:
@@ -92,35 +114,43 @@ func setup(p_garage: Garage, p_player: Player) -> void:
 	_model = (load(MODEL) as PackedScene).instantiate()
 	_model.scale = Vector3.ONE * SIZE
 	add_child(_model)
-	_neck = _model.find_child("Neck", true, false)
-	_face = Toon.make(load(FACE), Color.WHITE, true, OUTLINE)
-	var looks := {"face": _face, "cloth": Toon.make(load(CLOTH), Color.WHITE, false, OUTLINE), "paint": Toon.make(null, Color.WHITE, false, OUTLINE), "hair": Toon.make(null, Color.WHITE, false, OUTLINE),
-		"shine": Toon.make(null, Color.WHITE, true, 0.0)}
-	_face.set_shader_parameter("features", true)
+	_bones = _model.find_children("*", "Skeleton3D", true, false)[0]
+	for i in _bones.get_bone_count():
+		var children := _bones.get_bone_children(i)
+		var at := _bones.get_bone_global_rest(i)
+		var to: Vector3 = _bones.get_bone_global_rest(children[0]).origin - at.origin if not children.is_empty() else (_rest[_bones.get_bone_name(_bones.get_bone_parent(i))].way if i > 0 else Vector3.DOWN)
+		_rest[_bones.get_bone_name(i)] = {"id": i, "local": _bones.get_bone_rest(i).basis.get_rotation_quaternion(), "turn": at.basis.get_rotation_quaternion(), "way": to.normalized()}
+	_neck = _on_bone("Head")
+	var looks := {}
+	for look: String in LOOKS:
+		var how: Array = LOOKS[look]
+		var paint := Toon.make(load(PICTURE % how[0]) if how[0] != "" else null, Color.WHITE, how[1], OUTLINE if how[2] else 0.0)
+		for part: ShaderMaterial in [paint, paint.next_pass]:
+			if part != null:
+				part.set_shader_parameter("faithful", true)
+				part.set_shader_parameter("usual_light", LIGHT)
+		looks[look] = paint
+	_eyes = looks.eye
 	looks.hair.set_shader_parameter("rounded", 0.8)
-	looks.hair.set_shader_parameter("core", Vector4(0.0, 0.0, -0.3, 0.085)) # From the skirt to the middle of the head, measured from the neck.
-	for look: ShaderMaterial in looks.values():
-		_loose.append(look)
-		if look.next_pass != null:
-			_loose.append(look.next_pass)
-	for look in _loose:
-		look.set_shader_parameter("flutter", 0.006)
-		look.set_shader_parameter("faithful", true)
-		look.set_shader_parameter("usual_light", LIGHT)
+	looks.hair.set_shader_parameter("core", Vector4(0.0, 0.0, 0.10, 0.39)) # From the skirt to the middle of the head.
 	for mesh: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
-		_parts[String(mesh.name)] = mesh
-		_rest[String(mesh.name)] = mesh.position
 		mesh.layers = LAYER
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mesh.extra_cull_margin = 0.3 # Her poses leave the box of the open arms.
 		for i in mesh.mesh.get_surface_count():
 			mesh.set_surface_override_material(i, looks[mesh.mesh.surface_get_material(i).resource_name])
-	_tablet = Build3D.model(_model, "res://assets/models/blubi_tablet.glb", Vector3(0, 0.151, -0.085))
-	_tablet.rotation.x = -1.15
+	_face = _model.find_child("Face", true, false)
+	for i in _face.mesh.get_blend_shape_count():
+		_shapes[String((_face.mesh as ArrayMesh).get_blend_shape_name(i))] = i
+	for i in 4:
+		_wear.append(_model.find_child("Stage%d" % i, true, false))
+	_tablet = Build3D.model(_model, "res://assets/models/blubi_tablet.glb", Vector3(0, 0.212, -0.106))
+	_tablet.rotation.x = -1.0
 	Build3D.box(_tablet, Vector3(0.134, 0.086, 0.001), Vector3(0, 0, 0.0048), Color.BLACK).material_override = Build3D.material(Color("7fd4f0"), true)
 	for i in 3:
 		Build3D.box(_tablet, Vector3(0.1 - 0.025 * i, 0.009, 0.001), Vector3(-0.0125 * i, 0.022 - 0.02 * i, 0.0054), Color.BLACK).material_override = Build3D.material(Color("fdfcff"), true)
-	_duster = Build3D.model(_parts["Hand_R"], "res://assets/models/blubi_duster.glb", GRIP)
-	_duster.rotation = Vector3(-PI * 0.5, -0.5, 0)
+	_duster = Build3D.model(_on_bone("Hand_R"), "res://assets/models/blubi_duster.glb", Vector3.ZERO)
+	_duster.transform = _bones.get_bone_global_rest(_rest["Hand_R"].id).affine_inverse() * Transform3D(Basis(Vector3.BACK, ARMS_DOWN) * Basis.from_euler(Vector3(-PI * 0.5, -0.5, 0)), GRIP)
 	for thing in [_tablet, _duster]:
 		for mesh: MeshInstance3D in thing.find_children("*", "MeshInstance3D", true, false):
 			mesh.layers = LAYER
@@ -133,15 +163,23 @@ func setup(p_garage: Garage, p_player: Player) -> void:
 		func() -> String:
 			called.emit()
 			return "")
-	spot.position.y = 0.2 * SIZE
+	spot.position.y = 0.27 * SIZE
 	add_child(spot)
 	position = Vector3(0.7, 1.2, -1.2)
 	refresh()
 
 
+## Something that goes where one of her bones goes.
+func _on_bone(bone: String) -> Node3D:
+	var node := BoneAttachment3D.new()
+	_bones.add_child(node)
+	node.bone_name = bone
+	return node
+
+
 func refresh() -> void:
 	for i in 4:
-		(_parts["Stage%d" % i] as Node3D).visible = garage.sim.mascot.stage == i
+		_wear[i].visible = garage.sim.mascot.stage == i
 	spot.refresh()
 
 
@@ -353,22 +391,28 @@ func _look(delta: float, asleep: bool) -> void:
 	_turn(delta, "Fin_L", Vector3(0, 0, -flap - twitch), 260.0)
 	_turn(delta, "Fin_R", Vector3(0, 0, flap), 260.0)
 	var wag := _phase("wag", 1.0 if asleep else 7.0 if glad else 1.2 if sad else 2.2, delta)
-	_turn(delta, "Tail", Vector3(0.05 * sin(_time * 1.7) - (0.15 if sad else 0.0), (0.05 if asleep else 0.3 if glad else 0.16) * sin(wag), 0.06 * sin(wag - 0.9)), 90.0)
+	_turn(delta, "Tail", Vector3(0.05 * sin(_time * 1.7) + (0.15 if sad else 0.0) - 0.95 * _sits - 0.35 * pace, (0.05 if asleep else 0.3 if glad else 0.16) * sin(wag), 0.06 * sin(wag - 0.9)), 90.0)
+	for i in range(2, 6): # The wave runs along it, and the fluke comes last.
+		_bend("Tail_0%d" % i, Basis.from_euler(Vector3(0.07 * sin(_time * 1.7 - 0.6 * i) + 0.12 * _sits, (0.03 if asleep else 0.17 if glad else 0.09) * sin(wag - 0.6 * i), 0)))
 
 	# Arms: x swings them ahead and z lifts them, each side by itself.
 	var breath := sin(_time * 2.4)
+	var bent := Vector2(0.35, 0.35) + Vector2.ONE * 0.2 * pace # Her elbows: right and left.
 	var arm_r := Vector3(-0.55 * pace, 0, 0.14 + 0.07 * breath)
 	var arm_l := Vector3(-0.55 * pace, 0, 0.14 + 0.07 * sin(_time * 2.4 - 0.5))
 	if asleep:
-		arm_r = Vector3(0.35, 0, -0.12)
+		arm_r = Vector3(0.15, 0, -0.12)
 		arm_l = arm_r
+		bent = Vector2(0.45, 0.45)
 	elif typing and not glad:
 		# One hand holds the tablet and the other taps it, in bursts.
 		var burst := smoothstep(-0.2, 0.3, sin(_time * 1.1))
 		arm_l = HOLD
 		arm_r = HOLD + Vector3(0.1 + 0.13 * sin(_time * 15.0), 0.1 * sin(_time * 3.1) + 0.12, 0) * burst
+		bent = Vector2(HOLD_ELBOW, HOLD_ELBOW)
 	elif dusting and not talking and not glad:
-		arm_r = Vector3(1.1 + 0.2 * sin(_time * 5.0), 0.5 * sin(_time * 10.0), 0.1)
+		arm_r = Vector3(1.0 + 0.2 * sin(_time * 5.0), -0.45 + 0.4 * sin(_time * 10.0), 0.1)
+		bent.x = 0.5
 	elif glad:
 		var cheer := _phase("cheer", 11.0, delta)
 		arm_r = Vector3(0.35, 0, 1.0 + 0.24 * sin(cheer))
@@ -377,8 +421,9 @@ func _look(delta: float, asleep: bool) -> void:
 		arm_r = Vector3(0.2 * sin(_time * 7.0), 0, 0.55 + 0.2 * sin(_time * 7.0))
 		arm_l = Vector3(-0.2 * sin(_time * 7.0), 0, 0.55 - 0.2 * sin(_time * 7.0))
 	elif sad:
-		arm_r = Vector3(0.3, 0, -0.1)
+		arm_r = Vector3(0.55, 0, -0.05)
 		arm_l = arm_r
+		bent = Vector2(1.3, 1.3)
 	elif talking:
 		# One hand explains and the other waits; they swap every few seconds.
 		var lead := smoothstep(-0.3, 0.3, sin(_time * 1.3))
@@ -386,23 +431,29 @@ func _look(delta: float, asleep: bool) -> void:
 		var rest := Vector3(0.2, 0, 0.12 + 0.05 * breath)
 		arm_r = rest.lerp(point, lead)
 		arm_l = point.lerp(rest, lead)
+		bent = Vector2(0.4, 0.9).lerp(Vector2(0.9, 0.4), lead)
 	elif _act == "stretch":
 		arm_r = arm_r.lerp(Vector3(0.1, 0, 1.35), bump)
 		arm_l = arm_l.lerp(Vector3(0.1, 0, 1.35), bump)
 	elif _act == "wave":
 		arm_r = arm_r.lerp(Vector3(0.4, 0, 1.15 + 0.3 * sin(t * 12.0)), smoothstep(0.0, 0.3, bump))
 	_turn(delta, "Hand_R", arm_r)
+	_turn(delta, "Elbow_R", Vector3(0, bent.x, 0))
+	_turn(delta, "Elbow_L", Vector3(0, -bent.y, 0))
+	_curl("R", 1.15 if _duster.visible else 0.55 if typing else 0.25)
+	_curl("L", 0.9 if typing else 0.25)
 	_turn(delta, "Hand_L", Vector3(arm_l.x, -arm_l.y, -arm_l.z))
 
 	# Sitting, her legs come out from under the skirt.
-	var ease := 1.0 - exp(-13.0 * delta)
-	for foot: String in ["Foot_L", "Foot_R"]:
-		var at := _parts[foot] as Node3D
-		at.position = at.position.lerp((_rest[foot] as Vector3) + Vector3(0, -0.026, -0.034) * _sits, ease)
 	var kick := lerpf(-0.75 * pace - 0.08, 1.35 - LIE * _drowsy, _sits)
 	var step := sin(_phase("step", 1.2 if asleep else 9.0 if glad else 2.6, delta)) * (0.03 if asleep else 0.22 if glad else 0.14)
 	_turn(delta, "Foot_L", Vector3(kick + step, 0, 0.06), 110.0)
 	_turn(delta, "Foot_R", Vector3(kick - step, 0, -0.06), 110.0)
+	# Knees only fold backwards; in the air one hangs a little more than the other.
+	_turn(delta, "Knee_L", Vector3(minf(0.0, lerpf(-0.30 - 0.35 * pace, -0.22, _sits) - step), 0, 0), 110.0)
+	_turn(delta, "Knee_R", Vector3(minf(0.0, lerpf(-0.12 - 0.35 * pace, -0.22, _sits) + step), 0, 0), 110.0)
+	for side: String in ["L", "R"]: # Toes point down while nothing is under them.
+		_bend("Foot_" + side, Basis(Vector3.RIGHT, -0.45 * (1.0 - _sits)))
 
 	var nod := Vector3(0.04 * sin(_time * 1.1) + 0.12 * pace, 0.05 * sin(_time * 0.6), 0.05 * sin(_time * 0.8))
 	if asleep:
@@ -443,6 +494,7 @@ func _look(delta: float, asleep: bool) -> void:
 	_model.scale = Vector3(1.0 - tall * 0.5, 1.0 + tall, 1.0 - tall * 0.5) * SIZE
 	_twirl = minf(1.0, _twirl + delta / 0.75)
 	_model.rotation.y = TAU * smoothstep(0.0, 1.0, _twirl)
+	_model.position = Vector3(0, HIPS, 0) - _model.basis.orthonormalized() * Vector3(0, HIPS, 0)
 
 
 ## Now and then, with nothing else to do, she does something small.
@@ -465,47 +517,55 @@ func _fidget(delta: float, busy: bool) -> void:
 
 ## Brows, eyes and mouth, each with its own time.
 func _express(delta: float, asleep: bool) -> void:
-	var eyes := _drawn
 	_blink -= delta
 	if _drawn != mood and _blink > 0.0:
 		_blink = 0.0 # A new face comes out from behind a blink.
+	var shut := Vector2.ZERO # How closed her left and right eyes are.
 	if _blink <= 0.0:
-		var frame := int(-_blink / BLINK_STEP)
-		if frame >= 2:
+		var along := -_blink / BLINK_TIME
+		if along >= 0.5:
 			_drawn = mood
-		if frame >= BLINK.size():
+		if along >= 1.0:
 			_blink = 0.22 if randf() < 0.15 else randf_range(2.2, 5.5) # Some are double.
-			eyes = _drawn
-		elif _drawn in ["star", "dizzy"]:
-			eyes = _drawn # Drawn without lids.
-		else:
-			eyes = BLINK[frame]
-	if eyes == "talk":
-		eyes = "idle"
-	if mood == "star" and eyes == "star" and _mood_left > 0.0 and fmod(_mood_left, 2.4) < 1.0:
-		eyes = "sparkle"
-	if _act == "wave" and eyes == "idle" and _act_time > 0.5 and _act_time < 1.2:
-		eyes = "wink"
-	elif _act == "stretch" and _act_time > 0.4 and _act_time < 1.4:
-		eyes = "shut"
-	if _drowsy > 0.0:
-		eyes = "shut" if _drowsy > 0.7 else "lid2" if _drowsy > 0.45 else "lid1" if _drowsy > 0.2 else eyes
-	var lips: int = FACES[_drawn]
+		elif _drawn != "dizzy":
+			shut = Vector2.ONE * minf(1.0, 1.35 * sin(PI * along))
+	var glad := _drawn == "star"
+	if glad and mood == "star" and _mood_left > 0.0 and fmod(_mood_left, 2.4) < 0.9:
+		shut = Vector2.ONE # Laughing.
+	if _act == "wave":
+		shut.x = maxf(shut.x, smoothstep(0.45, 0.55, _act_time) * smoothstep(1.25, 1.12, _act_time)) # A wink.
+	elif _act == "stretch":
+		shut = shut.max(Vector2.ONE * smoothstep(0.35, 0.5, _act_time) * smoothstep(1.5, 1.35, _act_time))
+	shut = shut.max(Vector2.ONE * smoothstep(0.1, 0.8, _drowsy))
+
+	var lips: Dictionary = MOUTHS.get(_drawn, {})
 	if talking and not asleep:
 		_next_syllable -= delta
 		if _next_syllable <= 0.0:
 			_syllable = (_syllable + randi_range(1, SYLLABLES.size() - 1)) % SYLLABLES.size()
 			_next_syllable = randf_range(0.07, 0.13)
 		lips = SYLLABLES[_syllable]
-		if mood == "star" and lips == 2:
-			lips = FACES.sparkle
 	elif _drowsy > 0.7:
-		lips = FACES.wink if sin(_time * 1.2) > 0.0 else 0 # Its mouth is the one of a sleeper.
-	elif _act == "stretch" and eyes == "shut":
-		lips = 5
-	_face.set_shader_parameter("cell", _cell(FACES[eyes]))
-	_face.set_shader_parameter("brow", _cell(FACES[_drawn]))
-	_face.set_shader_parameter("mouth", _cell(lips))
+		lips = {"ou": 0.25 + 0.2 * sin(_time * 1.2)}
+	elif _act == "stretch" and shut.x > 0.5:
+		lips = {"oh": 0.8}
+	var want := {}
+	want.merge(BROWS.get(_drawn, {}))
+	want.merge(lips)
+	for shape: String in _shapes:
+		_shown[shape] = lerpf(_shown.get(shape, 0.0), want.get(shape, 0.0), 1.0 - exp(-22.0 * delta))
+	# Lids and moods would add up and break the eye: what one closes, the other lets go.
+	for table: Dictionary in EYES.values():
+		for shape: String in table:
+			_shown[shape] = 0.0
+	for shape: String in EYES.get(_drawn, {}):
+		_shown[shape] = float(EYES[_drawn][shape]) * (1.0 - maxf(shut.x, shut.y))
+	var smiling := "blink_smile_" if glad or _act == "wave" else "blink_"
+	var other := "blink_" if smiling == "blink_smile_" else "blink_smile_"
+	for side in 2:
+		_shown[smiling + "LR"[side]] = shut[side]
+		_shown[other + "LR"[side]] = 0.0
+	_paint_face(glad)
 
 	# The eyes go first and the head follows: they aim at the player, or ahead when she has something to do.
 	_next_glance -= delta
@@ -515,7 +575,7 @@ func _express(delta: float, asleep: bool) -> void:
 	var target := player.camera.global_position
 	if _errand_left > 0.0 and _velocity.length() > 0.4:
 		target = global_position + _velocity * 3.0
-	var seen := _neck.global_basis.orthonormalized().inverse() * (target - _neck.global_position)
+	var seen := (_model.global_basis.orthonormalized() * _basis_of("Neck")).inverse() * (target - _neck.global_position)
 	var aim := Vector2(seen.x, -seen.y).normalized() if seen.z > 0.0 else Vector2(seen.x, -seen.y) / maxf(seen.length(), 0.01)
 	var look := aim * 9.0 + _glance
 	if _act == "around":
@@ -525,11 +585,14 @@ func _express(delta: float, asleep: bool) -> void:
 	if mood == "sad":
 		look += Vector2(0, 2.0)
 	_gaze = _gaze.lerp(look.clamp(Vector2(-5.5, -2.5), Vector2(5.5, 2.5)), 1.0 - exp(-26.0 * delta))
-	_face.set_shader_parameter("gaze", _gaze)
+	for eye: String in ["Eye_L", "Eye_R"]:
+		_bend(eye, Basis.from_euler(Vector3(-_gaze.y, -_gaze.x, 0) * 0.024))
 
 
-static func _cell(index: int) -> Vector2:
-	return Vector2(index % 4 / 4.0, index / 4 / 3.0)
+func _paint_face(stars: bool) -> void:
+	for shape: String in _shapes:
+		_face.set_blend_shape_value(_shapes[shape], _shown.get(shape, 0.0))
+	_eyes.set_shader_parameter("cell", Vector2(0.5 if stars else 0.0, 0.0))
 
 
 ## An angle that advances at this speed, whatever its speed was before.
@@ -540,14 +603,37 @@ func _phase(what: String, speed: float, delta: float) -> float:
 
 ## Springs a part towards a pose: it gets there, passes a little and settles.
 func _turn(delta: float, part: String, pose: Vector3, stiff: float = 150.0) -> void:
-	var node := _neck if part == "Neck" else _parts[part] as Node3D
+	var now: Vector3 = _pose.get(part, Vector3.ZERO)
 	var speed: Vector3 = _swing.get(part, Vector3.ZERO)
-	speed += ((pose - node.rotation) * stiff - speed * 1.25 * sqrt(stiff)) * delta
+	speed += ((pose - now) * stiff - speed * 1.25 * sqrt(stiff)) * delta
 	_swing[part] = speed
-	node.rotation += speed * delta
+	_pose[part] = now + speed * delta
+	var turn := _basis_of(part)
+	if part.begins_with("Hand"):
+		turn = turn * Basis(Vector3.BACK, -ARMS_DOWN if part == "Hand_R" else ARMS_DOWN)
+	_bend(BONES[part], turn)
 
 
-## Hair, skirt and tail stay behind when she moves or turns, and swing past when she stops.
+func _basis_of(part: String) -> Basis:
+	return Basis.from_euler(_pose.get(part, Vector3.ZERO))
+
+
+## Turns a bone about the axes of the model.
+func _bend(bone: String, turn: Basis) -> void:
+	var rest: Dictionary = _rest[bone]
+	var own: Quaternion = rest.turn
+	_bones.set_bone_pose_rotation(rest.id, (rest.local as Quaternion) * own.inverse() * turn.get_rotation_quaternion() * own)
+
+
+## Closes the fingers of a hand, whose palm looks down when her arms are open.
+func _curl(side: String, much: float) -> void:
+	var turn := Basis(Vector3.BACK, -much if side == "R" else much)
+	for finger: String in ["Index", "Middle", "Ring", "Little"]:
+		for joint: String in ["Proximal", "Intermediate"]:
+			_bend(finger + joint + "_" + side, turn)
+
+
+## Hair, skirt and ahoge stay behind when she moves or turns, swing past when she stops, and hang when she leans.
 func _trail(delta: float) -> void:
 	var yaw := rotation.y + _model.rotation.y
 	var spin := clampf(wrapf(yaw - _last_yaw, -PI, PI) / delta, -9.0, 9.0)
@@ -556,6 +642,24 @@ func _trail(delta: float) -> void:
 	pull.y -= minf(pull.length() * 0.25, 0.01) + _squash * 0.25
 	_sway_speed += ((pull.limit_length(0.07) - _sway) * 90.0 - _sway_speed * 9.0) * delta
 	_sway += _sway_speed * delta
-	var local := _model.global_basis.orthonormalized().inverse() * _sway
-	for look in _loose:
-		look.set_shader_parameter("sway", local)
+	var to_model := _model.global_basis.orthonormalized().inverse()
+	var head := _basis_of("Neck")
+	var pace := clampf(_velocity.length() / 1.5, 0.0, 1.0)
+	for chain: String in LOOSE:
+		var skirt := chain.begins_with("Skirt")
+		var frame := to_model if skirt else head.inverse() * to_model
+		var hang := Vector3.ZERO if skirt or chain == "Ahoge" else (frame * Vector3.DOWN - Vector3.DOWN) * 0.10
+		var feels := frame * _sway + hang
+		var lap: Vector3 = LAP.get(chain, Vector3.ZERO) * _sits
+		if chain.begins_with("Skirt_F"):
+			lap *= 1.0 - _drowsy # Lying back, her thighs open less from her body.
+		elif chain.begins_with("Skirt_B"):
+			lap.x -= 0.30 * pace * (1.0 - _sits) # Her legs trail and push it.
+		var lags: Array = _lag.get_or_add(chain, [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
+		for i: int in LOOSE[chain][0]:
+			var wave := Vector3(sin(_time * 2.3 + i * 0.9 + chain.hash() % 7), 0, cos(_time * 1.9 + i * 0.8 + chain.hash() % 5)) * 0.007
+			lags[i] = (lags[i] as Vector3).lerp(feels if i == 0 else lags[i - 1], 1.0 - exp(-16.0 * delta))
+			var bone := "%s_%d" % [chain, i]
+			var lean := (_rest[bone].way as Vector3).cross(lags[i] + wave) * float(LOOSE[chain][1])
+			var turn := Basis(lean.normalized(), minf(lean.length(), 0.45)) if lean.length() > 0.0001 else Basis.IDENTITY
+			_bend(bone, turn * Basis.from_euler(lap) if i == 0 else turn)

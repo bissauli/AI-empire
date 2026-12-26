@@ -87,7 +87,7 @@ Their source and licence are not recorded here yet; confirm them before publishi
 
 ## Characters
 
-Five of the crew share a body based on "Akane" by minto_akayama (CC0), with new hair, clothes and tools. Ameko and Hiyori are by HENGE (CC0), and Shapell is CC0. Shiki's head comes from a model without any licence file: get permission or replace her before publishing a build. Blubi was modelled for this game from the author's reference images.
+Five of the crew share a body based on "Akane" by minto_akayama (CC0), with new hair, clothes and tools. Ameko and Hiyori are by HENGE (CC0), and Shapell is CC0. Shiki's head comes from a model without any licence file: get permission or replace her before publishing a build. Blubi is adapted from "DeepSeek-chan Chibi" by maha0525 (CC BY-NC-SA 4.0, non-commercial): see `assets/characters/blubi/CREDITS.md`. A build that is sold needs another model or the authors' permission.
 
 ## Roadmap
 

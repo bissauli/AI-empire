@@ -119,6 +119,8 @@ func run_in_tree(p_tree: SceneTree) -> int:
 	check(not main.orders.visible and main.player.enabled and sim.mascot.task == "tablet", "3 sends her to the tablet")
 	await _frames(200)
 	check(main.blubi.global_position.distance_to(Blubi.BED) < Blubi.SEAT and main.blubi._tablet.visible, "she sits in her bed with the tablet")
+	check(_blubi_grip(main.blubi) < 0.02, "her hands are on the tablet (%.1f cm off)" % (_blubi_grip(main.blubi) * 100.0))
+	_check_blubi(main.blubi)
 	await _use(main.blubi.spot, Vector3(1.75, 0, -1.3), "Blubi in her bed", true)
 	check(main.orders.visible, "clicking her opens the menu")
 	main.orders.buttons["clean"].pressed.emit()
@@ -578,3 +580,32 @@ func _check_tails() -> void:
 		for side: String in ["L", "R"]:
 			check(figure._skeleton.find_bone("Gaze_" + side) >= 0 or figure._skeleton.find_bone("Gaze." + side) >= 0, "%s has an eye to move, %s" % [role, side])
 		figure.free()
+
+
+## How far the palm of the hand that holds the tablet is from its edge.
+func _blubi_grip(blubi: Blubi) -> float:
+	var palm := blubi._bones.global_transform * blubi._bones.get_bone_global_pose(blubi._rest["MiddleProximal_L"].id).origin
+	return palm.distance_to(blubi._tablet.global_transform * Vector3(-0.078, -0.012, 0.0))
+
+
+## Every bone and expression that her code names is in her model, and she wears one thing per stage.
+func _check_blubi(blubi: Blubi) -> void:
+	var missing: Array[String] = []
+	for bone: String in Blubi.BONES.values():
+		if not blubi._rest.has(bone):
+			missing.append(bone)
+	for chain: String in Blubi.LOOSE:
+		for i: int in Blubi.LOOSE[chain][0]:
+			if not blubi._rest.has("%s_%d" % [chain, i]):
+				missing.append("%s_%d" % [chain, i])
+	var shapes: Array = ["blink_L", "blink_R", "blink_smile_L", "blink_smile_R"]
+	for table: Dictionary in [Blubi.EYES, Blubi.BROWS, Blubi.MOUTHS]:
+		for mood: Dictionary in table.values():
+			shapes.append_array(mood.keys())
+	for mouth in Blubi.SYLLABLES:
+		shapes.append_array(mouth.keys())
+	for shape: String in shapes:
+		if not blubi._shapes.has(shape):
+			missing.append(shape)
+	check(missing.is_empty(), "her model has all the bones and expressions: %s" % [missing])
+	check(blubi._wear.filter(func(thing: Node3D) -> bool: return thing.visible).size() == 1, "she wears what goes with her stage")
